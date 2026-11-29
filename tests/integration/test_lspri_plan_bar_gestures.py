@@ -238,6 +238,12 @@ class PlanBarGestureTest(unittest.TestCase):
         self.bar.mouseClickEvent(_Event((8.0, self.strip_y), button=Qt.MouseButton.RightButton))
         self.assertEqual(self.bar.selected_indices(), (3,))
 
+    def test_a_ctrl_right_click_adds_an_unselected_step_to_the_selection(self) -> None:
+        self._four_steps()
+        self.bar.select_many((0, 1), anchor=0)
+        self.bar.mouseClickEvent(_Event((8.0, self.strip_y), button=Qt.MouseButton.RightButton, ctrl=True))
+        self.assertEqual(self.bar.selected_indices(), (0, 1, 3))
+
     def test_a_double_click_on_one_of_several_selected_steps_keeps_the_selection(self) -> None:
         self._four_steps()
         self.bar.select_many((0, 1), anchor=0)

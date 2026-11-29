@@ -309,6 +309,23 @@ class ClickSelectionTest(unittest.TestCase):
         self.assertEqual(bm.click_selection((0, 1, 2), 0, 2, [0, 2], shift=True), ((0, 2), 0))  # a gap in the numbering is skipped
 
 
+class SameLabelTest(unittest.TestCase):
+    LABELS = ["Buffer", "Analyte 1", " Buffer ", "", "buffer", "Analyte 1", ""]
+
+    def test_every_step_with_the_clicked_steps_label_in_order_itself_included(self) -> None:
+        self.assertEqual(bm.same_label_indices(self.LABELS, 0), (0, 2))  # spaces at the ends do not matter
+        self.assertEqual(bm.same_label_indices(self.LABELS, 2), (0, 2))
+        self.assertEqual(bm.same_label_indices(self.LABELS, 1), (1, 5))
+
+    def test_capitals_count(self) -> None:
+        self.assertEqual(bm.same_label_indices(self.LABELS, 4), (4,))
+
+    def test_an_empty_label_or_a_missing_step_matches_nothing(self) -> None:
+        self.assertEqual(bm.same_label_indices(self.LABELS, 3), ())
+        self.assertEqual(bm.same_label_indices(self.LABELS, 99), ())
+        self.assertEqual(bm.same_label_indices(self.LABELS, -1), ())
+
+
 class ReadoutTest(unittest.TestCase):
     def test_seconds_with_one_decimal_or_the_cube_number(self) -> None:
         self.assertEqual(bm.boundary_readout(42.0, True), "42.0 s")
