@@ -243,6 +243,52 @@ class MoveEdgeTest(unittest.TestCase):
         self.assertEqual((step.label, step.end_unix_ms), ("Water", 42_000))
 
 
+class MoveStepsTest(unittest.TestCase):
+    """Sliding whole steps (Move mode, 2026-11-29): lengths kept, the earliest start snapped to a cube, stops at steps that do not move."""
+
+    @staticmethod
+    def _bounds(state: PlanEditsState) -> list[tuple[int, int]]:
+        return [(s.start_unix_ms, s.end_unix_ms) for s in _steps(state)]
+
+    def test_a_step_slides_with_its_length_and_the_start_lands_on_a_cube(self) -> None:
+        state = edits.move_steps(_steps(), PlanEditsState(), [2], -4_300, GRID)  # 55.7 s: the nearest cube start is 56 s
+        self.assertEqual(self._bounds(state)[2], (56_000, 76_000))
+        self.assertEqual(self._bounds(state)[:2], [(10_000, 30_000), (30_000, 50_000)])  # the others are untouched
+
+    def test_it_stops_at_a_step_that_does_not_move(self) -> None:
+        state = edits.move_steps(_steps(), PlanEditsState(), [2], -30_000, GRID)  # asks for 30 s, step 2 ends at 50 s
+        self.assertEqual(self._bounds(state)[2], (50_000, 70_000))
+
+    def test_it_stops_at_the_end_of_the_plotted_time(self) -> None:
+        state = PlanEditsState()
+        self.assertIs(edits.move_steps(_steps(), state, [2], 15_000, GRID), state)  # the data ends at 81 s: no cube start lets the step go on
+        left = edits.move_steps(_steps(), state, [0], -50_000, GRID)
+        self.assertEqual(self._bounds(left)[0], (0, 20_000))  # and it does not start before the first cube
+
+    def test_steps_that_were_joined_stay_joined_and_move_by_the_same_amount(self) -> None:
+        state = edits.move_steps(_steps(), PlanEditsState(), [0, 1], 6_000, GRID)
+        self.assertEqual(self._bounds(state)[:2], [(16_000, 36_000), (36_000, 56_000)])
+        blocked = edits.move_steps(_steps(), PlanEditsState(), [0, 1], 40_000, GRID)  # step 3 starts at 60 s
+        self.assertEqual(self._bounds(blocked)[:2], [(20_000, 40_000), (40_000, 60_000)])
+
+    def test_a_step_whose_end_is_not_on_a_cube_keeps_its_length(self) -> None:
+        plan = ImagingPlan(steps=[ImagingPlanStep(step=1, label=S1, start_unix_ms=10_000, end_unix_ms=29_700)])  # a measured end between cubes
+        moved = edits.move_steps(_steps(plan=plan), PlanEditsState(), [0], 6_100, GRID)
+        self.assertEqual([(s.start_unix_ms, s.end_unix_ms) for s in _steps(moved, plan)], [(16_000, 35_700)])
+
+    def test_moving_back_to_the_measured_place_leaves_no_edit(self) -> None:
+        away = edits.move_steps(_steps(), PlanEditsState(), [2], -4_000, GRID)
+        back = edits.move_steps(_steps(away), away, [2], 4_000, GRID)
+        self.assertEqual(back, PlanEditsState())
+
+    def test_nothing_to_move_is_the_same_state(self) -> None:
+        state = PlanEditsState()
+        self.assertIs(edits.move_steps(_steps(), state, [], 4_000, GRID), state)
+        self.assertIs(edits.move_steps(_steps(), state, [9], 4_000, GRID), state)  # no such step
+        self.assertIs(edits.move_steps(_steps(), state, [2], 4_000, np.empty(0)), state)  # no cubes to land on
+        self.assertIs(edits.move_steps(_steps(), state, [2], 400, GRID), state)  # the nearest cube start is where it already is
+
+
 class IndependentEdgeTest(unittest.TestCase):
     """The default: only the dragged step changes and it stops at its neighbour's edge (Shift in the UI = `together`)."""
 

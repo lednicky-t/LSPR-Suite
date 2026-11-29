@@ -505,6 +505,43 @@ class StepTablePanelTest(StepTableBase):
                 out.append(str(model.index(row, column, header).data(Qt.ItemDataRole.DisplayRole)))
         return out
 
+    def test_the_step_columns_wait_while_a_plan_boundary_is_dragged_and_are_set_once_after(self) -> None:
+        """2026-11-29: every mouse move of a boundary drag rebuilt the table's step columns (0.15 - 0.75 s each, the decimals of ~42 000 cells, from the app log)."""
+        self._show_steps()
+        model = self.view._model
+        original = model.set_step_columns
+        calls: list[int] = []
+        model.set_step_columns = lambda columns, cells: (calls.append(1), original(columns, cells))[1]
+        tooltip_before = model.step_columns()[0].tooltip
+        plan = self.m.experiment_plan
+        grid = plan.snap_grid_unix_ms([0, 1, 2, 3, 4, 5])
+        self.view.set_edit_running(True)  # what `PlanBarActions.drag_running` does in the app
+        for cubes in (3, 2):
+            plan.move_edge(0, "end", T0 + cubes * CUBE_MS, grid, together=True)  # one write per mouse step
+            _pump(lambda: False, 0.05)
+        _pump(lambda: False, 0.3)  # a pause longer than the table's refresh delay
+        self.assertEqual(calls, [], "no rebuild of the columns during the drag, not even after a pause")
+        self.assertEqual(model.step_columns()[0].tooltip, tooltip_before, "the table still shows the steps as they were")
+        self.view.set_edit_running(False)
+        self.assertTrue(_pump(lambda: len(calls) >= 1, 2.0), "the table catches up when the button is let go")
+        _pump(lambda: False, 0.3)
+        self.assertEqual(len(calls), 1, "once, not once per mouse step")
+        self.assertNotEqual(model.step_columns()[0].tooltip, tooltip_before, "and shows the step as it is now (its length is in the column's tool tip)")
+
+    def test_the_step_columns_also_wait_while_the_dock_is_hidden(self) -> None:
+        self._show_steps()
+        model = self.view._model
+        original = model.set_step_columns
+        calls: list[int] = []
+        model.set_step_columns = lambda columns, cells: (calls.append(1), original(columns, cells))[1]
+        self.view.set_panel_visible(False)
+        self.m.experiment_plan.set_label(0, "Buffer")
+        _pump(lambda: False, 0.3)
+        self.assertEqual(calls, [], "a hidden table does no work")
+        self.view.set_panel_visible(True)
+        self.assertTrue(_pump(lambda: len(calls) >= 1, 2.0))
+        self.assertEqual(model.step_columns()[0].title, "Buffer")
+
     def test_there_are_no_step_columns_and_no_step_controls_until_they_are_switched_on(self) -> None:
         self.assertEqual(self.view._model.columnCount(), COLUMN_COUNT)
         self.assertFalse(self.view._step_controls.columns_button.isHidden())

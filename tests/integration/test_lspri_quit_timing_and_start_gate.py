@@ -22,12 +22,13 @@ APP_SRC = REPO_ROOT / "apps" / "LSPRi" / "eva" / "src"
 if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtCore import QObject, Qt, pyqtSignal  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 _app = QApplication.instance() or QApplication([])
 
 try:
-    from lspr_imaging_app import quit_timing
+    from lspr_imaging_app import launch_wiring, quit_timing
     from lspr_imaging_app.analysis.scan_results import GATE_RETRY_MS, ScanResultsModule
     from lspr_imaging_app.panels.image.render import ImageRenderer
     from tests.unit.test_lspri_rewrite_scan_jobs import _plain
@@ -77,6 +78,62 @@ def _module(app) -> ScanResultsModule:
     module._stored = object()
     module._path = Path("scan.h5")
     return module
+
+
+class _FakeApp(QObject):
+    """The two things `hide_windows_when_quitting` uses of the application, so no slot is left connected to the shared QApplication."""
+
+    aboutToQuit = pyqtSignal()
+
+    def __init__(self, windows) -> None:
+        super().__init__()
+        self._windows = windows
+
+    def topLevelWidgets(self):
+        return list(self._windows)
+
+
+class HideWindowsWhenQuittingTests(unittest.TestCase):
+    """2026-11-30: a floating plot window was left on screen as an empty ghost frame after the app ended (the desktop compositor keeps a window that was visible when its
+    process went). Every visible window is hidden at the end of the quit, after the slots that save the window state."""
+
+    def setUp(self) -> None:
+        self.main = QWidget()
+        self.floating = QWidget(self.main, Qt.WindowType.Window)  # as the LbL and S_bulk plot windows: a top-level window owned by the main window
+        self.never_shown = QWidget()
+        self.main.show()
+        self.floating.show()
+        self.app = _FakeApp([self.main, self.floating, self.never_shown])
+
+    def tearDown(self) -> None:
+        for widget in (self.main, self.floating, self.never_shown):
+            widget.deleteLater()
+
+    def test_every_visible_window_is_hidden_and_one_that_was_not_shown_is_left_alone(self) -> None:
+        with mock.patch.object(launch_wiring, "log_event") as log:
+            launch_wiring.hide_windows_when_quitting(self.app)
+            self.app.aboutToQuit.emit()
+        self.assertFalse(self.main.isVisible())
+        self.assertFalse(self.floating.isVisible(), "a top-level child window is not hidden with its parent: it has to be hidden itself")
+        self.assertTrue(self.floating.isHidden())
+        self.assertFalse(self.never_shown.isVisible())
+        self.assertEqual(log.call_args.args[1], "app.windows_hidden")
+        self.assertEqual(log.call_args.kwargs["count"], 2)
+
+    def test_it_runs_after_the_slots_connected_before_it_so_they_still_see_the_windows(self) -> None:
+        seen: list[bool] = []
+        self.app.aboutToQuit.connect(lambda: seen.append(self.floating.isVisible()))  # what the window-state saving slot is: connected earlier
+        with mock.patch.object(launch_wiring, "log_event"):
+            launch_wiring.hide_windows_when_quitting(self.app)
+            self.app.aboutToQuit.emit()
+        self.assertEqual(seen, [True])
+        self.assertFalse(self.floating.isVisible())
+
+    def test_a_failure_is_logged_as_a_warning_and_does_not_escape_the_slot(self) -> None:
+        with mock.patch.object(launch_wiring, "log_event", side_effect=RuntimeError("boom")), self.assertLogs(launch_wiring.logger, "WARNING") as logged:
+            launch_wiring.hide_windows_when_quitting(self.app)
+            self.app.aboutToQuit.emit()  # an exception escaping a Qt slot would abort the process
+        self.assertIn("Could not hide the windows at quit", logged.output[0])
 
 
 class StartGateTests(unittest.TestCase):

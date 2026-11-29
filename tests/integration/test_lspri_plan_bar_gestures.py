@@ -340,6 +340,69 @@ class PlanBarGestureTest(unittest.TestCase):
         self.bar.mouseDragEvent(_Event((2.05, self.strip_y), down=(2.0, self.strip_y), start=True))
         self.assertIn(("start", 0, "start"), self.log)
 
+    # -- Move mode (2026-11-29) -----------------------------------------------------------------------------------------------
+
+    def _watch_moves(self) -> None:
+        self.bar.move_started.connect(lambda x: self.log.append(("move_start", round(x, 3))))
+        self.bar.move_dragged.connect(lambda x: self.log.append(("move_drag", round(x, 3))))
+        self.bar.move_finished.connect(lambda: self.log.append(("move_finish",)))
+
+    def test_move_mode_needs_a_selected_step_and_ends_when_the_selection_changes(self) -> None:
+        self.bar.set_move_armed(True)
+        self.assertFalse(self.bar.is_move_armed())  # nothing selected: nothing to move
+        self.bar.select(0)
+        self.bar.set_move_armed(True)
+        self.assertTrue(self.bar.is_move_armed())
+        self.bar.select(0)  # the same selection again: still armed
+        self.assertTrue(self.bar.is_move_armed())
+        self.bar.select(1)
+        self.assertFalse(self.bar.is_move_armed())
+
+    def test_armed_the_whole_selected_step_gets_the_four_way_cursor_and_the_edges_are_not_resize_handles(self) -> None:
+        self.bar.select(0)
+        self.bar.set_move_armed(True)
+        self.bar.hover_at(QPointF(4.0, self.strip_y))
+        self.assertEqual(self.bar.cursor().shape(), Qt.CursorShape.SizeAllCursor)
+        self.assertIn("Move:", self.bar.toolTip())
+        self.bar.hover_at(QPointF(5.98, self.strip_y))  # on the edge: still the move cursor, not the left-right arrow
+        self.assertEqual(self.bar.cursor().shape(), Qt.CursorShape.SizeAllCursor)
+        self.bar.hover_at(QPointF(8.0, self.strip_y))  # a step that is not selected
+        self.assertNotIn(self.bar.cursor().shape(), (Qt.CursorShape.SizeAllCursor, Qt.CursorShape.SizeHorCursor))
+        self.bar.set_move_armed(False)
+        self.bar.hover_at(QPointF(6.02, self.strip_y))  # armed no more: the edge cursor is back
+        self.assertEqual(self.bar.cursor().shape(), Qt.CursorShape.SizeHorCursor)
+
+    def test_a_drag_on_the_selected_step_moves_it_once_and_ends_the_mode(self) -> None:
+        self._watch_moves()
+        self.bar.select(0)
+        self.bar.set_move_armed(True)
+        down = (4.0, self.strip_y)
+        first = _Event((4.4, self.strip_y), down=down, start=True)
+        self.bar.mouseDragEvent(first)
+        self.assertTrue(first.accepted)
+        self.bar.mouseDragEvent(_Event((5.0, self.low_y), down=down))  # the pointer may leave the strip: the move goes on
+        last = _Event((5.5, self.strip_y), down=down, finish=True)
+        self.bar.mouseDragEvent(last)
+        self.assertTrue(last.accepted)
+        moves = [entry for entry in self.log if entry[0].startswith("move")]
+        self.assertEqual(moves, [("move_start", 4.0), ("move_drag", 4.4), ("move_drag", 5.0), ("move_drag", 5.5), ("move_finish",)])
+        self.assertFalse([entry for entry in self.log if entry[0] in ("start", "drag", "finish")])  # no edge was resized
+        self.assertFalse(self.bar.is_move_armed())  # one move per arming
+        again = _Event((4.4, self.strip_y), down=down, start=True)
+        self.bar.mouseDragEvent(again)  # a plain drag now: on the body of a step it is declined, as before
+        self.assertFalse(again.accepted)
+
+    def test_a_drag_that_starts_off_the_selected_steps_is_declined_and_keeps_the_mode(self) -> None:
+        self._watch_moves()
+        self.bar.select(0)
+        self.bar.set_move_armed(True)
+        for down in ((8.0, self.strip_y), (4.0, self.low_y)):  # another step; the plot below the bar
+            event = _Event((down[0] + 0.3, down[1]), down=down, start=True)
+            self.bar.mouseDragEvent(event)
+            self.assertFalse(event.accepted)
+        self.assertTrue(self.bar.is_move_armed())
+        self.assertFalse([entry for entry in self.log if entry[0].startswith("move")])
+
     def test_drags_that_do_not_start_on_an_edge_of_the_selected_step_are_declined(self) -> None:
         self.bar.select(0)
         for down, button in (
@@ -605,6 +668,84 @@ class PlanBarActionsTest(unittest.TestCase):
         self._drag(0, "end", (30.2,), together=True)  # snaps to where it is
         self.assertFalse(undo_manager.can_undo)
 
+    # -- Move mode (2026-11-29): slide whole steps --------------------------------------------------------------------------------
+
+    def _move(self, x0, xs) -> None:
+        self.plot.plan_move_started.emit(x0)
+        for x in xs:
+            self.plot.plan_move_dragged.emit(x)
+        self.plot.plan_move_finished.emit()
+
+    def test_a_move_slides_the_selected_step_keeps_its_length_and_is_one_undo_step(self) -> None:
+        self.plot.plan_bar().select(1)
+        self.plot.plan_move_started.emit(40.0)
+        self.assertFalse(undo_manager.can_undo)  # a gesture is open
+        for x in (41.0, 44.0, 46.9):  # seconds: 6.9 s later than the press; the start snaps to the cube at 36 s
+            self.plot.plan_move_dragged.emit(x)
+        self.plot.plan_move_finished.emit()
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (36_000, 56_000)])
+        undo_manager.undo()
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
+        self.assertFalse(undo_manager.can_undo)  # that was the only entry
+
+    def test_every_move_of_a_drag_is_measured_from_the_press_not_from_the_last_move(self) -> None:
+        self.plot.plan_bar().select(1)
+        self._move(40.0, (43.0, 41.0, 46.9, 40.2))  # out, back, further, back to where it began: nothing may be left over from the way
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
+        undo_manager.undo()  # (the way there and back is in the one undo entry, as for a dragged edge; undoing it changes nothing)
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
+        self.assertFalse(undo_manager.can_undo)
+
+    def test_a_moved_step_stops_at_the_step_that_stays(self) -> None:
+        self.plot.plan_bar().select(1)
+        self._move(40.0, (35.0, 10.0))  # asks for 20 s earlier; step 1 ends at 30 s
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
+
+    def test_selected_steps_move_together(self) -> None:
+        self.plot.plan_bar().select_many((0, 1))
+        self._move(20.0, (22.0, 26.1))  # 6.1 s: the first step's start lands on the cube at 16 s
+        self.assertEqual(self._bounds(), [(16_000, 36_000), (36_000, 56_000)])
+
+    def test_a_move_with_no_axis_changes_nothing_and_still_ends_cleanly(self) -> None:
+        self.context = None
+        self.plot.plan_bar().select(1)
+        self._move(40.0, (46.9,))
+        self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
+        self.assertFalse(undo_manager.can_undo)
+
+    def test_the_table_is_told_to_wait_for_the_whole_of_a_drag_of_an_edge_or_a_step(self) -> None:
+        told: list[bool] = []
+        self.actions.drag_running.connect(told.append)
+        self._drag(1, "start", (31.0, 35.0))
+        self.plot.plan_bar().select(1)
+        self._move(40.0, (46.9,))
+        self.assertEqual(told, [True, False, True, False])
+
+    def test_the_menu_offers_move_and_after_it_cancel_move(self) -> None:
+        self.plot.plan_bar().select(1)
+        menu, actions = self._actions_of(1)
+        self.assertIn("Move step", actions)
+        self.assertNotIn("Cancel move", actions)
+        actions["Move step"].trigger()
+        menu.deleteLater()
+        self.assertTrue(self.plot.plan_bar().is_move_armed())
+        menu, actions = self._actions_of(1)
+        self.assertIn("Cancel move", actions)
+        self.assertNotIn("Move step", actions)
+        actions["Cancel move"].trigger()
+        menu.deleteLater()
+        self.assertFalse(self.plot.plan_bar().is_move_armed())
+
+    def test_the_menu_says_steps_for_a_selection_and_offers_no_move_without_an_axis(self) -> None:
+        self.plot.plan_bar().select_many((0, 1))
+        menu, actions = self._actions_of(0)
+        self.assertIn("Move steps", actions)
+        menu.deleteLater()
+        self.context = None  # nothing drawn: no cubes to land on
+        menu, actions = self._actions_of(0)
+        self.assertFalse([text for text in actions if text.startswith(("Move", "Cancel move"))])
+        menu.deleteLater()
+
     def test_the_editor_opens_with_the_whole_note_and_a_changed_text_is_a_label_edit(self) -> None:
         self.plot.plan_text_edit_requested.emit(1)
         editor = self.plot._text_editor
@@ -631,13 +772,13 @@ class PlanBarActionsTest(unittest.TestCase):
     def test_the_menu_offers_what_applies_to_the_step(self) -> None:
         self.actions.set_structure_tools(False)  # the tools of the Experimental plan tab are off: the menu of 2026-10-26
         menu, actions = self._actions_of(0)
-        self.assertEqual(list(actions), [f"Step 1: {NOTE_1}", "Edit text...", "Colour..."])  # nothing edited yet: no Default colour, no Reset (left out, not greyed)
+        self.assertEqual(list(actions), [f"Step 1: {NOTE_1}", "Edit text...", "Colour...", "Move step"])  # nothing edited yet: no Default colour, no Reset (left out, not greyed)
         self.assertFalse(actions[f"Step 1: {NOTE_1}"].isEnabled())
         self.assertTrue(actions["Colour..."].isEnabled())
         menu.deleteLater()
         self.module.set_color(0, "#112233")
         menu, actions = self._actions_of(0)
-        self.assertEqual(list(actions)[3:], ["Default colour", "Reset step to measured", "Reset all steps"])
+        self.assertEqual(list(actions)[3:], ["Default colour", "Move step", "Reset step to measured", "Reset all steps"])
         menu.deleteLater()
         self.assertIsNone(self.actions.build_menu(7))
 
@@ -659,7 +800,7 @@ class PlanBarActionsTest(unittest.TestCase):
         # (2026-11-19: only what can be done now. Nothing is edited, one step is nothing to unify and none is removed: no Default colour, Reset, Unify, Restore.)
         self.assertEqual(
             list(actions)[3:],
-            ["Remove step", "Add step", "Use as", "Use for S_bulk (Sb)"],
+            ["Move step", "Remove step", "Add step", "Use as", "Use for S_bulk (Sb)"],
         )
         self.assertNotIn("Unify selected steps", actions)
         self.assertNotIn("Restore removed steps", actions)

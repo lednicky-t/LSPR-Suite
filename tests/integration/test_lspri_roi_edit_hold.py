@@ -57,6 +57,19 @@ class RoiEditHoldWiringTest(unittest.TestCase):
         image_panel.roi_edit_running.emit(False)
         self.assertFalse(table._gate.held, "and releases it")
 
+    def test_a_dragged_plan_boundary_or_step_holds_and_releases_the_table_too(self) -> None:
+        """2026-11-29: each mouse move of a boundary drag made the table reformat ~42 000 step cells (0.5 - 1.8 s of the GUI thread per move, from the app log)."""
+        from lspr_imaging_app.panels.sensorgram.panel import SensorgramPanel
+
+        sensorgram = self.window.findChild(SensorgramPanel)
+        table = self.window.findChild(RoiTablePanel)
+        actions = sensorgram.bulk_overlays().actions
+        self.assertIsNotNone(actions)
+        actions.drag_running.emit(True)
+        self.assertTrue(table._gate.held, "a drag of a plan boundary or step holds the table")
+        actions.drag_running.emit(False)
+        self.assertFalse(table._gate.held, "and releases it")
+
 
 if __name__ == "__main__":
     unittest.main()
