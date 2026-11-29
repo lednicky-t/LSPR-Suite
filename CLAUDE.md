@@ -39,7 +39,7 @@ App source: `apps/<app>/src/<package>/`; read the app's `docs/` before changing 
 ## Tests and Tools
 
 - `tests/unit/` (pure logic) and `tests/integration/` (Qt, HDF5, device mock); no hardware needed. Float assertions use tolerances.
-- Run `python tools/run_tests_per_file.py` (one process per file; `--pattern "test_*lspri*.py"`; CI `--shard K/N`). Never all files in one process (`docs/test_platform_and_ci_failures_2026-10-18.md`).
+- Run `python tools/run_tests_per_file.py` (one process per file; `--pattern "test_*lspri*.py"`; `--quiet` prints only totals and failures, use it for agent runs; `--gui` also opens the test monitor window (progress, ETA, Pause / Stop): add it to every full-suite or long run so the maintainer can watch; CI `--shard K/N`). Never all files in one process (`docs/test_platform_and_ci_failures_2026-10-18.md`).
 - Every PyPI dependency needs floor and ceiling (`dependency-pinning` skill; internal `lspr-*` exempt).
 - Never run `radon`, `pytest-cov`, `vulture`, `import-linter` or `mypy` unasked: name tool and reason, wait (`docs/code_health_tools.md`).
 

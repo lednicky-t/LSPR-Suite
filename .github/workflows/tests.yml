@@ -57,7 +57,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt "hypothesis>=6.100,<7"
 
       # One process per test file (see the docstring of tools/run_tests_per_file.py): a single process for all files took 3 to 5 hours.
       # This shard's share of the files; tests/unit/test_run_tests_per_file.py checks that the shards together are every file once.

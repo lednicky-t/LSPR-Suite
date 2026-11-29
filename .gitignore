@@ -49,3 +49,6 @@ spikes/
 # Scratch workspace and generated output from external tools (not source)
 /tmp/
 /output/
+
+# Remembered seconds per test file, for the test monitor ETA (tools/run_progress.py)
+.test_timings.json

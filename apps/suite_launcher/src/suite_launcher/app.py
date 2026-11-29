@@ -55,9 +55,13 @@ from lspr_core import (
 
 from . import updater
 from .start_menu_shortcuts import refresh_start_menu_shortcuts
-from .targets import SUITE_ROOT, TARGETS, AppTarget
+from .targets import SUITE_ROOT, AppTarget, dev_targets
+from .targets import TARGETS as RELEASED_TARGETS
 from .notice import show_about, show_notice_if_needed
 from .version import APP_NAME, APP_VERSION
+
+# The cards shown: the released apps, plus (only in a source checkout) the developer tools of `targets.dev_targets`.
+TARGETS = [*RELEASED_TARGETS, *dev_targets()]
 
 
 @dataclass(frozen=True)

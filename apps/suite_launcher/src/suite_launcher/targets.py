@@ -237,3 +237,24 @@ TARGETS = [
         version_file="src/lspr_imaging_app/version.py",
     ),
 ]
+
+
+def dev_targets(root: Path = SUITE_ROOT) -> list[AppTarget]:
+    """Developer tools that get a card only in a source checkout (a `tests/` folder and the tool itself are there); a portable or installed Suite has neither,
+    so the released launcher never shows them. Kept apart from `TARGETS` (the released apps): `app.py` appends these to the cards it shows."""
+    if not ((root / "tests" / "unit").is_dir() and (root / "tools" / "test_monitor.py").is_file()):
+        return []
+    return [
+        AppTarget(
+            key="test_monitor",
+            title="Test monitor",
+            subtitle="Progress, ETA, Pause / Stop for test runs",
+            address="tools/test_monitor.py",
+            root_candidates=_candidate_paths(root),
+            script="tools/test_monitor.py",
+            python_candidates=_candidate_paths(*_venv_python(root)),
+            module=None,
+            note="Developer tool (only in a source checkout). Starts and watches `tools/run_tests_per_file.py`; also opens by itself when a run uses --gui.",
+            status_label="Dev tool",
+        ),
+    ]

@@ -1,8 +1,18 @@
 target-version = "py312"
 
+[lint]
+# Bug-class rules only (not style): B023 a function defined in a loop uses the loop variable, so every Qt slot / lambda made in the loop sees the
+# LAST value; B904 re-raising inside `except` without `from` loses the original error; B018 a line that computes a value and throws it away;
+# B017 `assertRaises(Exception)` passes on any error. Checked on 2026-11-28: no hit in app or package code, so enabling them breaks nothing.
+extend-select = ["B017", "B018", "B023", "B904"]
+
 [lint.per-file-ignores]
 # Test files and dev tools resolve submodule src/ paths via sys.path.insert()
 # before importing app modules - the import-after-sys.path-setup pattern is
 # intentional here, not a bug.
 "tests/**/*.py" = ["E402"]
+"**/tests/**/*.py" = ["B017", "B018", "B023", "B904"]  # tests (also each app's own) use immediately-called lambdas and broad assertRaises on purpose
 "tools/**/*.py" = ["E402"]
+# Launcher scripts put the shared bootstrap on sys.path first, then import it: same intentional pattern.
+"apps/**/run.py" = ["E402"]
+"apps/sLSPR/eva/main.py" = ["E402"]

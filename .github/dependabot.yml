@@ -1,0 +1,19 @@
+# Weekly update PRs for the umbrella repo's dependencies and the GitHub Actions the workflows use.
+# Why: the repo pins a floor and a ceiling for every PyPI dependency (.claude/skills/dependency-pinning), so a newer release outside a ceiling
+# never arrives on its own. Dependabot opens one grouped PR a week that raises a ceiling only after CI has run the tests against the new version.
+# The app submodules have their own repositories: give each of those its own copy of this file if you want the same there.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      python-dependencies:
+        patterns: ["*"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
