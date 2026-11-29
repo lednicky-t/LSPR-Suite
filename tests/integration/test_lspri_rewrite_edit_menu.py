@@ -139,6 +139,73 @@ class UndoManagerGestureTest(unittest.TestCase):
         self.assertEqual(counter.value, 1)
 
 
+class _Snapshots:
+    """A value changed by whole-state snapshot commands (as `ExperimentPlanModule._commit` does), counting how often undo / redo ran."""
+
+    def __init__(self, key: object = "k") -> None:
+        self.value = 0
+        self.undone = 0
+        self.redone = 0
+        self.key = key
+
+    def set(self, manager: UndoManager, new: int) -> None:
+        old, self.value = self.value, new
+
+        def undo() -> None:
+            self.undone += 1
+            self.value = old
+
+        def redo() -> None:
+            self.redone += 1
+            self.value = new
+
+        manager.push(FunctionCommand("Move", undo_fn=undo, redo_fn=redo, merge_key=self.key))
+
+
+class UndoMergeTest(unittest.TestCase):
+    """2026-11-30: undoing a drag of the plan's boundary ran one full redraw per mouse move (3 - 6 s, app log). Snapshot commands with the same `merge_key` in one batch
+    become one command: undo puts back the state before the first, redo sets the state after the last, each running once."""
+
+    def test_a_batch_of_snapshot_commands_undoes_and_redoes_in_one_step_each(self) -> None:
+        manager = UndoManager()
+        snaps = _Snapshots()
+        manager.begin_batch("Drag")
+        for value in (1, 2, 3, 4, 5):  # five mouse moves
+            snaps.set(manager, value)
+        manager.end_batch()
+        manager.undo()
+        self.assertEqual((snaps.value, snaps.undone), (0, 1))
+        manager.redo()
+        self.assertEqual((snaps.value, snaps.redone), (5, 1))
+        self.assertFalse(manager.can_redo)
+        manager.undo()
+        self.assertEqual(snaps.value, 0)
+        self.assertFalse(manager.can_undo, "the whole drag was one entry")
+
+    def test_commands_without_a_key_or_with_different_keys_are_not_merged(self) -> None:
+        manager = UndoManager()
+        counter, other_a, other_b = _Counter(), _Snapshots("a"), _Snapshots("b")
+        manager.begin_batch("Mixed")
+        counter.push(manager, "x")
+        counter.push(manager, "y")  # no key: both stay (they are not snapshots)
+        other_a.set(manager, 1)
+        other_b.set(manager, 1)  # another key right after
+        other_a.set(manager, 2)  # not adjacent to the first "a"
+        manager.end_batch()
+        manager.undo()
+        self.assertEqual((counter.value, other_a.value, other_b.value, other_a.undone), (0, 0, 0, 2))
+
+    def test_outside_a_batch_every_command_is_its_own_entry(self) -> None:
+        manager = UndoManager()
+        snaps = _Snapshots()
+        snaps.set(manager, 1)
+        snaps.set(manager, 2)
+        manager.undo()
+        self.assertEqual(snaps.value, 1)
+        manager.undo()
+        self.assertEqual(snaps.value, 0)
+
+
 class EditMenuInTheAppTest(unittest.TestCase):
     """The real window: a ROI added through the toolbox is undone from the
     Edit menu the user sees."""

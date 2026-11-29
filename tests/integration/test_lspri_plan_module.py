@@ -141,6 +141,34 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual(self.module.state(), PlanEditsState())
         self.assertFalse(undo_manager.can_undo)  # one entry only
 
+    def test_undoing_and_redoing_a_drag_changes_the_steps_once_not_once_per_mouse_move(self) -> None:
+        """2026-11-30: each `_set_state` redraws the table (~0.1 - 0.7 s); a drag of 50 moves took 3 - 6 s to undo."""
+        undo_manager.begin_batch("Move step boundary")
+        for target in (32_000, 34_000, 36_000, 38_000, 41_500):
+            self.module.move_edge(0, "end", target, self.grid, together=True)
+        undo_manager.end_batch()
+        self.reasons.clear()
+        undo_manager.undo()
+        self.assertEqual(self.reasons, ["boundary"], "one change announced for the whole drag")
+        self.assertEqual(self.module.state(), PlanEditsState())
+        self.reasons.clear()
+        undo_manager.redo()
+        self.assertEqual(self.reasons, ["boundary"])
+        steps = self.module.steps()
+        self.assertEqual((steps[0].end_unix_ms, steps[1].start_unix_ms), (42_000, 42_000))
+
+    def test_a_drag_of_whole_steps_undoes_in_one_change_too(self) -> None:
+        self.module.begin_move()
+        undo_manager.begin_batch("Move steps")
+        for delta in (2_000, 4_000, 6_000):
+            self.module.move_steps([1], delta, self.grid)
+        undo_manager.end_batch()
+        self.module.end_move()
+        self.reasons.clear()
+        undo_manager.undo()
+        self.assertEqual(self.reasons, ["boundary"])
+        self.assertEqual(self.module.state(), PlanEditsState())
+
     def test_by_default_only_the_dragged_step_changes(self) -> None:
         self.assertTrue(self.module.move_edge(0, "end", 20_000, self.grid))
         steps = self.module.steps()
