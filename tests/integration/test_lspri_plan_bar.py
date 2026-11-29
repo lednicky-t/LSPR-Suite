@@ -899,6 +899,22 @@ class PlanBarPanelTest(unittest.TestCase):
         undo_manager.undo()
         self.assertEqual(len(plan.steps()), 2)
 
+    def test_a_click_on_the_greyed_merge_button_says_why(self) -> None:
+        from unittest import mock
+
+        from lspr_imaging_app.panels import disabled_click_hint as hint
+        from tests.integration.test_lspri_disabled_click_hint import press
+
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_scan_and_draw()
+        self._bar().select(0)  # one step: nothing to merge
+        merge = self._edit().merge_button()
+        self.assertFalse(merge.isEnabled())
+        with mock.patch.object(hint, "QToolTip") as tip:
+            press(merge)
+        self.assertIn("next to each other", tip.showText.call_args.args[1])
+        self.assertEqual(len(self.m.experiment_plan.steps()), 2)  # and nothing was merged
+
     def test_add_at_the_cursor_needs_no_selected_step_and_is_one_undo_step(self) -> None:
         self.m.cube_display.set_mode(MODE_CUBE)
         self._open_scan_and_draw()

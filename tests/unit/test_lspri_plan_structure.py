@@ -131,6 +131,29 @@ class UnifyTest(unittest.TestCase):
         self.assertIs(edits.unify(steps, state, [1]), state)  # one step is nothing to unify
         self.assertIs(edits.unify(steps, state, []), state)
 
+    @staticmethod
+    def _seven() -> tuple[edits.EffectiveStep, ...]:
+        """Seven steps of 10 s with a 2 s gap before each, numbered 1-7 (indices 0-6)."""
+        plan = ImagingPlan(steps=[ImagingPlanStep(step=n, label=f"s{n}", start_unix_ms=12_000 * n, end_unix_ms=12_000 * n + 10_000) for n in range(1, 8)])
+        return edits.apply_edits(plan, PlanEditsState()).steps
+
+    def test_selected_neighbours_are_joined_in_groups_and_never_across_an_unselected_step(self) -> None:
+        steps = self._seven()
+        self.assertEqual(edits.unify_runs(steps, [1, 2, 4, 5]), [[1, 2], [4, 5]])  # steps 2, 3, 5, 6 of the maintainer's example; step 4 (index 3) is not selected
+        state = edits.unify(steps, PlanEditsState(), [5, 1, 4, 2])
+        merged = edits.apply_edits(ImagingPlan(steps=[ImagingPlanStep(step=s.step, label=s.label, start_unix_ms=s.start_unix_ms, end_unix_ms=s.end_unix_ms) for s in steps]), state).steps
+        self.assertEqual([s.label for s in merged], ["s1", "s2", "s4", "s5", "s7"])  # 2+3 and 5+6 each keep their first step's note; step 4 stays on its own between them
+        self.assertEqual((merged[1].start_unix_ms, merged[1].end_unix_ms), (24_000, 46_000))  # s2 now runs to the end of s3 (36 s + 10 s), the gap between them absorbed
+        self.assertEqual((merged[3].start_unix_ms, merged[3].end_unix_ms), (60_000, 82_000))  # s5 now runs to the end of s6
+
+    def test_a_selected_step_with_no_selected_neighbour_is_left_alone(self) -> None:
+        steps = self._seven()
+        self.assertEqual(edits.unify_runs(steps, [0, 1, 3, 6]), [[0, 1]])
+        state = edits.unify(steps, PlanEditsState(), [0, 1, 3, 6])
+        self.assertEqual(len(state.removed), 1)  # only s2 went; s4 and s7 are untouched
+        self.assertFalse(edits.can_unify(steps, [0, 2, 4, 6]))  # every other step: nothing follows anything
+        self.assertTrue(edits.can_unify(steps, [0, 2, 3]))
+
     def test_unifying_a_step_the_user_added_works_whether_it_is_the_first_or_the_last(self) -> None:
         state, ref = edits.add_step(_steps(), PlanEditsState(), 1, "after", GRID, min_length_ms=MIN_LENGTH)  # 50 s - 60 s, between step 2 and step 3
         steps = _steps(state)
