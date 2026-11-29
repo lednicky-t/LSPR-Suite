@@ -106,7 +106,7 @@ class GuideGesturesTest(_Case):
             guides = window.guides.guides()
             self.assertEqual(len(guides), 1, name)
             self.assertAlmostEqual(guides[0].value, y, delta=0.01 * abs(y) + 0.5, msg=name)
-            self.assertEqual((guides[0].label, guides[0].show_value), ("", True), name)
+            self.assertEqual(guides[0].label, "", name)
 
     def test_a_right_click_on_a_guide_asks_for_its_menu_and_only_there(self) -> None:
         for name, window in self._both():

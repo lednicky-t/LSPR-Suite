@@ -18,9 +18,12 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PyQt6 import QtWidgets
+from PyQt6.QtCore import QPoint, QPointF, Qt
+from PyQt6.QtGui import QColor, QWheelEvent
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -38,7 +41,9 @@ try:
     from lspr_imaging_app.domain.guide_lines import MAX_GUIDES, Guide, normalized
     from lspr_imaging_app.domain.plot_axes import AxisOptions, PlotAxes
     from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine, BulkPlotWindow, PlotStep
-    from lspr_imaging_app.panels.sensorgram.guide_controls import GuideControls
+    from lspr_ui import get_active_theme
+    from lspr_imaging_app.panels.sensorgram import guide_controls
+    from lspr_imaging_app.panels.sensorgram.guide_controls import FULL_NOTE, GuideControls
     from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow, LblStep
     from lspr_imaging_app.panels.sensorgram.plot import SensorgramPlot
     from lspr_imaging_app.panels.svg_layers import write_layered_svg
@@ -132,10 +137,9 @@ class ControlsTest(_Case):
         self.assertEqual(controls.guides(), (Guide(650.5),))
         self.assertEqual(told, ["sensorgram"])
         self._type(slot.label, "Baseline")
-        slot.style.setCurrentIndex(slot.style.findData("dot"))
-        slot.style.activated.emit(slot.style.currentIndex())
-        slot.color.setCurrentIndex(slot.color.findData("#2ca02c"))
-        slot.color.activated.emit(slot.color.currentIndex())
+        slot.style.setCurrentIndex(slot.style.findData("dot"))  # the line picture's pick-up menu
+        with mock.patch.object(guide_controls.QColorDialog, "getColor", return_value=QColor("#2ca02c")):
+            slot.color_button.click()  # the colour square opens the colour dialog
         self.assertEqual(controls.guides(), (Guide(650.5, "Baseline", "#2ca02c", "dot"),))
         self.assertEqual(module.state()["sensorgram"]["axes"][0]["guides"][0]["label"], "Baseline")
         self._type(slot.value, "")
@@ -173,14 +177,88 @@ class ControlsTest(_Case):
         controls.labels_changed()
         self.assertEqual(controls._slots[0].value.text(), "650")
 
-    def test_a_colour_the_list_does_not_have_is_shown_as_custom_and_kept(self) -> None:
+    def test_the_colour_square_shows_the_colour_the_line_is_drawn_with_and_a_colour_is_kept(self) -> None:
         module = PlotAxesModule()
-        module.set_axes("sensorgram", "Cube (#)", Y_LABEL, PlotAxes(y=AxisOptions(guides=(Guide(650.0, "", "#123456"),))))
+        module.set_axes("sensorgram", "Cube (#)", Y_LABEL, PlotAxes(y=AxisOptions(guides=(Guide(650.0, "", "#123456"), Guide(660.0)))))
         controls = self._controls(module)
-        slot = controls._slots[0]
-        self.assertEqual(slot.color.currentText(), "Custom")
-        self._type(slot.label, "x")
+        self.assertIn("#123456", controls._slots[0].color_button.styleSheet())
+        self.assertIn(get_active_theme().text_muted, controls._slots[1].color_button.styleSheet())  # no colour of its own: the theme's, as drawn
+        self._type(controls._slots[0].label, "x")
         self.assertEqual(controls.guides()[0].color, "#123456")
+        with mock.patch.object(guide_controls.QColorDialog, "getColor", return_value=QColor()):  # a cancelled dialog changes nothing
+            controls._slots[0].color_button.click()
+        self.assertEqual(controls.guides()[0].color, "#123456")
+
+    def test_only_the_guides_there_are_have_rows_and_the_empty_panel_says_how_to_start(self) -> None:
+        controls = self._controls()
+        hidden = lambda widget: widget.isHidden()  # noqa: E731  (the panel is never shown on screen: `isHidden` is the widget's own flag)
+        self.assertTrue(all(hidden(slot.row) for slot in controls._slots))
+        self.assertTrue(hidden(controls._header))
+        self.assertFalse(hidden(controls.empty_text))
+        controls.add_guides([Guide(1.0), Guide(2.0)])
+        self.assertEqual([hidden(slot.row) for slot in controls._slots[:3]], [False, False, True])
+        self.assertFalse(hidden(controls._header))
+        self.assertTrue(hidden(controls.empty_text))
+        controls._slots[0].remove_button.click()  # the - of a row
+        self.assertEqual([g.value for g in controls.guides()], [2.0])
+        self.assertEqual([hidden(slot.row) for slot in controls._slots[:2]], [False, True])
+
+    def test_the_plus_adds_a_guide_in_the_middle_of_the_view_and_stops_when_full(self) -> None:
+        parent = self._own(QtWidgets.QWidget())
+        controls = GuideControls(parent, PlotAxesModule(), "sensorgram", lambda: ("Cube (#)", Y_LABEL), object_prefix="g", view_middle=lambda: 650.5)
+        controls.add_button.click()
+        self.assertEqual(controls.guides(), (Guide(650.5),))
+        for _ in range(MAX_GUIDES):
+            controls.add_button.click()
+        self.assertEqual(len(controls.guides()), MAX_GUIDES)
+        self.assertFalse(controls.add_button.isEnabled())  # the button is greyed (its tip says why); asked by code it is refused with the note
+        self.assertFalse(controls.add_here())
+        self.assertEqual(controls.note.text(), FULL_NOTE)
+        bare = GuideControls(self._own(QtWidgets.QWidget()), PlotAxesModule(), "sensorgram", lambda: ("Cube (#)", Y_LABEL), object_prefix="h")
+        bare.add_button.click()  # no plot to ask: the value 0
+        self.assertEqual(bare.guides(), (Guide(0.0),))
+
+    @staticmethod
+    def _wheel(widget: QtWidgets.QWidget, delta: int, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
+        """A turn of the mouse wheel over `widget` (`delta` 120 = one notch up)."""
+        event = QWheelEvent(QPointF(2, 2), QPointF(2, 2), QPoint(0, 0), QPoint(0, delta), Qt.MouseButton.NoButton, modifiers, Qt.ScrollPhase.NoScrollPhase, False)
+        QtWidgets.QApplication.sendEvent(widget, event)
+
+    def test_the_wheel_over_the_decimals_control_steps_the_decimals(self) -> None:
+        controls = self._controls()
+        row = controls.decimals_text.parentWidget()
+        self._wheel(row, 120)
+        self.assertEqual(controls.decimals(), 4)
+        self._wheel(row, -240)
+        self.assertEqual(controls.decimals(), 2)
+        self._wheel(row, 30)  # a touch pad's small turns add up to a notch
+        self._wheel(row, 30)
+        self._wheel(row, 30)
+        self.assertEqual(controls.decimals(), 2)
+        self._wheel(row, 30)
+        self.assertEqual(controls.decimals(), 3)
+        for _ in range(10):
+            self._wheel(row, -120)
+        self.assertEqual(controls.decimals(), 0)  # stops at the end of the range
+
+    def test_the_wheel_over_a_value_field_moves_the_guide_by_a_unit_of_the_last_shown_decimal(self) -> None:
+        controls = self._controls()
+        controls.add_guides([Guide(650.0), Guide(700.0)])
+        self._wheel(controls._slots[0].value, 120)
+        self.assertAlmostEqual(controls.guides()[0].value, 650.001, places=9)  # 3 decimals: 0.001 a notch
+        self.assertEqual(controls._slots[0].value.text(), "650.001")  # the field shows it
+        self._wheel(controls._slots[0].value, -120, Qt.KeyboardModifier.ControlModifier)
+        self.assertAlmostEqual(controls.guides()[0].value, 649.991, places=9)  # Ctrl: ten units
+        controls.set_decimals(1)
+        self._wheel(controls._slots[1].value, 240)
+        self.assertAlmostEqual(controls.guides()[1].value, 700.2, places=9)  # 1 decimal: 0.1 a notch
+        self.assertAlmostEqual(controls.guides()[0].value, 649.991, places=9)  # the other guide stays
+
+    def test_the_line_style_is_a_picture_with_one_entry_per_style(self) -> None:
+        slot = self._controls()._slots[0]
+        self.assertEqual([slot.style.findData(key) for key in ("dash", "solid", "dot")], [0, 1, 2])
+        self.assertFalse(slot.style.icon().isNull())
+        self.assertEqual(slot.style.text(), "")  # no word on the face
 
     def test_clear_all_removes_the_guides_of_this_quantity_only(self) -> None:
         module = PlotAxesModule()
@@ -208,8 +286,8 @@ class SensorgramPlotTest(_Case):
         self.assertEqual([line.value() for line in lines], [605.0, 608.0])
         self.assertTrue(all(line.zValue() < 0.0 for line in lines))
         self.assertTrue(all(line.movable for line in lines))  # dragged with the mouse (2026-11-27)
-        self.assertEqual(lines[0].label.textItem.toPlainText(), "Baseline")
-        self.assertIsNone(getattr(lines[1], "label", None))  # no text: no label item
+        self.assertEqual(lines[0].label.textItem.toPlainText(), "Baseline (605.000)")
+        self.assertEqual(lines[1].label.textItem.toPlainText(), "608.000")  # no text: only the value
 
     def test_a_guide_far_from_the_data_does_not_stretch_the_view(self) -> None:
         plot = self._plot([Guide(5000.0)])
@@ -221,7 +299,7 @@ class SensorgramPlotTest(_Case):
 
     def test_a_label_with_braces_is_written_as_typed(self) -> None:
         plot = self._plot([Guide(605.0, "{value} {x}")])
-        self.assertEqual(plot._guides.lines()[0].label.textItem.toPlainText(), "{value} {x}")
+        self.assertEqual(plot._guides.lines()[0].label.textItem.toPlainText(), "{value} {x} (605.000)")
 
     def test_editing_a_guide_leaves_the_users_zoom_and_changing_the_range_does_not(self) -> None:
         plot = self._plot()
@@ -260,7 +338,7 @@ class SensorgramPlotTest(_Case):
         self.assertIn("Guides", labels, labels)
         guides = next(el for el in root.iter() if el.get(f"{ink}groupmode") == "layer" and el.get(f"{ink}label") == "Guides")
         texts = ["".join(t.itertext()).strip() for t in guides.iter() if t.tag.endswith("text")]
-        self.assertIn("Baseline", texts)
+        self.assertIn("Baseline (605.000)", texts)
         self.assertTrue(any(el.tag.endswith(("path", "polyline", "line")) for el in guides.iter()))
 
 

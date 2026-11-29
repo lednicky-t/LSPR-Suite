@@ -53,12 +53,21 @@ def _series() -> Series:
 
 
 class RulesTest(unittest.TestCase):
-    def test_show_value_is_saved_only_when_set_and_read_back(self) -> None:
-        self.assertNotIn("show_value", Guide(1.0).to_payload())
-        guide = Guide(650.0, "Base", "#d62728", "solid", True)
+    def test_a_guide_is_saved_and_read_back_and_an_old_show_value_key_is_ignored(self) -> None:
+        guide = Guide(650.0, "Base", "#d62728", "solid")
         self.assertEqual(Guide.from_payload(guide.to_payload()), guide)
-        self.assertFalse(Guide.from_payload({"value": 1, "show_value": "yes"}).show_value)  # only an explicit true counts
+        self.assertEqual(Guide.from_payload({"value": 1, "show_value": True}), Guide(1.0))  # sessions saved before the value was always written
         self.assertEqual(MAX_GUIDES, 8)
+
+    def test_the_label_position_is_saved_clamped_and_read_back_leniently(self) -> None:
+        self.assertNotIn("label_pos", Guide(1.0).to_payload())
+        guide = Guide(650.0, "Base", None, "dash", 0.25)
+        self.assertEqual(Guide.from_payload(guide.to_payload()), guide)
+        self.assertEqual(Guide(1.0, "", None, "dash", 7.0).sanitized().label_pos, 1.0)
+        self.assertEqual(Guide(1.0, "", None, "dash", -3.0).sanitized().label_pos, 0.0)
+        self.assertIsNone(Guide.from_payload({"value": 1, "label_pos": "left"}).label_pos)
+        self.assertIsNone(Guide.from_payload({"value": 1, "label_pos": float("nan")}).label_pos)
+        self.assertIsNone(Guide.from_payload({"value": 1, "label_pos": True}).label_pos)
 
     def test_a_dropped_guide_is_rounded_to_a_thousandth_of_the_view(self) -> None:
         self.assertEqual(rounded_for_span(650.12345678, 10.0), 650.12)
@@ -67,12 +76,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(rounded_for_span(650.12345678, 0.0), 650.12345678)  # no usable span: as it is
         self.assertTrue(math.isnan(rounded_for_span(float("nan"), 10.0)))
 
-    def test_the_label_is_the_text_the_value_or_both_with_braces_kept(self) -> None:
-        self.assertIsNone(label_format(Guide(1.0)))
-        self.assertEqual(label_format(Guide(1.0, "Base")), "Base")
-        self.assertEqual(label_format(Guide(1.0, "", None, "dash", True)), "{value:.6g}")
-        self.assertEqual(label_format(Guide(1.0, "Base", None, "dash", True)), "Base {value:.6g}")
-        self.assertEqual(label_format(Guide(1.0, "{x}")), "{{x}}")
+    def test_the_label_is_the_text_with_the_value_in_brackets_and_braces_kept(self) -> None:
+        self.assertEqual(label_format(Guide(1.0)), "{value:.3f}")  # no label: just the value
+        self.assertEqual(label_format(Guide(1.0, "Base")), "Base ({value:.3f})")
+        self.assertEqual(label_format(Guide(1.0, "Base"), 1), "Base ({value:.1f})")
+        self.assertEqual(label_format(Guide(1.0, "Base"), 99), "Base ({value:.6f})")  # kept inside the allowed range
+        self.assertEqual(label_format(Guide(1.0, "{x}")), "{{x}} ({value:.3f})")
 
 
 class _Case(unittest.TestCase):
@@ -150,7 +159,7 @@ class LinesTest(_Case):
         self.assertEqual(line.cursor().shape(), Qt.CursorShape.OpenHandCursor)
 
     def test_a_drag_is_reported_once_after_it_ends_rounded_to_the_view(self) -> None:
-        plot = self._plot([Guide(605.0, "", None, "dash", True)])
+        plot = self._plot([Guide(605.0)])
         told: list[tuple[int, float]] = []
         plot.guide_moved.connect(lambda i, v: told.append((i, v)))
         line = plot._guides.lines()[0]
@@ -162,13 +171,66 @@ class LinesTest(_Case):
         self.assertEqual(told[0][0], 0)
         self.assertAlmostEqual(told[0][1], round(606.123456789, 3 - math.floor(math.log10(plot._guides.view_span()))), places=6)
 
-    def test_the_label_shows_the_value_and_follows_the_line(self) -> None:
-        plot = self._plot([Guide(605.0, "Base", None, "dash", True)])
+    def test_the_label_shows_the_value_with_three_decimals_and_follows_the_line(self) -> None:
+        plot = self._plot([Guide(605.0, "Base")])
         line = plot._guides.lines()[0]
-        self.assertEqual(line.label.textItem.toPlainText(), "Base 605")
+        self.assertEqual(line.label.textItem.toPlainText(), "Base (605.000)")
         line.setValue(606.5)
-        self.assertEqual(line.label.textItem.toPlainText(), "Base 606.5")
+        self.assertEqual(line.label.textItem.toPlainText(), "Base (606.500)")
 
+    def test_the_decimals_setting_reaches_the_drawn_label(self) -> None:
+        plot = self._plot([Guide(605.0, "Base")])
+        plot.set_axes(PlotAxes(y=AxisOptions(guides=(Guide(605.0, "Base"),), guide_decimals=1)))
+        self.assertEqual(plot._guides.lines()[0].label.textItem.toPlainText(), "Base (605.0)")
+
+
+    def test_a_label_stands_where_the_guide_says_and_dragging_it_reports_once_at_the_end(self) -> None:
+        plot = self._plot([Guide(605.0, "Base", None, "dash", 0.3), Guide(608.0, "Top")])
+        first, second = (line.label for line in plot._guides.lines())
+        self.assertAlmostEqual(first.orthoPos, 0.3)
+        self.assertAlmostEqual(second.orthoPos, 0.99)  # no position of its own: the right end
+        self.assertTrue(first.movable)
+        self.assertEqual(first.cursor().shape(), Qt.CursorShape.SizeHorCursor)
+        told: list[tuple[int, float]] = []
+        plot.guide_label_moved.connect(lambda i, p: told.append((i, p)))
+
+        class _Event:
+            def __init__(self, start: bool, finish: bool, x: float) -> None:
+                self._start, self._finish, self._x = start, finish, x
+
+            def button(self):
+                return Qt.MouseButton.LeftButton
+
+            def isStart(self):
+                return self._start
+
+            def isFinish(self):
+                return self._finish
+
+            def accept(self):
+                pass
+
+            def buttonDownPos(self):
+                return QPointF(0.0, 0.0)
+
+            def pos(self):
+                return QPointF(self._x, 0.0)
+
+        second.mouseDragEvent(_Event(True, False, 0.0))
+        second.mouseDragEvent(_Event(False, False, -120.0))
+        _APP.processEvents()
+        self.assertEqual(told, [])  # nothing while it is held
+        self.assertLess(second.orthoPos, 0.99)  # it moved along the line
+        second.mouseDragEvent(_Event(False, True, -120.0))
+        _APP.processEvents()
+        self.assertEqual(len(told), 1)
+        self.assertEqual(told[0][0], 1)
+        self.assertAlmostEqual(told[0][1], second.orthoPos)
+
+    def test_a_right_click_on_a_label_counts_as_on_its_guide(self) -> None:
+        plot = self._plot([Guide(605.0, "Baseline")])
+        label = plot._guides.lines()[0].label
+        self.assertEqual(plot._guides.index_at(label.sceneBoundingRect().center()), 0)
 
 class PlotGesturesTest(_Case):
     def test_a_right_click_on_a_guide_asks_for_its_menu_and_only_there(self) -> None:
@@ -208,7 +270,7 @@ class PlotGesturesTest(_Case):
         table = StatsTable(columns=(StatsColumn(0, 0.0, 30.0, "Buffer"), StatsColumn(1, 30.0, 60.0, "Step 2"), StatsColumn(2, 60.0, 90.0, "Empty")), lines=lines, decimals=1, unit="nm")
         plot.set_stats_table(table, StatsTableSettings())
         guides = plot.step_guides([0, 1, 2, 7])
-        self.assertEqual([(g.label, g.show_value) for g in guides], [("Buffer", True), ("Step 2", True)])  # a step with no number, and one that is not there, give none
+        self.assertEqual([g.label for g in guides], ["Buffer", "Step 2"])  # a step with no number, and one that is not there, give none
         self.assertAlmostEqual(guides[0].value, 601.0, delta=0.01)
         self.assertAlmostEqual(guides[1].value, 612.0, delta=0.01)
         told: list = []
@@ -227,15 +289,14 @@ class ControlsTest(_Case):
     def test_add_move_remove_and_change_go_through_the_session(self) -> None:
         module = PlotAxesModule()
         controls = self._controls(module)
-        self.assertTrue(controls.add_guide(Guide(650.0, "", None, "dash", True)))
+        self.assertTrue(controls.add_guide(Guide(650.0)))
         self.assertTrue(controls.add_guide(Guide(660.0, "Top")))
         self.assertEqual([g.value for g in controls.guides()], [650.0, 660.0])
         controls.move_guide(0, 655.5)
-        self.assertEqual(controls.guides()[0], Guide(655.5, "", None, "dash", True))
-        controls.change_guide(1, label="Ceiling", color="#d62728", show_value=True)
-        self.assertEqual(controls.guides()[1], Guide(660.0, "Ceiling", "#d62728", "dash", True))
+        self.assertEqual(controls.guides()[0], Guide(655.5))
+        controls.change_guide(1, label="Ceiling", color="#d62728")
+        self.assertEqual(controls.guides()[1], Guide(660.0, "Ceiling", "#d62728", "dash"))
         self.assertEqual(controls._slots[1].label.text(), "Ceiling")  # the table shows it
-        self.assertTrue(controls._slots[1].show_value.isChecked())
         controls.remove_guide(0)
         self.assertEqual([g.value for g in controls.guides()], [660.0])
         self.assertEqual(module.state()["sensorgram"]["axes"][0]["guides"][0]["label"], "Ceiling")
@@ -252,17 +313,13 @@ class ControlsTest(_Case):
         self.assertEqual(len(controls.guides()), MAX_GUIDES)
         self.assertFalse(controls.add_guide(Guide(5.5)))
 
-    def test_the_guides_own_menu_has_rename_colour_show_value_and_remove(self) -> None:
+    def test_the_guides_own_menu_has_rename_colour_and_remove(self) -> None:
         controls = self._controls()
         controls.add_guide(Guide(650.0, "Base"))
         menu = controls.build_menu(0)
         texts = [a.text() for a in menu.actions() if a.text()]
-        self.assertEqual(texts, ["Guide 650: Base", "Rename...", "Colour...", "Show y value", "Remove guide"])  # "Default colour" only while it has a colour of its own
+        self.assertEqual(texts, ["Guide 650.000: Base", "Rename...", "Colour...", "Remove guide"])  # "Default colour" only while it has a colour of its own
         self.assertTrue(all(not a.icon().isNull() for a in menu.actions()[2:] if a.text()))  # every entry but the header has an icon (menu_icons.ICONS)
-        show = next(a for a in menu.actions() if a.text() == "Show y value")
-        self.assertFalse(show.isChecked())
-        show.trigger()
-        self.assertTrue(controls.guides()[0].show_value)
         controls.change_guide(0, color="#2ca02c")
         self.assertIn("Default colour", [a.text() for a in controls.build_menu(0).actions()])
         next(a for a in controls.build_menu(0).actions() if a.text() == "Default colour").trigger()
@@ -271,15 +328,38 @@ class ControlsTest(_Case):
         self.assertEqual(controls.guides(), ())
         self.assertIsNone(controls.build_menu(0))
 
-    def test_the_table_has_a_column_for_showing_the_value(self) -> None:
+    def test_a_dragged_label_is_saved_and_the_menu_resets_it(self) -> None:
         controls = self._controls()
-        slot = controls._slots[0]
-        slot.value.setText("650")
-        slot.value.editingFinished.emit()
-        slot.show_value.setChecked(True)
-        self.assertTrue(controls.guides()[0].show_value)
-        slot.show_value.setChecked(False)
-        self.assertFalse(controls.guides()[0].show_value)
+        controls.add_guide(Guide(650.0, "Base"))
+        texts = [a.text() for a in controls.build_menu(0).actions() if a.text()]
+        self.assertNotIn("Reset label position", texts)  # nothing to reset yet
+        controls.move_label(0, 0.4)
+        self.assertEqual(controls.guides()[0].label_pos, 0.4)
+        menu = controls.build_menu(0)
+        reset = next(a for a in menu.actions() if a.text() == "Reset label position")
+        self.assertFalse(reset.icon().isNull())
+        reset.trigger()
+        self.assertIsNone(controls.guides()[0].label_pos)
+        controls.move_label(5, 0.4)  # no such guide: nothing happens
+        self.assertEqual(len(controls.guides()), 1)
+
+    def test_the_decimals_buttons_step_inside_the_range_and_are_saved_per_quantity(self) -> None:
+        module = PlotAxesModule()
+        controls = self._controls(module)
+        self.assertEqual((controls.decimals(), controls.decimals_text.text()), (3, "3"))
+        controls.decimals_more.click()
+        self.assertEqual((controls.decimals(), controls.decimals_text.text()), (4, "4"))
+        for _ in range(10):
+            controls.decimals_fewer.click()
+        self.assertEqual(controls.decimals(), 0)
+        self.assertFalse(controls.decimals_fewer.isEnabled())
+        controls.set_decimals(99)
+        self.assertEqual(controls.decimals(), 6)
+        self.assertFalse(controls.decimals_more.isEnabled())
+        self.assertEqual(module.state()["sensorgram"]["axes"][0]["guide_decimals"], 6)
+        controls.set_decimals(3)  # the default is not written
+        self.assertEqual(controls.decimals(), 3)
+        self.assertNotIn("guide_decimals", AxisOptions().to_payload())
 
 
 class OwnersTest(_Case):

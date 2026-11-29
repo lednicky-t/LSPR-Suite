@@ -1251,7 +1251,7 @@ class ViewTabPanelTest(unittest.TestCase):
         guides.clear_button.click()
         self.assertEqual(plot._guides.lines(), [])
         plot.guide_add_requested.emit(650.0)  # the view menu's "Add guide here", the guide's drag and its menu reach the same table
-        self.assertEqual([(g.value, g.show_value) for g in guides.guides()], [(650.0, True)])
+        self.assertEqual([g.value for g in guides.guides()], [650.0])
         plot.guide_moved.emit(0, 655.0)
         self.assertEqual(guides.guides()[0].value, 655.0)
         self.assertEqual([a.text() for a in guides.build_menu(0).actions() if a.text()][-1], "Remove guide")
