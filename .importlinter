@@ -42,7 +42,7 @@ containers =
 exhaustive = True
 layers =
     app_rewrite
-    launch | startup_tracker | gui | perf_setup | roi_geometry_sync
+    launch | startup_tracker | launch_wiring | quit_timing | gui | perf_setup | roi_geometry_sync
     panels
     selection
     dataset
