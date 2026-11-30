@@ -153,7 +153,8 @@ class TheRealMenusTest(unittest.TestCase):
         action = self._action("&Help", "Keyboard shortcuts")
         self.assertEqual([s.toString() for s in action.shortcuts()], ["F1"])
         self.assertEqual(action.shortcutContext(), Qt.ShortcutContext.ApplicationShortcut)
-        self.assertEqual(self._menu("&Help").actions()[0].text(), "Keyboard shortcuts", "the first Help entry")
+        # Getting started (2026-11-30) is the first Help entry, Keyboard shortcuts the second.
+        self.assertEqual([a.text() for a in self._menu("&Help").actions()[:2]], ["Getting started", "Keyboard shortcuts"])
 
     def test_the_action_opens_the_dialog_and_a_second_press_closes_it(self) -> None:
         action = self._action("&Help", "Keyboard shortcuts")

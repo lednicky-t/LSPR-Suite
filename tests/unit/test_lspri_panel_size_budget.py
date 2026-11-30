@@ -41,8 +41,9 @@ BUDGETS = (
     # Lowered 2026-11-25 to 2,320 / 113: the old Array group's commands (`detect_rois`, `place_array`, `refine_rois`) were removed with it (2,249 lines, 110 methods).
     Budget("roi/toolbox.py", 2320, "RoiToolbox", 113,
            "a pure helper module under roi/ or domain/ that the toolbox calls (the toolbox keeps the command, undo and signal)"),
-    # Measured 2026-11-25: 2,483 lines, 47 top-level functions (1,983 lines on 2026-11-02).
-    Budget("app_rewrite.py", 2560, None, 49,
+    # Measured 2026-11-25: 2,483 lines, 47 top-level functions (1,983 lines on 2026-11-02). Lowered 2026-11-30 to 2,545 / 48: the Keyboard shortcuts
+    # wiring moved to panels/help_menu.py (2,533 lines, 48 functions).
+    Budget("app_rewrite.py", 2545, None, 48,
            "a wiring helper module next to it (the pattern of the startup tracker), called from build_main_window"),
     # Measured 2026-11-25: 1,492 lines, 97 methods (1,120 lines on 2026-11-02).
     Budget("panels/roi_table/panel.py", 1540, "RoiTablePanel", 100,
