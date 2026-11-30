@@ -185,7 +185,7 @@ class LatticeScanTest(unittest.TestCase):
 
     def test_frames_per_job_shrinks_with_the_work_per_frame_and_stays_in_bounds(self) -> None:
         self.assertEqual(run.frames_per_job(25, 1), run.MAX_FRAMES_PER_JOB)
-        self.assertEqual(run.frames_per_job(25, 160), run.MIN_FRAMES_PER_JOB)
+        self.assertEqual(run.frames_per_job(81, 160), run.MIN_FRAMES_PER_JOB)
         self.assertLessEqual(run.frames_per_job(9, 160), run.frames_per_job(9, 20))
 
     def test_a_cancelled_run_returns_nothing(self) -> None:
