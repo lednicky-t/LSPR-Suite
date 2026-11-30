@@ -328,7 +328,7 @@ class PerformanceModeTaskTests(unittest.TestCase):
 
         tuning = task_module.RoiTuningTask(helper_process=False)
         self.addCleanup(tuning.shutdown)
-        request = SimpleNamespace(roi_ids=(1,), lattice=None, cubes=(1,))
+        request = SimpleNamespace(roi_ids=(1,), lattice=None, cubes=(1,), search=None)
         with mock.patch.object(task_module, "build_scan_plan", return_value=SimpleNamespace(roi_ids=[1])),                 mock.patch.object(task_module, "run_lattice_scan", fake_scan):
             outcome = tuning._scan_and_fit(object(), request, None, pool)
         self.assertIs(seen["warm"], pool)

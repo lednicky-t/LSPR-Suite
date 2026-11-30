@@ -37,7 +37,7 @@ try:
     import lspr_imaging_app.dataset.io as dio
     from lspr_imaging_app import plane_reader
     from lspr_imaging_app.analysis import roi_tuning_run as tuning_run
-    from lspr_imaging_app.analysis.roi_tuning import Lattice, shifted_roi_set
+    from lspr_imaging_app.analysis.roi_tuning import Lattice, shifted_roi_set, shifted_roi_set_each
     from lspr_imaging_app.analysis.scan import PARTIAL_READ_MAX_SHARE, scan_cubes
     from lspr_imaging_app.analysis.scan_jobs import ScanSource, build_scan_plan, snapshot_source
     from lspr_imaging_app.analysis.scan_task import ScanTask
@@ -444,6 +444,26 @@ class LatticeChunkReadTests(unittest.TestCase):
         affines = len({np.ascontiguousarray(f.affine, dtype=np.float64).tobytes() for job in plan.jobs for f in job.frames})
         self.assertLessEqual(len(built), lattice.n_points * affines)
         self.assertGreater(lattice.n_points, 64)
+
+    def test_a_slot_with_a_different_shift_per_roi_gives_the_numbers_of_the_lattice_scan_at_those_offsets(self) -> None:
+        """A search (`roi_tuning_search`) puts each ROI on a path of its own, so a slot holds a different shift per ROI. A ROI's numbers must not depend on where the other ROIs
+        are (they do not interact) nor on which positions are scanned with it: equal, bit for bit, to the lattice scan's numbers at that offset."""
+        plan = self._plan("image_lz4")
+        selected = [0, 5]
+        lattice = Lattice(3, 1.0)
+        matrix = tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
+        self.assertEqual(matrix.interacting_pairs, (), "the two ROIs of this test must not touch each other's rim, or their numbers would depend on each other's place")
+        offsets = lattice.offsets()
+        pairs = [(1, 7), (4, 4), (8, 0), (2, 5)]  # (lattice row of ROI 0, lattice row of ROI 1) in each slot
+        slot_offsets = np.array([[offsets[a], offsets[b]] for a, b in pairs])
+        rs = plan.jobs[0].rois
+        sets = [shifted_roi_set_each(rs, selected, slot_offsets[k]) for k in range(len(pairs))]
+        scanned = tuning_run.scan_slots(plan, selected, sets, processes=1)
+        for k, rows in enumerate(pairs):
+            for column, row in enumerate(rows):
+                with self.subTest(slot=k, roi=column):
+                    for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
+                        self.assertTrue(np.array_equal(getattr(scanned, name)[k, :, column], getattr(matrix, name)[row, :, column], equal_nan=True), name)
 
     def test_a_rotated_export_with_nan_pixels_gives_the_cells_of_the_ordinary_scan(self) -> None:
         rois = [AreaRoi(1, 8.0, 8.0, Circle(8.0), border=Border.from_ring_diameters(8.0, 12.0, 18.0)),  # near the NaN corner

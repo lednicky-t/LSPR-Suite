@@ -13,6 +13,7 @@ import csv
 import tempfile
 import time
 import unittest
+import unittest.mock
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,6 +87,9 @@ class _Selection:
 
 
 class _Dataset:
+    def spectral_cubes(self):
+        return tuple(range(8))
+
     def cube_spans_unix_ms(self, cubes):
         first = np.array([T0 + c * 10_000.0 for c in cubes])
         return first, first + 6_000.0
@@ -140,6 +144,77 @@ class ModuleTest(unittest.TestCase):
         self.assertTrue(self.module.run(processes=1), self.module.message())
         self.assertTrue(_pump(lambda: self.module.state() != tm.RUNNING), "the trial did not finish")
         self.assertEqual(self.module.state(), tm.READY, self.module.message())
+
+    # -- the compass search and the template's reference cubes (2026-11-30) ----------------------------------------------------
+
+    def test_a_template_shift_trial_scans_its_reference_cubes_too(self) -> None:
+        """A template-shift trace is a gap where its reference cubes are not in the matrix: with the saved reference 0-9 and steps at 67-175 every trial ranked nothing."""
+        self.plan.cubes = {1: (1, 2, 3), 2: (5, 6, 7)}
+        self.settings.set_metric_settings(MetricSettings(fit_method="template", metric_key="maximum", template_first_cube=0, template_last_cube=1))
+        self.assertEqual(
+            self.module.preview(), "9 positions x 3 ROIs x 7 cubes (baseline 1-3, signal 5-7, 1 more for the template's reference cubes)."
+        )
+        self.assertEqual(self.module._prepare().extra_cubes, (0,))  # the reference cubes 0-1; cube 1 is also in the baseline, so only cube 0 is new
+        self.assertEqual(self.module._prepare().cubes, (0, 1, 2, 3, 5, 6, 7))
+
+    def test_a_template_reference_inside_the_steps_adds_no_cube_and_one_with_no_cube_is_refused(self) -> None:
+        self.settings.set_metric_settings(MetricSettings(fit_method="template", metric_key="maximum", template_first_cube=1, template_last_cube=2))
+        self.assertEqual(self.module._prepare().extra_cubes, ())
+        self.settings.set_metric_settings(MetricSettings(fit_method="template", metric_key="maximum", template_first_cube=50, template_last_cube=60))
+        self.assertIn("contain no measured cube", self.module.preview())
+        self.assertFalse(self.module.can_run())
+
+    def test_a_compass_trial_searches_each_roi_and_installs_an_ordinary_result(self) -> None:
+        with unittest.mock.patch.object(tm, "COMPASS_MAX_RANGE_PX", 3.0):
+            self.module.set_lattice(3, 1.0)
+            self.assertTrue(self.module.set_method(tm.METHOD_COMPASS))
+            self.assertIn("Compass search (2-1 px steps, up to 3 px)", self.module.preview())
+            self._run_to_ready()
+        result, ranking = self.module.result(), self.module.ranking()
+        matrix = result.matrix
+        self.assertTrue(matrix.is_search)
+        self.assertEqual(matrix.visited.shape, (len(matrix.offsets), 3))
+        centre = int(np.flatnonzero((matrix.offsets == 0).all(axis=1))[0])
+        self.assertTrue(matrix.visited[centre].all(), "every ROI is tried where it is")
+        self.assertTrue((matrix.visited.sum(axis=0) < 49).all(), "fewer positions than a 7 x 7 lattice over the same +-3 px")
+        self.assertTrue(np.isnan(matrix.mean[~matrix.visited[:, 0], :, 0]).all(), "what a ROI did not try holds no numbers")
+        self.assertTrue(all(matrix.visited[ranking.best[j], j] for j in range(3) if ranking.best[j] >= 0), "a ROI is never put on a position it did not try")
+        self.assertTrue(np.isnan(result.traces[~matrix.visited[:, 1], 1]).all())
+        self.assertTrue((np.abs(matrix.offsets) <= 3.0).all())
+        self.assertFalse(ranking.refined.any(), "a search has no lattice to interpolate on")
+        self.assertRegex(self.module.message(), r"^(\d of 3 ROIs would move|No ROI would move: the current centre is the best of \d+ positions each)")
+
+    def test_a_compass_result_is_exported_only_where_a_roi_was_tried(self) -> None:
+        with unittest.mock.patch.object(tm, "COMPASS_MAX_RANGE_PX", 3.0):
+            self.module.set_lattice(3, 1.0)
+            self.module.set_method(tm.METHOD_COMPASS)
+            self._run_to_ready()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "search.csv"
+            self.assertTrue(self.module.export_csv(path))
+            self.assertTrue(_pump(lambda: path.exists() and path.stat().st_size > 0))
+            time.sleep(0.2)
+            with open(path, encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+        self.assertEqual(len(rows), int(self.module.result().matrix.visited.sum()))
+
+    def test_the_view_hides_the_positions_a_search_did_not_try(self) -> None:
+        with unittest.mock.patch.object(tm, "COMPASS_MAX_RANGE_PX", 3.0):
+            self.module.set_lattice(3, 1.0)
+            self.module.set_method(tm.METHOD_COMPASS)
+            self._run_to_ready()
+        view = self.module.view()
+        matrix = self.module.result().matrix
+        self.assertTrue(view.shown.sum() > 0 and not (view.shown & ~matrix.visited).any())  # only tried positions, and only those near where each walk ended
+
+    def test_an_unknown_method_is_refused_and_the_old_one_stays(self) -> None:
+        self.assertFalse(self.module.set_method("annealing"))
+        self.assertEqual(self.module.method(), tm.METHOD_LATTICE)
+
+    def test_the_method_applies_to_the_next_trial_not_to_the_result_in_hand(self) -> None:
+        self._run_to_ready()
+        self.module.set_method(tm.METHOD_COMPASS)
+        self.assertFalse(self.module.result().matrix.is_search)
 
     # -- before a trial -------------------------------------------------------------------------------------------------------
 
