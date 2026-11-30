@@ -294,7 +294,9 @@ class SensorgramPanelTests(unittest.TestCase):
             self.assertTrue(_pump(lambda: process_panel._last is not None and len(process_panel._last[1]) == 2 and process_panel._job is None),
                             "the panel with the helper process never drew")
             for expected, series in zip(in_thread, process_panel._last[1]):
-                np.testing.assert_array_equal(series.y, expected)
+                # Same fit code in both places, but not always the same last digit: CI (Python 3.12) once gave 544.2348519759747 vs ...746
+                # (1 ulp, 2e-16 relative). 1e-12 is ~5000x that and still far below any real difference between the two paths.
+                np.testing.assert_allclose(series.y, expected, rtol=1e-12, atol=0)
         finally:
             process_panel.shutdown()
             process_panel.deleteLater()
