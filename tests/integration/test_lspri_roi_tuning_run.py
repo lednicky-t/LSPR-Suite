@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 
@@ -158,19 +159,43 @@ class LatticeScanTest(unittest.TestCase):
 
     def test_progress_is_reported_and_ends_at_one(self) -> None:
         seen: list[float] = []
-        run.run_lattice_scan(self.plan, [0], Lattice(3, 1.0), processes=1, progress=lambda fraction, message: seen.append(fraction))
-        self.assertEqual(len(seen), 9 * 3)  # one report per (position, cube)
+        with mock.patch.object(run, "frames_per_job", lambda n_points, n_rois: 2):  # the tiny dataset would otherwise be one job
+            expected = len(run.lattice_jobs(self.plan, [0], [None] * 9, 2))
+            run.run_lattice_scan(self.plan, [0], Lattice(3, 1.0), processes=1, progress=lambda fraction, message: seen.append(fraction))
+        self.assertGreater(expected, 1)
+        self.assertEqual(len(seen), expected)  # one report per job (a run of frames, every position)
         self.assertEqual(seen, sorted(seen))
         self.assertAlmostEqual(seen[-1], 1.0)
+
+    def test_the_numbers_do_not_depend_on_how_the_frames_are_cut_into_jobs(self) -> None:
+        for per_job in (1, 2, 5):
+            with self.subTest(frames_per_job=per_job), mock.patch.object(run, "frames_per_job", lambda n_points, n_rois, n=per_job: n):
+                matrix = run.run_lattice_scan(self.plan, self.everyone, self.lattice, processes=1)
+                for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
+                    self.assertTrue(_same(getattr(matrix, name), getattr(self.matrix, name)), name)
+
+    def test_a_job_holds_the_frames_of_one_affine_and_every_frame_exactly_once(self) -> None:
+        jobs = run.lattice_jobs(self.plan, [0, 1], [None] * 9, 4)
+        seen = [(p, c) for job in jobs for p, c in zip(job.cube_of, job.column_of)]
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertEqual(len(seen), sum(len(cols) for cols in self.plan.axis_positions))
+        for job in jobs:
+            self.assertLessEqual(len(job.frames), 4)
+            self.assertEqual(len({f.affine.tobytes() for f in job.frames}), 1)
+
+    def test_frames_per_job_shrinks_with_the_work_per_frame_and_stays_in_bounds(self) -> None:
+        self.assertEqual(run.frames_per_job(25, 1), run.MAX_FRAMES_PER_JOB)
+        self.assertEqual(run.frames_per_job(25, 160), run.MIN_FRAMES_PER_JOB)
+        self.assertLessEqual(run.frames_per_job(9, 160), run.frames_per_job(9, 20))
 
     def test_a_cancelled_run_returns_nothing(self) -> None:
         calls = {"n": 0}
 
         def cancelled() -> bool:
             calls["n"] += 1
-            return calls["n"] > 4
+            return calls["n"] > 2  # asked once per job: with one frame per job the run has more than that
 
-        with self.assertRaises(Cancelled):
+        with mock.patch.object(run, "frames_per_job", lambda n_points, n_rois: 1), self.assertRaises(Cancelled):
             run.run_lattice_scan(self.plan, self.everyone, self.lattice, processes=1, cancelled=cancelled)
 
     def test_the_cost_estimate_counts_frames_and_memory(self) -> None:
