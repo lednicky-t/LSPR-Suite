@@ -366,8 +366,8 @@ class RangeAnchorStepsTest(unittest.TestCase):
         self.assertEqual(set(back.baseline_anchor_steps), set(self.water))
 
 
-class AnchorCubesTest(unittest.TestCase):
-    """The anchor regions as cube numbers (2026-11-10): how a job that scans only some of the cubes (ROI position tuning) fits the same curve."""
+class CurveSubtractedTest(unittest.TestCase):
+    """When a drift curve is taken off at all. (The anchor regions as cube numbers, for the ROI position tuning, were removed with it on 2026-11-30.)"""
 
     def setUp(self) -> None:
         self.t, self.membership, self.traces = _setup(noise=0.02)
@@ -380,43 +380,6 @@ class AnchorCubesTest(unittest.TestCase):
         self.assertFalse(bd.curve_subtracted(replace(self.steps, baseline_enabled=False)))
         self.assertFalse(bd.curve_subtracted(replace(self.steps, baseline_anchor_steps=())))  # the range's mean: one number, no curve
         self.assertFalse(bd.curve_subtracted(_anchor_settings(baseline_enabled=False)))
-
-    def test_no_curve_gives_no_anchor_cubes(self) -> None:
-        self.assertIsNone(bd.anchor_cubes_by_roi((1, 2), CUBES, replace(self.steps, baseline_anchor_steps=()), self.membership))
-        self.assertEqual(bd.cubes_needed(None), frozenset())
-
-    def test_anchor_points_become_the_cubes_they_average_per_roi(self) -> None:
-        stats = _anchor_settings(baseline_anchor_points=((0, 115), (2, 150)), baseline_point_halfwidth=1)
-        cubes = bd.anchor_cubes_by_roi((1, 2), CUBES, stats, None)
-        self.assertEqual(cubes[1], ((114, 115, 116),))  # the shared point only
-        self.assertEqual(cubes[2], ((114, 115, 116), (149, 150, 151)))  # and ROI 2's own
-        self.assertEqual(bd.cubes_needed(cubes), frozenset({114, 115, 116, 149, 150, 151}))
-
-    def test_marked_steps_become_their_cubes_minus_the_border_offset(self) -> None:
-        cubes = bd.anchor_cubes_by_roi((1, 3), CUBES, replace(self.steps, baseline_step_trim=3), self.membership)
-        self.assertEqual(cubes[1], cubes[3])  # steps are the same for every ROI
-        self.assertEqual([region[0] for region in cubes[1]], [103, 143, 183])  # steps of 20 cubes from cube 100: 3 cubes off the border
-        self.assertEqual([len(region) for region in cubes[1]], [14, 14, 14])
-
-    def test_a_trace_cut_to_some_cubes_gets_the_same_correction_as_the_whole_trace(self) -> None:
-        """The property the ROI position tuning relies on: the curve is fitted through the anchors' cubes only, so it depends only on them. Fitted on the
-        whole trace or on the anchor cubes plus any others, a cube's corrected value is the same."""
-        for stats in (replace(self.steps, baseline_shape="linear"), replace(self.steps, baseline_shape="pchip"), _anchor_settings(baseline_shape="quadratic")):
-            anchor_cubes = bd.anchor_cubes_by_roi((1, 2, 3), CUBES, stats, self.membership)
-            scanned = np.array(sorted(bd.cubes_needed(anchor_cubes) | set(range(120, 140))))  # the anchors and one binding step
-            positions = scanned - CUBES[0]
-            cut = bd.regions_from_cubes(scanned, anchor_cubes)
-            whole = bd.regions_from_cubes(CUBES, anchor_cubes)
-            for roi in (1, 2, 3):
-                full, _ = apply_statistics(self.t, self.traces[roi], stats, None, whole[roi])
-                part, _ = apply_statistics(self.t[positions], self.traces[roi][positions], stats, None, cut[roi])
-                self.assertTrue(np.isfinite(part).all())
-                np.testing.assert_allclose(part, full[positions], rtol=0, atol=1e-9)
-
-    def test_an_anchor_cube_that_was_not_scanned_is_simply_not_in_the_region(self) -> None:
-        cubes = bd.anchor_cubes_by_roi((1,), CUBES, _anchor_settings(baseline_anchor_points=((0, 115),), baseline_point_halfwidth=1), None)
-        (region,) = bd.regions_from_cubes(np.array([110, 115, 116, 190]), cubes)[1]
-        np.testing.assert_array_equal(region, [False, True, True, False])
 
 
 class SettingsTest(unittest.TestCase):

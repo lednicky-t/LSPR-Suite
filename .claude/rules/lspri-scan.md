@@ -3,7 +3,6 @@ paths:
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan*"
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/frame_reduce*"
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/reference_pairing*"
-  - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/roi_tuning*"
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/tasks*"
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/reduction*"
   - "apps/LSPRi/eva/src/lspr_imaging_app/analysis/provenance*"
@@ -12,9 +11,9 @@ paths:
   - "apps/LSPRi/eva/tools/**"
 ---
 
-# LSPRi: scan (analysis step 1), stored numbers, ROI tuning
+# LSPRi: scan (analysis step 1), stored numbers
 
-Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysis_methods.md`, `docs/roi_shapes_and_linking_plan_2026-11-18.md`, `docs/roi_position_tuning_2026-10-28.md`. ROI shapes / rims: `lspri-roi-model.md`.
+Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysis_methods.md`, `docs/roi_shapes_and_linking_plan_2026-11-18.md`. ROI shapes / rims: `lspri-roi-model.md`.
 
 ## Cell hash and stored numbers
 
@@ -39,7 +38,7 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 
 ## Analysis rules
 
-- A scan runs **only** on explicit action (Scan, Fast scan, ROI tuning Accept); selection or navigation never computes ("not yet analyzed").
+- A scan runs **only** on explicit action (Scan, Fast scan); selection or navigation never computes ("not yet analyzed").
 - Any change to a cell's inputs recomputes that cell; no materiality or pixel-selection comparison.
 - Formula, Fit method, Metric settings are **never** stored or put in provenance; recomputed live. One approved exception (2026-11-28): the Sensorgram's fitted traces have a **disk copy** `sensorgram_traces.npz` beside `scan.h5` (`analysis/trace_disk_cache.py`): a start-up speed-up only, one scan and one setup, traces used only when `scan_trace.scan_fingerprint` (every array a trace is read from) and the setup (incl. the fit modules' source hash) are equal; `scan.h5` is untouched. A change outside the hashed fit modules that alters a trace needs `CACHE_VERSION` bumped.
 - One `scan.h5` per session (`analysis/scan_store.py`).
@@ -47,8 +46,8 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 - Fractional pixel weighting is built (`rasterize_fractional`, weighted reductions) but **not wired** (also unused by the scan: `RoiToolbox.detect_rois`, tests only): `compute_cell` still uses binary `rasterize_sample`/`rasterize_reference`. A weighted reduction must equal the unweighted one when all weights are equal.
 - Qt-free modules (`tasks`, `provenance`, `reduction`, `roi/rasterize`, `roi/detection`) test with zero Qt / dataset; contract `lspri-science-no-qt` in `.importlinter` (add new pure modules there).
 
-## ROI position tuning
+## ROI position tuning (retired 2026-11-30)
 
-- Accept copies trial numbers into `scan.h5` **bit-identical to a real scan** (pinned by a test): only when the trial's inputs are unchanged, only into a fitting file (`ScanStore.prepare(create=False)`), never for ROIs next to another ROI or with an interpolated centre. A trial scans the stored centre (0.1 px, `roi_tuning.moved_centre`).
-- Tuning never moves a reference ROI and refuses a sample with links (link-aware scoring open, plan 1.2d).
-- *Tune toggle / pixel cache / preview* is **shelved**: no build without a new go-ahead (`docs/single_roi_tuning_design_2026-10-28.md`).
+- The lattice / compass search ranked by S/N, its crosses overlay and Accept were **removed** (git tag `roi-tuning-final` in the eva repository): on the real LbL session the S/N picks were not reproducible, the placed ROIs were within ~0.2 px of their blobs, and the spectrum amplitude that does follow the overlap is available from the image without a scan. Record: `docs/roi_tuning_objective_vs_blob_2026-11-30.md`. Only the empty "Position tuning" section of the ROIs tab (`panels/image/tuning_tab.py`) stays, as the home of a method that centres a ROI from the image (planned: an edge-based centre, and an edge-based seed refinement for Find*).
+- Accept used to copy trial numbers into `scan.h5` (`ScanStore.prepare(create=False)`); nothing writes that way now, the parameter is unused.
+- *Tune toggle / pixel cache / preview* stays **shelved** (`docs/single_roi_tuning_design_2026-10-28.md`).

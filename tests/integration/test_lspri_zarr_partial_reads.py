@@ -36,8 +36,6 @@ try:
 
     import lspr_imaging_app.dataset.io as dio
     from lspr_imaging_app import plane_reader
-    from lspr_imaging_app.analysis import roi_tuning_run as tuning_run
-    from lspr_imaging_app.analysis.roi_tuning import Lattice, shifted_roi_set, shifted_roi_set_each
     from lspr_imaging_app.analysis.scan import PARTIAL_READ_MAX_SHARE, scan_cubes
     from lspr_imaging_app.analysis.scan_jobs import ScanSource, build_scan_plan, snapshot_source
     from lspr_imaging_app.analysis.scan_task import ScanTask
@@ -369,125 +367,6 @@ class ScanChunkReadTests(unittest.TestCase):
         self.assertEqual([r.partial_frames for r in two], [len(WAVELENGTHS)] * len(CUBES))
         for a, b in zip(one, two):
             self.assertTrue(_same(a, b))
-
-
-class LatticeChunkReadTests(unittest.TestCase):
-    """ROI position tuning reads every frame once and reduces it at every lattice position (`analysis/scan_lattice.py`, 2026-11-30). The numbers must be those of the
-    ordinary scan of the moved ROI table read as whole planes, on every export layout; and the plane must be read once per frame, not once per position."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.made = _Exports()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.made.close()
-
-    def _plan(self, export: str, rois=None):
-        return build_scan_plan(snapshot_source(_zarr_source(self.made.exports[export], rois=rois)))
-
-    def _reference(self, plan, selected, lattice):
-        """The ordinary scan (whole planes, one job per position and cube) of each position's moved ROI table: ``[position][cube]`` -> CubeResult."""
-        rs = plan.jobs[0].rois
-        settings = replace(plan.settings, partial_reads=False)
-        out = []
-        for dx, dy in lattice.offsets():
-            moved = shifted_roi_set(rs, selected, float(dx), float(dy))
-            jobs = tuple(replace(job, rois=moved, roi_subset=tuple(selected), cube_pos=p) for p, job in enumerate(plan.jobs))
-            out.append(sorted(scan_cubes(jobs, settings, processes=1), key=lambda r: r.cube_pos))
-        return out
-
-    def _assert_equals_ordinary_scan(self, matrix, plan, reference) -> None:
-        for k, per_cube in enumerate(reference):
-            for p, result in enumerate(per_cube):
-                columns = np.asarray(plan.axis_positions[p], dtype=np.intp)
-                with self.subTest(position=k, cube=p):
-                    self.assertTrue(np.array_equal(matrix.mean[k, p][:, columns, :], result.values["mean"], equal_nan=True))
-                    self.assertTrue(np.array_equal(matrix.std[k, p][:, columns, :], result.std, equal_nan=True))
-                    for name in ("n_valid", "n_nominal", "n_masked"):
-                        self.assertTrue(np.array_equal(getattr(matrix, name)[k, p][:, columns, :], getattr(result, name)))
-
-    def test_every_export_layout_gives_the_cells_of_the_ordinary_scan_and_reads_each_frame_once(self) -> None:
-        lattice, selected = Lattice(3, 1.0), [0, 5]
-        for export in ("image_lz4", "cube_lz4", "cube_raw"):
-            with self.subTest(export=export):
-                plan = self._plan(export)
-                reference = self._reference(plan, selected, lattice)
-                reads: list[str] = []
-                real = plane_reader.read_plane_pixels
-
-                def counting(path, read_plan, _real=real):
-                    reads.append(path)
-                    return _real(path, read_plan)
-
-                with mock.patch.object(plane_reader, "read_plane_pixels", counting):
-                    matrix = tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
-                self.assertEqual(len(reads), len(CUBES) * len(WAVELENGTHS))  # 6 frames, not 6 x 9 positions
-                self._assert_equals_ordinary_scan(matrix, plan, reference)
-
-    def test_a_lattice_wider_than_the_layout_cache_builds_each_layout_once_per_affine(self) -> None:
-        """9 x 9 = 81 positions are more than the layout cache's 64 subset layouts. Asking the cache for every position's layout at every frame then evicts the layout
-        needed next each time (LRU, same order every frame): every frame rebuilt all 81 (measured 2026-11-30: 88 % of a 17 min run). A job builds them once per affine."""
-        from lspr_imaging_app.analysis import frame_reduce
-
-        plan = self._plan("image_lz4")
-        lattice, selected = Lattice(9, 1.0), [0]
-        built = []
-        real = frame_reduce.build_subset_layout
-
-        def counting(*args, **kwargs):
-            built.append(1)
-            return real(*args, **kwargs)
-
-        with mock.patch.object(frame_reduce, "build_subset_layout", counting):
-            tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
-        affines = len({np.ascontiguousarray(f.affine, dtype=np.float64).tobytes() for job in plan.jobs for f in job.frames})
-        self.assertLessEqual(len(built), lattice.n_points * affines)
-        self.assertGreater(lattice.n_points, 64)
-
-    def test_a_slot_with_a_different_shift_per_roi_gives_the_numbers_of_the_lattice_scan_at_those_offsets(self) -> None:
-        """A search (`roi_tuning_search`) puts each ROI on a path of its own, so a slot holds a different shift per ROI. A ROI's numbers must not depend on where the other ROIs
-        are (they do not interact) nor on which positions are scanned with it: equal, bit for bit, to the lattice scan's numbers at that offset."""
-        plan = self._plan("image_lz4")
-        selected = [0, 5]
-        lattice = Lattice(3, 1.0)
-        matrix = tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
-        self.assertEqual(matrix.interacting_pairs, (), "the two ROIs of this test must not touch each other's rim, or their numbers would depend on each other's place")
-        offsets = lattice.offsets()
-        pairs = [(1, 7), (4, 4), (8, 0), (2, 5)]  # (lattice row of ROI 0, lattice row of ROI 1) in each slot
-        slot_offsets = np.array([[offsets[a], offsets[b]] for a, b in pairs])
-        rs = plan.jobs[0].rois
-        sets = [shifted_roi_set_each(rs, selected, slot_offsets[k]) for k in range(len(pairs))]
-        scanned = tuning_run.scan_slots(plan, selected, sets, processes=1)
-        for k, rows in enumerate(pairs):
-            for column, row in enumerate(rows):
-                with self.subTest(slot=k, roi=column):
-                    for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
-                        self.assertTrue(np.array_equal(getattr(scanned, name)[k, :, column], getattr(matrix, name)[row, :, column], equal_nan=True), name)
-
-    def test_a_rotated_export_with_nan_pixels_gives_the_cells_of_the_ordinary_scan(self) -> None:
-        rois = [AreaRoi(1, 8.0, 8.0, Circle(8.0), border=Border.from_ring_diameters(8.0, 12.0, 18.0)),  # near the NaN corner
-                AreaRoi(2, 60.0, 50.0, Circle(8.0), border=Border.from_ring_diameters(8.0, 12.0, 18.0))]
-        plan = self._plan("rotated", rois)
-        lattice = Lattice(3, 2.0)
-        matrix = tuning_run.run_lattice_scan(plan, [0, 1], lattice, processes=1)
-        self._assert_equals_ordinary_scan(matrix, plan, self._reference(plan, [0, 1], lattice))
-
-    def test_a_reader_that_returns_nothing_falls_back_to_whole_planes_with_the_same_cells(self) -> None:
-        plan = self._plan("cube_lz4")
-        lattice, selected = Lattice(3, 1.0), [3]
-        reference = self._reference(plan, selected, lattice)
-        with mock.patch.object(plane_reader, "read_plane_pixels", return_value=None):
-            matrix = tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
-        self._assert_equals_ordinary_scan(matrix, plan, reference)
-
-    def test_worker_processes_give_the_same_cells_on_a_zarr_export(self) -> None:
-        plan = self._plan("cube_lz4")
-        lattice = Lattice(3, 1.0)
-        one = tuning_run.run_lattice_scan(plan, [1, 4], lattice, processes=1)
-        two = tuning_run.run_lattice_scan(plan, [1, 4], lattice, processes=2)
-        for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
-            self.assertTrue(np.array_equal(getattr(one, name), getattr(two, name), equal_nan=getattr(one, name).dtype.kind == "f"), name)
 
 
 class ScanTaskChunkReadTests(unittest.TestCase):
