@@ -425,6 +425,26 @@ class LatticeChunkReadTests(unittest.TestCase):
                 self.assertEqual(len(reads), len(CUBES) * len(WAVELENGTHS))  # 6 frames, not 6 x 9 positions
                 self._assert_equals_ordinary_scan(matrix, plan, reference)
 
+    def test_a_lattice_wider_than_the_layout_cache_builds_each_layout_once_per_affine(self) -> None:
+        """9 x 9 = 81 positions are more than the layout cache's 64 subset layouts. Asking the cache for every position's layout at every frame then evicts the layout
+        needed next each time (LRU, same order every frame): every frame rebuilt all 81 (measured 2026-11-30: 88 % of a 17 min run). A job builds them once per affine."""
+        from lspr_imaging_app.analysis import frame_reduce
+
+        plan = self._plan("image_lz4")
+        lattice, selected = Lattice(9, 1.0), [0]
+        built = []
+        real = frame_reduce.build_subset_layout
+
+        def counting(*args, **kwargs):
+            built.append(1)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(frame_reduce, "build_subset_layout", counting):
+            tuning_run.run_lattice_scan(plan, selected, lattice, processes=1)
+        affines = len({np.ascontiguousarray(f.affine, dtype=np.float64).tobytes() for job in plan.jobs for f in job.frames})
+        self.assertLessEqual(len(built), lattice.n_points * affines)
+        self.assertGreater(lattice.n_points, 64)
+
     def test_a_rotated_export_with_nan_pixels_gives_the_cells_of_the_ordinary_scan(self) -> None:
         rois = [AreaRoi(1, 8.0, 8.0, Circle(8.0), border=Border.from_ring_diameters(8.0, 12.0, 18.0)),  # near the NaN corner
                 AreaRoi(2, 60.0, 50.0, Circle(8.0), border=Border.from_ring_diameters(8.0, 12.0, 18.0))]
