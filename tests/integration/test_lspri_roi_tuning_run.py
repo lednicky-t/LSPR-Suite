@@ -84,6 +84,13 @@ class LatticeScanTest(unittest.TestCase):
         self.assertTrue(_same(self.matrix.n_nominal[k], ordinary.n_nominal))
         self.assertTrue(_same(self.matrix.n_masked[k], ordinary.n_masked))
 
+    def test_the_busy_time_is_split_into_layout_read_prepare_and_reduce(self) -> None:
+        for stage in ("layout", "read", "prepare", "reduce"):
+            with self.subTest(stage=stage):
+                self.assertIn(stage, self.matrix.seconds)
+                self.assertGreaterEqual(self.matrix.seconds[stage], 0.0)
+        self.assertGreater(self.matrix.seconds["layout"], 0.0)  # the layouts are built once per position and wavelength
+
     def test_the_stored_base_hashes_are_those_of_the_ordinary_scan(self) -> None:
         from lspr_imaging_app.analysis.scan_fingerprint import cell_hashes
 
@@ -137,6 +144,17 @@ class LatticeScanTest(unittest.TestCase):
         for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
             with self.subTest(array=name):
                 self.assertTrue(_same(getattr(two, name), getattr(self.matrix, name)))
+
+    def test_a_warm_pool_gives_the_same_numbers_and_is_still_there_afterwards(self) -> None:
+        from lspr_imaging_app.analysis.scan_pool import WarmPool  # Performance mode's pool: a trial may run on it (2026-11-30)
+
+        pool = WarmPool(watch_interval=0.5)
+        self.addCleanup(pool.shutdown)
+        warm = run.run_lattice_scan(self.plan, self.everyone, self.lattice, processes=2, warm=pool)
+        for name in ("mean", "std", "n_valid", "n_nominal", "n_masked"):
+            with self.subTest(array=name):
+                self.assertTrue(_same(getattr(warm, name), getattr(self.matrix, name)))
+        self.assertTrue(pool.is_ready())  # the workers outlive the run (that is the point)
 
     def test_progress_is_reported_and_ends_at_one(self) -> None:
         seen: list[float] = []

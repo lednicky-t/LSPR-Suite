@@ -304,6 +304,37 @@ class PerformanceModeTaskTests(unittest.TestCase):
         self.task.start(self.data.source(), processes=2, **kwargs)
         self.assertTrue(_pump(lambda: bool(self.finished)))
 
+    def test_the_pool_is_offered_to_other_jobs_only_in_performance_mode_and_not_during_a_scan(self) -> None:
+        self.assertIsNone(self.task.warm_pool())
+        self.task.set_mode(MODE_PERFORMANCE, start_pool=False)  # records the mode and makes the pool object; starts no process
+        self.assertIs(self.task.warm_pool(), self.task._warm)
+        self.task._running = True  # a scan is running: the pool is its own
+        self.assertIsNone(self.task.warm_pool())
+        self.task._running = False
+        self.task.set_mode(MODE_NORMAL)
+        self.assertIsNone(self.task.warm_pool())
+
+    def test_a_tuning_trial_runs_on_the_pool_it_is_given_and_trims_it_afterwards_even_when_it_fails(self) -> None:
+        from types import SimpleNamespace
+
+        from lspr_imaging_app.analysis import roi_tuning_task as task_module
+
+        pool = mock.Mock()
+        seen: dict = {}
+
+        def fake_scan(plan, selected, lattice, **kwargs):
+            seen.update(kwargs)
+            raise task_module.TuningError("stop here")
+
+        tuning = task_module.RoiTuningTask(helper_process=False)
+        self.addCleanup(tuning.shutdown)
+        request = SimpleNamespace(roi_ids=(1,), lattice=None, cubes=(1,))
+        with mock.patch.object(task_module, "build_scan_plan", return_value=SimpleNamespace(roi_ids=[1])),                 mock.patch.object(task_module, "run_lattice_scan", fake_scan):
+            outcome = tuning._scan_and_fit(object(), request, None, pool)
+        self.assertIs(seen["warm"], pool)
+        pool.trim.assert_called_once_with()
+        self.assertEqual(outcome.message, "stop here")
+
     def test_performance_mode_starts_the_workers_on_its_own_thread_and_a_scan_uses_them(self) -> None:
         self.assertEqual(self.task.mode(), MODE_NORMAL)
         self.task.set_mode(MODE_PERFORMANCE)
