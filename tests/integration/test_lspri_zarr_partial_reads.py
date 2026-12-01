@@ -137,6 +137,42 @@ class ChunkReaderTests(unittest.TestCase):
                         self.assertEqual(values.dtype, np.float32)
                         np.testing.assert_array_equal(values, whole[flat])  # NaN counts as equal: the valid mask is part of the contract
 
+    def test_the_same_plan_twice_gives_the_same_bytes_with_and_without_the_cached_index_and_nan_positions(self) -> None:
+        """The second read of a plan takes the shard index and the valid-mask NaN positions from the caches (2026-12-01); the first builds them.
+        Both equal the whole-plane read, bytes (NaN included), on the rotated export (the one with a valid mask)."""
+        for path in _plane_paths(self.made.exports["rotated"])[:3]:
+            grid = plane_reader.ome_zarr_plane_grid(path)
+            flat = np.arange(0, grid.height * grid.width, 3)
+            plan = plane_reader.partial_read_plan(grid, flat)
+            expected = plane_reader.load_image_array_uncached(path).reshape(-1)[flat].view(np.uint32).tobytes()
+            plane_reader._shard_index_cache.clear()
+            plane_reader._nan_positions_cache.clear()
+            first = plane_reader.read_plane_pixels(path, plan)
+            second = plane_reader.read_plane_pixels(path, plan)
+            self.assertEqual(first.view(np.uint32).tobytes(), expected)
+            self.assertEqual(second.view(np.uint32).tobytes(), expected)
+            self.assertTrue(np.isnan(first).any())
+
+    def test_the_tile_buffer_path_is_really_used_and_a_chunk_of_the_wrong_size_raises(self) -> None:
+        """A read that fails returns None and the caller reads whole planes, which would hide a broken chunk path from the scan's tests, so: it
+        returns values with nothing logged, and a chunk whose Blosc header announces another size than its tile raises (read_plane_pixels then
+        gives None)."""
+        from numcodecs import Blosc
+
+        path = _plane_paths(self.made.exports["image_lz4"])[0]
+        grid = plane_reader.ome_zarr_plane_grid(path)
+        plan = plane_reader.partial_read_plan(grid, np.array([5, 900]))
+        with self.assertNoLogs("lspr_imaging_app.workflow", level="DEBUG"):  # no "partial read failed"
+            self.assertIsNotNone(plane_reader.read_plane_pixels(path, plan))
+        codec = Blosc(cname="lz4", clevel=1, shuffle=Blosc.BITSHUFFLE)
+        tile = np.empty((16, 12), dtype=np.uint16)
+        plane_reader._decode_into(codec, codec.encode(np.arange(16 * 12, dtype=np.uint16)), tile)
+        np.testing.assert_array_equal(tile.ravel(), np.arange(16 * 12))
+        with self.assertRaises(ValueError):
+            plane_reader._decode_into(codec, codec.encode(np.arange(10, dtype=np.uint16)), tile)  # 20 bytes for a 384-byte tile
+        with self.assertRaises(ValueError):
+            plane_reader._decode_into(None, b"\0" * 10, tile)  # uncompressed and too short
+
     def test_the_rotated_export_has_nan_pixels_and_the_chunk_read_returns_them(self) -> None:
         path = _plane_paths(self.made.exports["rotated"])[0]
         grid = plane_reader.ome_zarr_plane_grid(path)
@@ -158,9 +194,9 @@ class ChunkReaderTests(unittest.TestCase):
             def __init__(self, codec):
                 self._codec = codec
 
-            def decode(self, buf):
+            def decode(self, buf, out=None):
                 decoded.append(1)
-                return self._codec.decode(buf)
+                return self._codec.decode(buf, out=out)
 
         plane_reader._blosc_codecs.update({name: _Counting(codec) for name, codec in real.items()})
         try:
