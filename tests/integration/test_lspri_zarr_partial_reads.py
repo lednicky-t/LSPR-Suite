@@ -14,6 +14,7 @@ from __future__ import annotations
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -376,6 +377,87 @@ class ScanChunkReadTests(unittest.TestCase):
         self.assertEqual([r.partial_frames for r in two], [len(WAVELENGTHS)] * len(CUBES))
         for a, b in zip(one, two):
             self.assertTrue(_same(a, b))
+
+
+class ScanReadAheadTests(unittest.TestCase):
+    """Read-ahead (2026-12-01, `scan._FrameReads`): each worker reads the next frames in a thread while it reduces the current one. It changes
+    when a frame is read, never what: the cells are the same bytes with it on or off, for chunk reads and whole-plane reads; a read that fails
+    is raised at its frame as before; the thread never runs more than READ_AHEAD_FRAMES ahead and is gone after the cube."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.made = _Exports()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.made.close()
+
+    def _scan(self, *, ahead: bool, partial: bool = True, processes: int = 1):
+        plan = build_scan_plan(snapshot_source(_zarr_source(self.made.exports["cube_lz4"])))
+        settings = replace(plan.settings, partial_reads=partial, read_ahead=ahead)
+        return sorted(scan_cubes(plan.jobs, settings, processes=processes), key=lambda r: r.cube_pos)
+
+    def test_the_cells_are_the_same_bytes_with_and_without_read_ahead(self) -> None:
+        for partial in (True, False):
+            with self.subTest(partial=partial):
+                on, off = self._scan(ahead=True, partial=partial), self._scan(ahead=False, partial=partial)
+                self.assertEqual([r.partial_frames for r in on], [r.partial_frames for r in off])
+                for a, b in zip(on, off):
+                    self.assertEqual(a.values["mean"].tobytes(), b.values["mean"].tobytes())
+                    for name in ("std", "n_valid", "n_nominal", "n_masked"):
+                        self.assertEqual(getattr(a, name).tobytes(), getattr(b, name).tobytes(), name)
+                    self.assertIn("read_wait", a.seconds)
+
+    def test_worker_processes_with_read_ahead_give_the_same_cells(self) -> None:
+        for a, b in zip(self._scan(ahead=True, processes=2), self._scan(ahead=False)):
+            self.assertTrue(_same(a, b))
+
+    def test_a_failed_read_is_raised_at_its_frame(self) -> None:
+        real = plane_reader.load_image_array_uncached
+        calls = []
+
+        def failing(path):
+            calls.append(path)
+            if len(calls) == 3:
+                raise OSError("disk went away")
+            return real(path)
+
+        with mock.patch.object(plane_reader, "load_image_array_uncached", side_effect=failing):
+            with self.assertRaisesRegex(OSError, "disk went away"):
+                self._scan(ahead=True, partial=False)
+        self.assertEqual(len(calls), 3)  # the thread stopped at the failure, it did not read on
+        self.assertFalse(any(t.name == "scan-read-ahead" for t in threading.enumerate()))
+
+    def test_the_reader_stays_within_its_lead_and_ends_with_the_cube(self) -> None:
+        from lspr_imaging_app.analysis import scan as scan_module
+
+        paths = [f"frame{k}" for k in range(8)]
+        read: list[int] = []
+
+        def fake_read(self, k):
+            read.append(k)
+            return np.zeros(1, dtype=np.float32), None, 0.0
+
+        with mock.patch.object(scan_module._FrameReads, "_read", fake_read):
+            reads = scan_module._FrameReads(paths, [None] * len(paths), True)
+            try:
+                reads.get(0)
+                deadline = time.monotonic() + 5
+                while len(read) < 1 + scan_module.READ_AHEAD_FRAMES and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                time.sleep(0.1)  # time for a thread that would run too far ahead to do so
+                self.assertEqual(read, list(range(1 + scan_module.READ_AHEAD_FRAMES)))
+                for k in range(1, len(paths)):
+                    reads.get(k)
+                self.assertEqual(read, list(range(len(paths))))
+            finally:
+                reads.close()
+        self.assertFalse(any(t.name == "scan-read-ahead" for t in threading.enumerate()))
+
+    def test_chunk_reads_of_a_16_bit_export_say_their_values_are_whole(self) -> None:
+        plan = build_scan_plan(snapshot_source(_zarr_source(self.made.exports["cube_lz4"])))
+        self.assertTrue(plane_reader.ome_zarr_chunks_are_small_integers(plan.jobs[0].frames[0].path))
+        self.assertFalse(plane_reader.ome_zarr_chunks_are_small_integers(str(self.made.root / "not_an_export" / "0.0")))
 
 
 class ScanTaskChunkReadTests(unittest.TestCase):

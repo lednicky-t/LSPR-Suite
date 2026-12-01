@@ -179,5 +179,71 @@ class MeanFastPathTests(unittest.TestCase):
         self.assertTrue(all(v >= 0.0 for v in timers.values()))
 
 
+def _counts(seed: int = 0, high: int = 65535) -> np.ndarray:
+    """Raw camera counts as the scan's chunk reads give them: whole numbers of 16 bits, as float32."""
+    return np.random.default_rng(seed).integers(0, high + 1, (HEIGHT, WIDTH), dtype=np.uint16).astype(np.float32)
+
+
+class WholeCountsSumsTests(MeanFastPathTests):
+    """``whole_counts=True`` (2026-12-01): the mean's sums by ``np.add.reduceat`` instead of ``np.bincount``. The same bytes as the general path,
+    because sums of whole numbers of 16 bits are exact in float64 in any order. Every case of the class above runs again on raw counts with the
+    flag set (``_both`` is replaced below), plus the cases the reduceat call itself must get right: full-scale counts, empty blocks (a reference
+    ROI has no ring pixels), a ROI with every pixel dropped."""
+
+    def setUp(self) -> None:
+        global _both
+        self._saved_both = _both
+
+        def both_on_counts(rois, image, ignore=None, affine=IDENTITY, exclusion=fr.EXCLUDE_ALL_SAMPLE_ROIS):
+            counts = np.where(np.isnan(image), np.nan, np.rint(image)).astype(image.dtype)  # the class above's images, made whole
+            rs = fr.build_roi_set(rois, BORDER)
+            layout = fr.build_layout(rs, affine, counts.shape, exclusion)
+            general = fr.reduce_frame(rs, counts, ignore, affine, ("mean",), exclusion_mode=exclusion, layout=layout)
+            fast = fr.reduce_frame(
+                rs, None, ignore, affine, ("mean",), exclusion_mode=exclusion, layout=layout,
+                layout_values=counts.reshape(-1)[layout.needed_flat], whole_counts=True,
+            )
+            return general, fast
+
+        _both = both_on_counts
+
+    def tearDown(self) -> None:
+        global _both
+        _both = self._saved_both
+
+    def test_full_scale_counts(self):
+        ignore = np.zeros((HEIGHT, WIDTH), dtype=bool)
+        ignore[20:60, 30:90] = True
+        for diameter in (6.0, 24.0, 60.0):
+            with self.subTest(diameter=diameter):
+                self.assert_same(*_both(_roi_grid(diameter, rows=1, cols=2), np.full((HEIGHT, WIDTH), 65535.0, dtype=np.float32), ignore, CHROMATIC))
+                self.assert_same(*_both(_roi_grid(diameter), _counts(40), ignore, CHROMATIC))
+
+    def test_reference_rois_have_empty_ring_blocks(self):
+        rois = _roi_grid(12.0, references=(1, 2, 12))  # the first and the last ROI too: empty blocks at both ends
+        self.assert_same(*_both(rois, _counts(41)))
+
+    def test_roi_with_every_pixel_dropped(self):
+        rois = _roi_grid(10.0, rows=1, cols=3)
+        rs = fr.build_roi_set(rois, BORDER)
+        layout = fr.build_layout(rs, IDENTITY, (HEIGHT, WIDTH), fr.EXCLUDE_ALL_SAMPLE_ROIS)
+        image = _counts(42)
+        flat = image.reshape(-1)
+        flat[layout.sample_flat[layout.sample_roi == 1]] = np.nan
+        flat[layout.ring_flat[layout.ring_roi == 2]] = np.nan
+        general, fast = _both(rois, image)
+        self.assert_same(general, fast)
+        self.assertTrue(np.isnan(fast.values["mean"][1, fr.SAMPLE]))
+
+    def test_the_flag_changes_nothing_on_counts(self):
+        """Flag on and off, same counts: the same bytes (this is the scan's own choice, per frame)."""
+        rs = fr.build_roi_set(_roi_grid(14.0, references=(5,)), BORDER)
+        layout = fr.build_layout(rs, CHROMATIC, (HEIGHT, WIDTH), fr.EXCLUDE_ALL_SAMPLE_ROIS)
+        values = _counts(43).reshape(-1)[layout.needed_flat]
+        on = fr.reduce_frame(rs, None, None, CHROMATIC, ("mean",), layout=layout, layout_values=values, whole_counts=True)
+        off = fr.reduce_frame(rs, None, None, CHROMATIC, ("mean",), layout=layout, layout_values=values)
+        self.assert_same(off, on)
+
+
 if __name__ == "__main__":
     unittest.main()
