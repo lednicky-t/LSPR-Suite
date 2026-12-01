@@ -113,6 +113,55 @@ class ShiftMathTests(unittest.TestCase):
         self.assertAlmostEqual(float(fit.scale[0]), 1.25, delta=0.02)
         self.assertAlmostEqual(float(fit.offset[0]), 0.03, delta=0.01)
 
+    def test_the_result_does_not_depend_on_the_block_size_of_the_grid_search(self) -> None:
+        # _grid_minimum builds the [cube, shift] sums a block of cubes at a time (speed only, 2026-12-01): every block size must give the same bits
+        rng = np.random.default_rng(11)
+        truth = rng.uniform(-20.0, 20.0, 301)
+        truth[7] = 70.0  # beyond the grid: a gap
+        values = np.array([band(WL, 580.0 + d) for d in truth]) + rng.normal(0.0, 0.003, (truth.size, WL.size))
+        valid = rng.random(values.shape) > 0.05
+        valid[11, 3:] = False  # too few points: a gap
+        values[13] = 0.05  # a flat spectrum
+        original = ts._ROW_BLOCK
+        try:
+            results = []
+            for block in (1, 7, 128, 10_000):
+                ts._ROW_BLOCK = block
+                results.append(self.fit(values, valid))
+        finally:
+            ts._ROW_BLOCK = original
+        self.assertTrue(np.isnan(results[0].shift_nm[7]) and np.isnan(results[0].shift_nm[11]))
+        for other in results[1:]:
+            for name in ("shift_nm", "position_nm", "scale", "offset", "rms", "tilt", "tilt_shift_nm"):
+                np.testing.assert_array_equal(getattr(other, name), getattr(results[0], name), err_msg=name)
+
+    def test_coarse_to_fine_finds_the_minimum_of_the_full_grid(self) -> None:
+        # 2026-12-01: every row looks at a 2 nm grid first, then at the 0.25 nm points round its best coarse point: the same shift as the 481-point grid where SSE has one clear dip
+        rng = np.random.default_rng(21)
+        ordinary = np.r_[rng.uniform(-30.0, 30.0, 400), [0.0, 0.125, 1.999, 2.0, 2.001, -2.0, 35.0, -35.0]]  # (a few on coarse points and just beside them)
+        extreme = np.array([-59.9, -58.0, 58.0, 59.9, -50.0, 50.0])  # a third of the band's width or more: the reference is held at its ends and the valley is flat (module docstring)
+        truth = np.r_[ordinary, extreme]
+        values = np.array([band(WL, 580.0 + d) for d in truth]) + rng.normal(0.0, 0.004, (truth.size, WL.size))
+        valid = rng.random(values.shape) > 0.04
+        valid[3, 2:] = False  # too few points
+        original = ts._COARSE_TO_FINE
+        try:
+            ts._COARSE_TO_FINE = False
+            full = self.fit(values, valid)
+            ts._COARSE_TO_FINE = True
+            coarse = self.fit(values, valid)
+        finally:
+            ts._COARSE_TO_FINE = original
+        self.assertTrue(np.isnan(coarse.shift_nm[3]), "a spectrum with too few points stays a gap")
+        np.testing.assert_array_equal(np.isnan(coarse.shift_nm[: ordinary.size]), np.isnan(full.shift_nm[: ordinary.size]), err_msg="the gaps differ")
+        ok = np.isfinite(full.shift_nm[: ordinary.size])
+        self.assertGreater(int(ok.sum()), 380)
+        np.testing.assert_allclose(coarse.shift_nm[: ordinary.size][ok], full.shift_nm[: ordinary.size][ok], rtol=0.0, atol=1.0e-9)
+        np.testing.assert_allclose(coarse.rms[: ordinary.size][ok], full.rms[: ordinary.size][ok], rtol=0.0, atol=1.0e-9)
+        # the extreme shifts: either grid may pick either end of a flat valley, but neither may invent a shift out of nothing
+        both = np.isfinite(full.shift_nm[ordinary.size :]) & np.isfinite(coarse.shift_nm[ordinary.size :])
+        self.assertTrue(np.all(np.abs(coarse.shift_nm[ordinary.size :][both] - full.shift_nm[ordinary.size :][both]) < 3.0))
+
     def test_the_grid_and_parabola_minimum_agrees_with_a_scalar_minimiser(self) -> None:
         rng = np.random.default_rng(5)
         spline = self.template.spline()

@@ -178,5 +178,39 @@ class BatchEqualsPerCubeTests(unittest.TestCase):
             np.testing.assert_array_equal(a, b)
 
 
+class BlockedSamplingTests(unittest.TestCase):
+    def test_sampling_in_blocks_gives_the_numbers_of_the_whole_array(self) -> None:
+        """``_blocked_range_centroid`` samples a block of curves and reads it before the next (2026-12-01, speed only): the same numbers as sampling all curves and reading them at once."""
+        from lspr_imaging_app.analysis import metric_range
+
+        rng = np.random.default_rng(2)
+        n = 700  # more than two blocks of ``ROW_BLOCK`` rows, and a partial one
+        grid = np.linspace(470.0, 720.0, 400)
+        amplitude, centre = rng.uniform(0.1, 0.5, (n, 1)), rng.uniform(540.0, 650.0, (n, 1))
+        sigma, offset = rng.uniform(15.0, 50.0, (n, 1)), rng.uniform(0.0, 0.3, (n, 1))
+        for metric in (MetricSettings(metric_key="centroid", metric_range="top_fraction", metric_top_fraction=0.3), MetricSettings(metric_key="centroid", metric_range="manual", metric_range_min=560.0, metric_range_max=640.0)):
+            whole = metric_range.range_centroid(grid, trace_fit.sampled_curve(grid, amplitude, centre, sigma, offset), offset[:, 0], metric)
+            blocked = trace_fit._blocked_range_centroid(
+                grid, lambda rows: trace_fit.sampled_curve(grid, amplitude[rows], centre[rows], sigma[rows], offset[rows]), offset[:, 0], metric
+            )
+            np.testing.assert_array_equal(blocked, whole)
+
+    def test_a_gaussian_batch_is_the_same_with_the_shortcut_off_up_to_the_sampling_error(self) -> None:
+        data = make_input(n_cube=60, seed=5)
+        m = MetricSettings(fit_method="gaussian", metric_key="centroid", metric_range="top_fraction", metric_top_fraction=0.25)
+        from lspr_imaging_app.analysis import metric_range
+
+        original = metric_range.GAUSSIAN_CENTRE_SHORTCUT
+        try:
+            on = trace_from_input(data, "absorbance", m)
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = False
+            off = trace_from_input(data, "absorbance", m)
+        finally:
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = original
+        np.testing.assert_array_equal(np.isnan(on), np.isnan(off))
+        ok = np.isfinite(off)
+        self.assertLess(float(np.max(np.abs(on[ok] - off[ok]))), 5.0e-3)
+
+
 if __name__ == "__main__":
     unittest.main()

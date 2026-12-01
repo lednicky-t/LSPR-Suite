@@ -475,5 +475,118 @@ class SpectraInProcessTests(unittest.TestCase):
             self.pool._trace_runs -= 1
 
 
+def shared_jobs(n: int = 5, digest: str = "scan-1", n_cube: int = 12) -> list[tuple[int, TraceInput]]:
+    """Inputs that carry a scan digest, as the app's runs do (``scan_trace.trace_input(fingerprint=True)``): the ones that go through shared memory."""
+    import dataclasses
+
+    return [(roi_id, dataclasses.replace(make_input(n_cube=n_cube, seed=roi_id), scan_digest=digest, cube_indices=np.arange(n_cube, dtype=np.int64))) for roi_id in range(1, n + 1)]
+
+
+class SharedInputsTests(unittest.TestCase):
+    """2026-12-01: the ROI inputs of a scan are copied into shared memory once and the helpers read them in place."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.pool = trace_pool.TracePool()
+        cls.pool.warm_up()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.pool.shutdown()
+
+    def setUp(self) -> None:
+        self.pool._shared.release()
+
+    def run_logged(self, work, metric=None):
+        with self.assertLogs(trace_pool.logger, logging.DEBUG) as logs:
+            done, cancelled = self.pool.run(work, "absorbance", metric or MetricSettings(poly_order=4, metric_key="centroid"))
+        self.assertFalse(cancelled)
+        return done, next(line for line in logs.output if "sensorgram.trace_run" in line)
+
+    def test_the_traces_from_shared_memory_equal_the_in_thread_ones(self) -> None:
+        work = shared_jobs()
+        metric = MetricSettings(poly_order=4, metric_key="centroid")
+        done, line = self.run_logged(work, metric)
+        self.assertRegex(line, r"shared=1 ")
+        self.assertRegex(line, r"payload_mb=0 ")  # nothing was pickled
+        for roi_id, data in work:
+            np.testing.assert_array_equal(done[roi_id], trace_from_input(data, "absorbance", metric))
+
+    def test_the_second_run_copies_nothing_and_a_new_roi_only_itself(self) -> None:
+        work = shared_jobs(4)
+        self.run_logged(work)
+        self.assertGreater(self.pool._shared.held_bytes(), 0)
+        names = self.pool._shared.names()
+        _done, _second = self.run_logged(work)
+        self.assertEqual(self.pool._shared.names(), names)
+        self.assertEqual(self.pool._shared.published_bytes, 0)  # nothing copied again
+        extra = shared_jobs(5)  # the same four ROIs and one more
+        self.run_logged(extra)
+        self.assertEqual(len(self.pool._shared.names()), len(names) + 1)  # one new block, the old one kept
+        self.assertGreater(self.pool._shared.published_bytes, 0)
+        self.assertLess(self.pool._shared.published_bytes, self.pool._shared.held_bytes())  # only the new ROI was copied
+
+    def test_another_scan_releases_the_blocks_of_the_old_one(self) -> None:
+        self.run_logged(shared_jobs(3, "scan-1"))
+        old = self.pool._shared.names()
+        done, _line = self.run_logged(shared_jobs(3, "scan-2"))
+        self.assertTrue(set(old).isdisjoint(self.pool._shared.names()))
+        self.assertEqual(sorted(done), [1, 2, 3])
+
+    def test_inputs_without_a_digest_are_sent_pickled(self) -> None:
+        work = jobs(3)  # no scan digest
+        metric = MetricSettings()
+        done, line = self.run_logged(work, metric)
+        self.assertRegex(line, r"shared=0 ")
+        self.assertEqual(self.pool._shared.held_bytes(), 0)
+        for roi_id, data in work:
+            np.testing.assert_array_equal(done[roi_id], trace_from_input(data, "absorbance", metric))
+
+    def test_shared_memory_that_cannot_be_made_falls_back_to_pickling_with_a_warning(self) -> None:
+        work = shared_jobs(3)
+        metric = MetricSettings()
+        with mock.patch.object(trace_pool.shared_memory, "SharedMemory", side_effect=OSError("no memory")), self.assertLogs(trace_pool.logger, logging.DEBUG) as logs:
+            done, cancelled = self.pool.run(work, "absorbance", metric)
+        self.assertFalse(cancelled)
+        self.assertTrue(any("sensorgram.shared_unavailable" in line and "WARNING" in line for line in logs.output), logs.output)
+        for roi_id, data in work:
+            np.testing.assert_array_equal(done[roi_id], trace_from_input(data, "absorbance", metric))
+
+    def test_over_the_limit_the_inputs_are_pickled(self) -> None:
+        with mock.patch.object(trace_pool, "SHARED_LIMIT_BYTES", 1000):
+            done, line = self.run_logged(shared_jobs(3))
+        self.assertRegex(line, r"shared=0 ")
+        self.assertEqual(sorted(done), [1, 2, 3])
+
+    def test_the_helper_gets_read_only_views_of_the_same_numbers(self) -> None:
+        work = shared_jobs(2)
+        shared = trace_pool.SharedInputs()
+        try:
+            described = shared.describe(work)
+            self.assertIsNotNone(described)
+            for roi_id, data in work:
+                view = trace_pool._shared_input(described[roi_id])
+                for field in ("sample", "reference", "usable", "scanned", "cube_indices"):
+                    np.testing.assert_array_equal(getattr(view, field), getattr(data, field))
+                self.assertFalse(view.sample.flags.writeable)
+                with self.assertRaises(ValueError):
+                    view.sample[0, 0] = 1.0
+                np.testing.assert_array_equal(view.wavelengths, data.wavelengths)
+                self.assertEqual(view.scan_digest, data.scan_digest)
+                del view
+        finally:
+            trace_pool._forget_blocks(())
+            shared.release()
+
+    def test_nothing_is_kept_after_shutdown(self) -> None:
+        pool = trace_pool.TracePool()
+        try:
+            pool.run(shared_jobs(2), "absorbance", MetricSettings())
+            self.assertGreater(pool._shared.held_bytes(), 0)
+        finally:
+            pool.shutdown()
+        self.assertEqual(pool._shared.held_bytes(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

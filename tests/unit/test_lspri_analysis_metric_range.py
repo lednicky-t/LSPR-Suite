@@ -217,5 +217,79 @@ class SettingsTests(unittest.TestCase):
         self.assertNotEqual(trace_key(None, "absorbance", base), trace_key(None, "absorbance", replace(base, metric_top_fraction=0.6)))
 
 
+class GaussianCentreShortcutTests(unittest.TestCase):
+    """2026-12-01: the ranged ``top_fraction`` centroid of a Gaussian well inside its curve is its fitted centre (``gaussian_centre_applies``), not a sampled one."""
+
+    FIRST, LAST, STEP = 470.0, 720.0, 250.0 / 399.0
+
+    def applies(self, metric, amplitude, centre, sigma):
+        return metric_range.gaussian_centre_applies(metric, self.FIRST, self.LAST, self.STEP, np.array([amplitude]), np.array([centre]), np.array([sigma]))[0]
+
+    def test_only_a_bell_well_inside_the_curve_qualifies(self) -> None:
+        m = top(0.2)
+        self.assertTrue(self.applies(m, 0.3, 590.0, 30.0))
+        self.assertFalse(self.applies(m, 0.3, 470.0 + 40.0, 30.0), "the part above the level reaches the left end of the curve: it is cut, so it is sampled")
+        self.assertFalse(self.applies(m, 0.3, 720.0 - 40.0, 30.0))
+        self.assertFalse(self.applies(m, -0.3, 590.0, 30.0), "a dip, not a peak")
+        self.assertFalse(self.applies(m, 0.3, 590.0, 0.5 * self.STEP), "narrower than two grid steps: the grid does not resolve it")
+        self.assertFalse(self.applies(m, np.nan, 590.0, 30.0))
+
+    def test_other_metric_settings_are_never_shortcut(self) -> None:
+        self.assertFalse(self.applies(top(0.0), 0.3, 590.0, 30.0))
+        self.assertFalse(self.applies(top(1.0), 0.3, 590.0, 30.0))
+        self.assertFalse(self.applies(replace(top(0.2), metric_range="manual", metric_range_min=550.0), 0.3, 590.0, 30.0))
+        self.assertFalse(self.applies(replace(top(0.2), metric_range="off"), 0.3, 590.0, 30.0))
+        self.assertFalse(self.applies(replace(top(0.2), metric_key="maximum"), 0.3, 590.0, 30.0))
+
+    def test_the_switch_turns_it_off(self) -> None:
+        original = metric_range.GAUSSIAN_CENTRE_SHORTCUT
+        try:
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = False
+            self.assertFalse(self.applies(top(0.2), 0.3, 590.0, 30.0))
+        finally:
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = original
+
+    def test_the_centre_is_what_the_sampled_curve_gives_to_within_the_sampling_error(self) -> None:
+        rng = np.random.default_rng(4)
+        grid = np.linspace(self.FIRST, self.LAST, 400)
+        for f in (0.1, 0.2, 0.5, 0.8):
+            m = top(f)
+            for centre, sigma, offset, amplitude in zip(rng.uniform(560, 630, 40), rng.uniform(15.0, 45.0, 40), rng.uniform(0.0, 0.3, 40), rng.uniform(0.05, 0.5, 40)):
+                if not self.applies(m, amplitude, centre, sigma):
+                    continue
+                curve = (offset + amplitude * np.exp(-0.5 * ((grid - centre) / sigma) ** 2))[None, :]
+                sampled = float(metric_range.range_centroid(grid, curve, np.array([offset]), m)[0])
+                self.assertAlmostEqual(sampled, centre, delta=5.0e-3, msg=(f, centre, sigma))  # (narrow bells at a high fraction: 2e-3 nm seen; the real scan's p99 is 4e-4)
+
+    def test_a_cut_bell_is_sampled_as_before(self) -> None:
+        """Both routes sample a bell the curve's end cuts, so the batch route and the one-spectrum route still agree for it."""
+        from tests.unit.test_lspri_analysis_trace_fit import make_input
+
+        data = make_input(n_cube=30)  # the band drifts from 560 to 647 nm over the cubes: some of the fits sit near the ends of the window
+        for window in ((None, None), (540.0, 600.0)):
+            m = MetricSettings(fit_method="gaussian", metric_key="centroid", metric_range="top_fraction", metric_top_fraction=0.2, fit_wl_min=window[0], fit_wl_max=window[1])
+            batch, reference = trace_from_input(data, "absorbance", m), trace_from_input_per_cube(data, "absorbance", m)
+            np.testing.assert_array_equal(np.isnan(batch), np.isnan(reference))
+            ok = np.isfinite(reference)
+            np.testing.assert_allclose(batch[ok], reference[ok], rtol=0.0, atol=1.0e-5)
+
+    def test_the_shortcut_moves_a_real_sized_trace_by_less_than_the_sampling_error(self) -> None:
+        from tests.unit.test_lspri_analysis_trace_fit import make_input
+
+        data = make_input(n_cube=40, seed=3)
+        m = MetricSettings(fit_method="gaussian", metric_key="centroid", metric_range="top_fraction", metric_top_fraction=0.2)
+        with_shortcut = trace_from_input(data, "absorbance", m)
+        original = metric_range.GAUSSIAN_CENTRE_SHORTCUT
+        try:
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = False
+            sampled = trace_from_input(data, "absorbance", m)
+        finally:
+            metric_range.GAUSSIAN_CENTRE_SHORTCUT = original
+        np.testing.assert_array_equal(np.isnan(with_shortcut), np.isnan(sampled))
+        ok = np.isfinite(sampled)
+        self.assertTrue(ok.any())
+        self.assertLess(float(np.max(np.abs(with_shortcut[ok] - sampled[ok]))), 5.0e-3)
+
+
 if __name__ == "__main__":
     unittest.main()

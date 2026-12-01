@@ -214,5 +214,68 @@ class RowPatternTests(unittest.TestCase):
                 np.testing.assert_array_equal(got, np.ravel(inverse))
 
 
+class ZeroGammaRealRouteTests(unittest.TestCase):
+    """2026-12-01: rows with gamma = 0 take the derivatives from real arithmetic (exp and Dawson's function) instead of the complex Faddeeva route: the same numbers to rounding."""
+
+    def setUp(self) -> None:
+        rng = np.random.default_rng(3)
+        self.energy = vf.energy_ev(np.linspace(500.0, 750.0, 26))
+        self.centre = rng.uniform(1.9, 2.3, 300)
+        self.sigma = rng.uniform(0.05, 0.4, 300)
+
+    def test_real_and_complex_routes_agree_to_rounding(self) -> None:
+        gamma = np.zeros(300)
+        shape_c, derivs_c = vf._derivatives_complex(self.energy, self.centre, self.sigma, gamma)
+        shape_r, derivs_r = vf._derivatives_zero_gamma(self.energy, self.centre, self.sigma)
+        np.testing.assert_allclose(shape_r, shape_c, rtol=1.0e-13, atol=1.0e-15)
+        scale = np.abs(derivs_c).max(axis=2, keepdims=True)
+        self.assertLess(float(np.max(np.abs(derivs_r - derivs_c) / scale)), 1.0e-13)
+
+    def test_a_mixed_batch_takes_each_row_through_its_own_route(self) -> None:
+        gamma = np.zeros(300)
+        gamma[::3] = 0.04  # a Lorentzian part on every third row
+        shape, derivs = vf._shape_and_derivatives(self.energy, self.centre, self.sigma, gamma)
+        shape_c, derivs_c = vf._derivatives_complex(self.energy, self.centre, self.sigma, gamma)
+        np.testing.assert_array_equal(shape[gamma != 0.0], shape_c[gamma != 0.0])  # the Lorentzian rows: the original route, the same bits
+        np.testing.assert_array_equal(derivs[gamma != 0.0], derivs_c[gamma != 0.0])
+        np.testing.assert_allclose(shape, shape_c, rtol=1.0e-13, atol=1.0e-15)
+        scale = np.abs(derivs_c).max(axis=2, keepdims=True)
+        self.assertLess(float(np.max(np.abs(derivs - derivs_c) / scale)), 1.0e-13)
+
+    def test_the_switch_gives_back_the_faddeeva_route_for_every_row(self) -> None:
+        gamma = np.zeros(300)
+        original = vf._REAL_ARITHMETIC_AT_ZERO_GAMMA
+        try:
+            vf._REAL_ARITHMETIC_AT_ZERO_GAMMA = False
+            shape, derivs = vf._shape_and_derivatives(self.energy, self.centre, self.sigma, gamma)
+        finally:
+            vf._REAL_ARITHMETIC_AT_ZERO_GAMMA = original
+        shape_c, derivs_c = vf._derivatives_complex(self.energy, self.centre, self.sigma, gamma)
+        np.testing.assert_array_equal(shape, shape_c)
+        np.testing.assert_array_equal(derivs, derivs_c)
+
+    def test_the_fit_does_not_depend_on_the_route(self) -> None:
+        wl = np.linspace(500.0, 750.0, 26)
+        rng = np.random.default_rng(8)
+        y = np.array([0.1 + 0.3 * vf.profile(vf.energy_ev(wl), np.array([c]), np.array([s]), np.array([g]))[0] for c, s, g in zip(rng.uniform(1.95, 2.2, 60), rng.uniform(0.08, 0.3, 60), np.r_[np.zeros(45), rng.uniform(0.0, 0.05, 15)])])
+        y += rng.normal(0.0, 0.003, y.shape)
+        original = vf._REAL_ARITHMETIC_AT_ZERO_GAMMA
+        try:
+            vf._REAL_ARITHMETIC_AT_ZERO_GAMMA = True
+            real, ok_real = vf.solve_voigt(wl, y)
+            vf._REAL_ARITHMETIC_AT_ZERO_GAMMA = False
+            faddeeva, ok_faddeeva = vf.solve_voigt(wl, y)
+        finally:
+            vf._REAL_ARITHMETIC_AT_ZERO_GAMMA = original
+        np.testing.assert_array_equal(ok_real, ok_faddeeva)
+        both = ok_real & ok_faddeeva
+        self.assertTrue(both.sum() > 40)
+        # The two routes differ by ~1e-16 per number; the damped iteration can stop a flat-valley spectrum (noisy data, sigma and gamma nearly interchangeable) at another point within its tolerance.
+        # So: nearly every centre (eV) agrees to 1e-7, none is further than 1e-3 eV (0.3 nm) apart. On the maintainer's scan the largest difference over 424 800 cubes is 6.5e-8 nm.
+        difference = np.abs(real[both, 1] - faddeeva[both, 1])
+        self.assertGreaterEqual(float(np.mean(difference < 1.0e-7)), 0.9)
+        self.assertLess(float(difference.max()), 1.0e-3)
+
+
 if __name__ == "__main__":
     unittest.main()
