@@ -223,13 +223,22 @@ class Crc32cTests(unittest.TestCase):
 
         from lspr_imaging_app import shard_crc as worker
 
+        self.assertIsNotNone(worker._lib, "the crc32c package is a declared dependency: without it every OME-Zarr read is slow")
         self.assertEqual(worker._crc32c(b"123456789"), 0xE3069283)  # CRC-32C (Castagnoli) check value of the standard
         data = os.urandom(5000)
         with_library = worker._crc32c(data)
-        with mock.patch.dict(sys.modules, {"crc32c": None}):  # the import now fails, so `_crc32c` falls back to its own loop
-            self.assertEqual(worker._crc32c(b"123456789"), 0xE3069283)
-            self.assertEqual(worker._crc32c(data), with_library)
-            self.assertEqual(worker._crc32c(b""), 0)
+        self.assertEqual(worker._crc32c_python(b"123456789"), 0xE3069283)
+        self.assertEqual(worker._crc32c_python(data), with_library)
+        self.assertEqual(worker._crc32c_python(b""), 0)
+
+    def test_without_the_package_the_fallback_is_used_and_warned_about_once(self) -> None:
+        from lspr_imaging_app import shard_crc as worker
+
+        with mock.patch.object(worker, "_lib", None), mock.patch.object(worker, "_warned", False):
+            with self.assertLogs(worker.logger, level="WARNING") as logs:
+                self.assertEqual(worker._crc32c(b"123456789"), 0xE3069283)
+                self.assertEqual(worker._crc32c(b"123456789"), 0xE3069283)
+            self.assertEqual(len(logs.records), 1, "warned once, not per shard")
 
 
 def _zarr_source(export: Path, *, geometry=None, background=None, rois=None) -> ScanSource:

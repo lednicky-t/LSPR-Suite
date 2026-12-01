@@ -164,7 +164,7 @@ class StartGateTests(unittest.TestCase):
     def test_a_check_held_by_the_gate_does_not_snapshot(self) -> None:
         module = _module(_plain(cubes=2))
         module.set_start_gate(lambda: True)
-        with mock.patch("lspr_imaging_app.analysis.scan_results.snapshot_source") as snapshot:
+        with mock.patch("lspr_imaging_app.analysis.scan_results.take_snapshot") as snapshot:  # (what the GUI thread reads since 2026-12-01)
             module._start_check()
         snapshot.assert_not_called()
 

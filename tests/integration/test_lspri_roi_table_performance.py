@@ -432,6 +432,34 @@ class _Cells(StepCells):
         return CellValue(n=10, mean=590.0, sd=0.05, current=True, sem=0.015)
 
 
+class StepNumbersChangedTest(_Grouped):
+    """`RoiTreeModel.refresh_numbers` without a step sort (2026-12-01): it said so with one plain `dataChanged` per row, and Qt's handler of a plain one asks the delegate for the size of
+    every cell of the range (1.9-2.1 s for 160 ROIs and 161 step columns). Now one values-only range per level, which the view repaints without laying anything out."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.model.set_step_columns([StepColumn((1, i), i + 1, f"step {i + 1}", "", (), "#58a6ff") for i in range(6)], _Cells())
+        self.refresh()
+
+    def test_new_numbers_are_announced_as_values_only_one_range_per_level_covering_every_step_cell(self) -> None:
+        signals: list[tuple[QModelIndex, QModelIndex, list]] = []
+        self.model.dataChanged.connect(lambda top_left, bottom_right, roles: signals.append((top_left, bottom_right, list(roles))))
+        self.model.refresh_numbers()
+        self.assertTrue(signals)
+        self.assertTrue(all(VALUES_ONLY_ROLE in roles for _tl, _br, roles in signals))
+        parents_with_children = [p for p in self.parents() if self.model.rowCount(p)]
+        self.assertEqual(len(signals), len(parents_with_children), "one range per level")
+        covered = {(tl.parent(), row) for tl, br, _roles in signals for row in range(tl.row(), br.row() + 1)}
+        for parent in parents_with_children:
+            for row in range(self.model.rowCount(parent)):
+                self.assertIn((parent, row), covered)
+        last = self.model.columnCount() - 1
+        self.assertTrue(all(tl.column() == COLUMN_COUNT and br.column() == last for tl, br, _roles in signals), "the step columns, all of them")
+
+    def parents(self) -> list[QModelIndex]:
+        return [QModelIndex(), *self.model.group_headers()]
+
+
 class LayoutPassTest(_Grouped):
     """`RoiTreeModel.index` (no `hasIndex`) and `layout_pass` (2026-11-26): Qt asks every cell of every row for its height while it expands the tree, 44 000 Python calls for 160 ROIs and 241
     step columns. The answers must stay what Qt's own bounds check gives, and the row heights what they were."""

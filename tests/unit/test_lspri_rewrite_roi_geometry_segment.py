@@ -77,5 +77,45 @@ class GeometrySegmentTests(unittest.TestCase):
         self.assertNotEqual(self.toolbox.geometry_segment(8), self.toolbox.geometry_segment(9))
 
 
+class RoisForCubesTests(unittest.TestCase):
+    """`RoiToolbox.rois_for_cubes` (2026-12-01, the scan check's snapshot): for every cube exactly what `rois_at` gives, in the same order; cubes with equal ROIs share one
+    tuple; a timeline ROI is resolved once per geometry it takes, not once per cube."""
+
+    def setUp(self) -> None:
+        undo_manager.clear()
+        self.toolbox = RoiToolbox()
+        self.a = self.toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        self.b = self.toolbox.add_roi(90.0, 30.0, sample_diameter_px=10.0)
+        self.c = self.toolbox.add_roi(140.0, 30.0, sample_diameter_px=10.0)
+
+    def tearDown(self) -> None:
+        undo_manager.clear()
+
+    def _assert_same_as_rois_at(self) -> dict:
+        by_cube = self.toolbox.rois_for_cubes(list(CUBES))
+        self.assertEqual(set(by_cube), set(CUBES))
+        for cube in CUBES:
+            self.assertEqual(by_cube[cube], self.toolbox.rois_at(cube), cube)  # (dataclass equality: every field, in order)
+        return by_cube
+
+    def test_without_a_timeline_every_cube_gets_the_stored_rois(self) -> None:
+        by_cube = self._assert_same_as_rois_at()
+        self.assertEqual(len({id(rois) for rois in by_cube.values()}), 1)
+
+    def test_persistent_and_single_cube_changes_give_rois_at_values_and_shared_tuples(self) -> None:
+        self.toolbox.move_roi(self.a, 45.0, 33.0, cube=12, scope=SCOPE_PERSISTENT)
+        self.toolbox.move_roi(self.a, 47.0, 35.0, cube=20, scope=SCOPE_PERSISTENT)
+        self.toolbox.move_roi(self.c, 150.0, 28.0, cube=15, scope="individual")
+        self.toolbox.move_roi(self.b, 91.0, 31.0, cube=6, scope="individual")
+        by_cube = self._assert_same_as_rois_at()
+        # distinct ROI sets: 0-5 with 7-11 (all base), 6 (b's single change), 12-14 with 16-19, 15 (c's single change), 20-30 -> 5 tuples, not 31
+        self.assertEqual(len({id(rois) for rois in by_cube.values()}), 5)
+        self.assertIs(by_cube[0], by_cube[11])
+        self.assertIsNot(by_cube[6], by_cube[5])
+        # a timeline ROI is one object per geometry it takes
+        a_objects = {id(rois[0]) for rois in by_cube.values()}
+        self.assertEqual(len(a_objects), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

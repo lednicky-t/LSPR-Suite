@@ -38,6 +38,7 @@ REGISTERED: dict[str, tuple[str, str]] = {
     "apps/LSPRi/eva/src/lspr_imaging_app/image_tools/mask/feature_map_run.py": (TUNED, "Feature map (`mask.feature_map.*`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/image_tools/mask/transient_scan.py": (TUNED, "transient scan (`mask.scan.screen`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/storage/session.py": (SMALL, "session mask PNG reads: hundreds of tiny files"),
+    "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan_check_process.py": (SMALL, "the scan file's staleness check: one worker process, `pool_threads(1)`"),
     "apps/LSPRi/eva/src/lspr_imaging_app/storage/session_carry.py": (SMALL, "session carry: warping a session's masks"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan_pool.py": (
         SIZE_FROM_CALLER, "warm pool of the analysis scan: `scan_task` passes the size from `get_runtime().plan()`; `scan.py` from `begin()`"
