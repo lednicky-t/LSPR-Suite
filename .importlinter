@@ -92,6 +92,7 @@ source_modules =
     lspr_imaging_app.analysis.export_tables
     lspr_imaging_app.analysis.fit_window
     lspr_imaging_app.analysis.frame_reduce
+    lspr_imaging_app.analysis.gaussian_compiled
     lspr_imaging_app.analysis.gaussian_fit
     lspr_imaging_app.analysis.image_motion
     lspr_imaging_app.analysis.metric_range

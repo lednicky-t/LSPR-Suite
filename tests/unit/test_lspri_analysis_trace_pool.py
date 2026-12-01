@@ -176,13 +176,14 @@ class FanOutTests(unittest.TestCase):
         return done, was_cancelled, int(re.search(r"workers=(\d+)", line).group(1)), logs.output
 
     def _same(self, done) -> None:
+        """Every ROI's trace is that of this thread to rounding: the helpers' Gaussian fit is the compiled solver (2026-12-01), this thread's the numpy one (<= ~1e-7 nm apart)."""
         self.assertEqual(sorted(done), [roi_id for roi_id, _ in self.work])
         for roi_id, data in self.work:
-            np.testing.assert_array_equal(done[roi_id], trace_from_input(data, "absorbance", self.metric))
+            np.testing.assert_allclose(done[roi_id], trace_from_input(data, "absorbance", self.metric), rtol=0.0, atol=1.0e-5)
 
     def test_one_three_and_standard_workers_give_identical_traces(self) -> None:
         with mock.patch.object(trace_pool, "_EXTRA_WORKER_PAYBACK_S", 0.0):  # these tasks are tiny: let every allowed process work
-            used = {}
+            used, traces = {}, {}
             for name, preferences in (
                 ("one", PerfPreferences(mode="manual", manual_workers=1)),
                 ("three", PerfPreferences(mode="manual", manual_workers=3)),
@@ -192,7 +193,11 @@ class FanOutTests(unittest.TestCase):
                 done, was_cancelled, used[name], _ = self._run(pool)
                 self.assertFalse(was_cancelled)
                 self._same(done)
+                traces[name] = done
         self.assertEqual(used, {"one": 1, "three": 3, "standard": 3})
+        for name in ("three", "standard"):  # the property this test is about: the same traces at any worker count, bit for bit
+            for roi_id in traces["one"]:
+                np.testing.assert_array_equal(traces[name][roi_id], traces["one"][roi_id], err_msg=name)
 
     def test_a_short_run_stays_on_one_process_whatever_is_allowed(self) -> None:
         """The tasks are far shorter than the ~1-2 s a new process costs to start, so Fixed 3 does not start any (the default payback rule)."""
@@ -228,7 +233,7 @@ class FanOutTests(unittest.TestCase):
         self.assertGreaterEqual(len(done), 2)
         self.assertLess(len(done), 8)
         for roi_id, trace in done.items():
-            np.testing.assert_array_equal(trace, trace_from_input(dict(self.work)[roi_id], "absorbance", self.metric))
+            np.testing.assert_allclose(trace, trace_from_input(dict(self.work)[roi_id], "absorbance", self.metric), rtol=0.0, atol=1.0e-5)  # (the helpers' compiled Gaussian solver: ~1e-7 nm from the numpy one)
 
     def test_the_extra_processes_are_released_after_idle_and_the_pool_still_works(self) -> None:
         with mock.patch.object(trace_pool, "_EXTRA_WORKER_PAYBACK_S", 0.0), mock.patch.object(trace_pool, "_IDLE_SHRINK_S", 0.3):
@@ -413,13 +418,24 @@ def _stored_scan(n_cube: int = 10, n_roi: int = 4):
     )
 
 
-def _assert_same_spectra(case: unittest.TestCase, got, want) -> None:
+def _assert_same_spectra(case: unittest.TestCase, got, want, *, tolerance: float = 0.0) -> None:
+    """The spectra of the helper process and of this thread. ``tolerance`` 0: the same bits. A Gaussian fit in the helper runs the compiled solver (2026-12-01) and in this thread the numpy one: the same
+    spectra converge and the numbers agree to ~1e-7 nm, so those are compared with a tolerance."""
     case.assertEqual(len(got), len(want))
     for a, b in zip(got, want):
-        case.assertEqual((a.roi_id, a.note, a.n_missing, a.metric_wavelength_nm, a.metric_value, a.shift_nm, a.scale, a.tilt),
-                         (b.roi_id, b.note, b.n_missing, b.metric_wavelength_nm, b.metric_value, b.shift_nm, b.scale, b.tilt))
+        fields = ("roi_id", "note", "n_missing", "metric_wavelength_nm", "metric_value", "shift_nm", "scale", "tilt")
+        for field in fields:
+            x, y = getattr(a, field), getattr(b, field)
+            if tolerance and isinstance(x, float) and isinstance(y, float):
+                case.assertAlmostEqual(x, y, delta=tolerance, msg=field)
+            else:
+                case.assertEqual(x, y, field)
         for name in ("wavelengths_nm", "values", "errors", "fit_wavelengths_nm", "fit_values"):
-            np.testing.assert_array_equal(getattr(a, name), getattr(b, name), err_msg=name)
+            x, y = getattr(a, name), getattr(b, name)
+            if tolerance and x is not None and y is not None:
+                np.testing.assert_allclose(x, y, rtol=0.0, atol=tolerance, err_msg=name)
+            else:
+                np.testing.assert_array_equal(x, y, err_msg=name)
 
 
 class SpectraInProcessTests(unittest.TestCase):
@@ -451,7 +467,7 @@ class SpectraInProcessTests(unittest.TestCase):
                 request = SpectraRequest((1, 2, 3, 4, 99), cube, "absorbance", metric)  # 99: not in the file (a note, no fit)
                 want = compute_spectra(stored, request)
                 got = compute_spectra(stored, request, templates=templates, fit_runner=self.pool.run_spectra)
-                _assert_same_spectra(self, got, want)
+                _assert_same_spectra(self, got, want, tolerance=1.0e-6 if metric.fit_method == "gaussian" else 0.0)  # (the helper's Gaussian fit is the compiled one)
             if metric.uses_template:
                 self.assertEqual(len(templates), 4)  # built once per ROI, reused for the other cubes
 
