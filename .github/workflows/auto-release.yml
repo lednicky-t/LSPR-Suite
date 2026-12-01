@@ -45,6 +45,11 @@ jobs:
           }
           $current = $match.Matches[0].Groups[1].Value
 
+          # An identity for everything below, the annotated tag included: it was only set inside the bump branch, so a version that had no tag yet ("tagging as-is" below, which is where
+          # the run for v0.2.340 ended up) failed with "Author identity unknown" and every later push failed the same way.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           $alreadyTagged = git tag --list "v$current"
           if ($alreadyTagged) {
               $parts = $current.Split(".")
@@ -67,8 +72,6 @@ jobs:
                       Set-Content $citationFile -Encoding utf8
               }
 
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git add $versionFile
               if (Test-Path $citationFile) { git add $citationFile }
               git commit -m "chore(release): auto-bump Suite Launcher to v$next [skip ci]"

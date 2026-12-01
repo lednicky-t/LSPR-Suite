@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import sys
 import unittest
+from unittest import mock
 
 from PyQt6 import QtWidgets
 
@@ -26,6 +27,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
+    from lspr_imaging_app.panels.roi_table import model as table_model
     from lspr_imaging_app.panels.roi_table import view as table_view
     from lspr_imaging_app.panels.roi_table.model import StepCells
     from lspr_imaging_app.selection.step_table_module import CellValue, StepColumn
@@ -75,12 +77,16 @@ class RebuildRecordTest(_PanelCase):
         self.assertFalse(record.lspr_fields["reset"])
 
     def test_step_columns_are_counted_and_the_decimals_stage_is_there(self) -> None:
-        self.model.set_step_columns([StepColumn((1, i), i + 1, f"step {i + 1}", "", (), "#58a6ff") for i in range(3)], _Cells())
-        with self.assertLogs(PANEL, level="DEBUG") as logs:
-            self.refresh()
+        with mock.patch.object(table_model, "table_decimals", wraps=table_model.table_decimals) as worked_out:
+            self.model.set_step_columns([StepColumn((1, i), i + 1, f"step {i + 1}", "", (), "#58a6ff") for i in range(3)], _Cells())
+            with self.assertLogs(PANEL, level="DEBUG") as logs:
+                self.refresh()
         (record,) = _events(logs, "roi_table.rebuild")
         self.assertEqual(record.lspr_fields["step_columns"], 3)
-        self.assertGreater(record.lspr_fields["model_decimals_ms"], 0.0, "with step columns the common number of decimals is worked out")
+        # With step columns the common number of decimals is worked out (when the columns are set: the rebuild then finds the answer current and only checks that it still is, so its
+        # "decimals" stage is a lookup of a few microseconds, which a fast machine logs as 0.0: this test asserted "> 0.0" and failed on CI, 2026-12-01). The stage is logged, the work was done.
+        self.assertTrue(worked_out.called, "with step columns the common number of decimals is worked out")
+        self.assertGreaterEqual(record.lspr_fields["model_decimals_ms"], 0.0)
 
     def test_nothing_is_logged_when_debug_is_off(self) -> None:
         logger = logging.getLogger(PANEL)
