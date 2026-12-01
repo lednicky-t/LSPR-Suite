@@ -195,6 +195,126 @@ class InPlaceRebuildTest(_Grouped):
         self.tree.hide()
 
 
+class OnlyChangedRowsAreAnnouncedTest(_Grouped):
+    """2026-12-01: an in-place rebuild announced every cell and the view drew the whole viewport, so moving one ROI redrew the table (70-320 ms with 161 step columns) though the move changed one
+    row. Now the model announces the rows and headers that differ, and the view draws only those rows. The property that makes it safe: **every cell whose answer changed is in an announced row**."""
+
+    def all_indexes(self) -> list[QModelIndex]:
+        out: list[QModelIndex] = []
+        for r in range(self.model.rowCount()):
+            top = self.model.index(r, 0)
+            for c in range(self.model.columnCount()):
+                out.append(self.model.index(r, c))
+                for rr in range(self.model.rowCount(top)):
+                    out.append(self.model.index(rr, c, top))
+        return out
+
+    def answers(self) -> dict[tuple[int, int], object]:
+        """What every cell says now (`PAINT_ROLE` = text, colours...; the display role too), by (node, column)."""
+        return {
+            (id(index.internalPointer()), index.column()): (self.model.data(index, PAINT_ROLE), self.model.data(index, Qt.ItemDataRole.DisplayRole))
+            for index in self.all_indexes()
+        }
+
+    def announced_nodes(self, seen: list[tuple[QModelIndex, QModelIndex]]) -> set[int]:
+        nodes: set[int] = set()
+        for top_left, bottom_right in seen:
+            parent = top_left.parent()
+            for row in range(top_left.row(), bottom_right.row() + 1):
+                nodes.add(id(self.model.index(row, 0, parent).internalPointer()))
+        return nodes
+
+    def listen(self) -> list[tuple[QModelIndex, QModelIndex]]:
+        """What the model announces from now until the end of the test, or until `unlisten()`."""
+        seen: list[tuple[QModelIndex, QModelIndex]] = []
+
+        def slot(a: QModelIndex, b: QModelIndex, _roles: object) -> None:
+            seen.append((a, b))
+
+        self.model.dataChanged.connect(slot)
+        self._slots.append(slot)
+        return seen
+
+    def unlisten(self) -> None:
+        for slot in self._slots:
+            self.model.dataChanged.disconnect(slot)
+        self._slots.clear()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._slots: list = []
+
+    def node_of(self, roi_id: int) -> int:
+        for index in self.all_indexes():
+            node = index.internalPointer()
+            if node.kind == "roi" and node.row.roi_id == roi_id:
+                return id(node)
+        raise AssertionError(roi_id)
+
+    def test_a_rebuild_that_changes_nothing_announces_nothing(self) -> None:
+        seen = self.listen()
+        self.refresh()
+        self.refresh()
+        self.assertEqual(seen, [])
+
+    def test_moving_one_roi_announces_its_row_and_its_group_header_only(self) -> None:
+        seen = self.listen()
+        self.toolbox.place_rois([1], x=77.0)
+        self.refresh()
+        announced = self.announced_nodes(seen)
+        header = id(self.header(self.group_ids()[0]).internalPointer())
+        self.assertEqual(announced, {self.node_of(1), header}, "ROI 1 and the group it is in; no other row")
+
+    def test_every_cell_whose_answer_changed_is_in_an_announced_row(self) -> None:
+        group_id = self.group_ids()[1]
+        changes = {
+            "a move": lambda: self.toolbox.place_rois([1, 7], x=91.0),
+            "a group renamed": lambda: self.toolbox.rename_group(group_id, "Renamed"),
+            "a move again": lambda: self.toolbox.place_rois([3], x=12.5),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                before = self.answers()
+                seen = self.listen()
+                change()
+                self.refresh()
+                after = self.answers()
+                announced = self.announced_nodes(seen)
+                differs = {key for key in after if before.get(key) != after[key]}
+                self.assertTrue(differs, "control: the change is visible somewhere")
+                self.assertEqual(self.resets, [], "(an in-place update)")
+                missed = {key for key in differs if key[0] not in announced}
+                self.assertEqual(missed, set(), f"{len(missed)} changed cells are in rows that were not announced")
+                self.unlisten()
+
+    def test_what_else_decides_a_cell_announces_every_row(self) -> None:
+        """The step numbers' version (or the unit, the display mode, the step columns...) is not in a row: when it changes, every cell may say something else."""
+        seen = self.listen()
+        self.model.mark_numbers_changed()
+        self.refresh()
+        total = len({id(index.internalPointer()) for index in self.all_indexes()})
+        self.assertEqual(len(self.announced_nodes(seen)), total)
+
+    def test_the_view_draws_only_the_rows_that_changed(self) -> None:
+        self.tree.resize(560, 400)
+        self.tree.show()
+        _APP.processEvents()
+        try:
+            first, second = (self.header(g) for g in self.group_ids()[:2])
+            row_index = self.model.index(0, 0, first)
+            rect = self.tree.values_changed_rect(row_index, self.model.index(0, self.model.columnCount() - 1, first))
+            line = self.tree.visualRect(row_index)
+            self.assertEqual((rect.left(), rect.width()), (0, self.tree.viewport().width()), "the row across the full width: frozen and spanned cells are drawn over the scrolled columns")
+            self.assertTrue(rect.contains(line.center()))
+            self.assertLess(rect.height(), 3 * line.height(), "one row, not the table")
+            self.tree.collapse(second)
+            hidden = self.model.index(0, 0, second)
+            self.assertTrue(self.tree.values_changed_rect(hidden, hidden).isEmpty(), "a row in a closed group is not on screen: nothing to draw")
+            self.assertFalse(self.tree.values_changed_rect(hidden, row_index).isEmpty(), "one end placed: draw the viewport rather than guess")
+        finally:
+            self.tree.hide()
+
+
 class SelectionTest(_Grouped):
     def test_the_view_selection_is_read_from_ranges_and_sees_rois_and_group_headers(self) -> None:
         group_id = self.group_ids()[2]

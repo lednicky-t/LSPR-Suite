@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys
 import unittest
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 
@@ -21,7 +21,8 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.image_tools.chromatic import ChromaticModule
-    from lspr_imaging_app.image_tools.chromatic.model import ChromaticSettings
+    from lspr_imaging_app.image_tools.chromatic.model import ChromaticSettings, ChromaticTransformModel
+    from lspr_imaging_app.image_tools.chromatic.model_table import ModelTable
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
@@ -29,18 +30,15 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
 import numpy as np  # noqa: E402
 
 
-@dataclass
-class _Model:
-    """What `fitted_affine_for` reads from a fitted model."""
-
-    affine_matrix: np.ndarray
+def _record(cube: int, wavelength: float, matrix: np.ndarray) -> ChromaticTransformModel:
+    return ChromaticTransformModel(spectral_cube_index=cube, wavelength_nm=wavelength, affine_matrix=matrix.tolist())
 
 
 def _module(enabled: bool = True) -> ChromaticModule:
     module = ChromaticModule()
     module._settings = replace(ChromaticSettings(), chromatic_correction_enabled=enabled)
     rng = np.random.default_rng(7)
-    models = {}
+    records = []
     for cube in range(4):
         for wl in (0.0, 450.0, 520.0, 589.3, 640.0):
             if wl == 589.3:
@@ -48,8 +46,8 @@ def _module(enabled: bool = True) -> ChromaticModule:
             # A few cubes share a matrix with another (as a real session does), most differ in the last digits.
             seed_matrix = np.array([[1.0 + 1e-3 * wl / 100, 2e-4, 3.5], [-2e-4, 1.0 - 1e-3 * wl / 100, -1.25]])
             noise = 0.0 if cube % 2 == 0 else rng.normal(scale=1e-6, size=(2, 3))
-            models[(cube, wl)] = _Model(seed_matrix + noise)
-    module._models = models
+            records.append(_record(cube, wl, seed_matrix + noise))
+    module._fits = ModelTable.from_records(records)
     return module
 
 
@@ -76,7 +74,9 @@ class AffineBetweenMemoTests(unittest.TestCase):
         module = _module()
         authored, frame = (0, 450.0), (1, 520.0)
         old = module.affine_between_memo()(authored, frame).copy()
-        module._models[frame] = _Model(np.array([[1.01, 0.0, 9.0], [0.0, 0.99, -4.0]]))
+        changed = [r for r in module.models() if (r.spectral_cube_index, r.wavelength_nm) != frame]
+        changed.append(_record(frame[0], frame[1], np.array([[1.01, 0.0, 9.0], [0.0, 0.99, -4.0]])))
+        module._fits = ModelTable.from_records(changed)
         fresh = module.affine_between_memo()(authored, frame)
         self.assertEqual(module.affine_between(authored, frame).tobytes(), fresh.tobytes())
         self.assertNotEqual(old.tobytes(), fresh.tobytes())

@@ -177,25 +177,32 @@ class SessionWriterTest(unittest.TestCase):
 
 
 class ChromaticEncodingTests(unittest.TestCase):
-    """`prepare_session` encodes the chromatic models and landmarks with `_flat_asdict` (2026-11-02, ~5x faster than `asdict` for the
-    ~8,000 models of a real session): the same dicts, copies (not the live lists), and every field a plain value or a list."""
+    """`prepare_session` writes the chromatic fits as **runs** (`ModelTable.to_payload`, schema 1.18: one entry per wavelength and stretch of cubes with identical numbers) and the landmarks with
+    `_flat_asdict` (2026-11-02, ~5x faster than `asdict`): the same dicts, copies (not the live lists), and every field a plain value or a list."""
 
-    def test_the_same_dicts_as_asdict_and_copies(self) -> None:
+    def test_a_run_is_the_record_without_its_cube_plus_the_cubes_and_the_landmark_is_the_asdict_dict_and_both_are_copies(self) -> None:
         from dataclasses import asdict, fields
 
         from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation, ChromaticTransformModel
+        from lspr_imaging_app.image_tools.chromatic.model_table import ModelTable
 
         model = ChromaticTransformModel(3, 612.5, affine_matrix=[[1.01, 0.002, -0.4], [0.001, 0.99, 0.7]], rmse_px=0.12, tile_count=9)
         landmark = ChromaticLandmarkObservation(7, 3, 612.5, 101.25, 55.5)
-        self.assertEqual(session_module._flat_asdict(model, session_module._MODEL_FIELDS), asdict(model))
         self.assertEqual(session_module._flat_asdict(landmark, session_module._LANDMARK_FIELDS), asdict(landmark))
-        encoded = session_module._flat_asdict(model, session_module._MODEL_FIELDS)
-        encoded["affine_matrix"][0][0] = 5.0
+        table = ModelTable.from_records([model])
+        (entry,) = table.to_payload()
+        self.assertEqual(entry.pop("first_cube"), 3)
+        self.assertEqual(entry.pop("last_cube"), 3)
+        self.assertEqual(entry, {key: value for key, value in asdict(model).items() if key != "spectral_cube_index"})
+        entry["affine_matrix"][0][0] = 5.0
         self.assertEqual(model.affine_matrix[0][0], 1.01, "the encoded matrix must be a copy: the writer runs on another thread")
+        self.assertEqual(table.runs[0].model.affine_matrix[0][0], 1.01, "... and so must the table's own")
+        encoded = session_module._flat_asdict(landmark, session_module._LANDMARK_FIELDS)
         for cls, sample in ((ChromaticTransformModel, model), (ChromaticLandmarkObservation, landmark)):
             for f in fields(cls):
                 value = getattr(sample, f.name)
-                self.assertIsInstance(value, (int, float, str, bool, list, type(None)), f"{cls.__name__}.{f.name}: _flat_asdict copies plain values and lists only")
+                self.assertIsInstance(value, (int, float, str, bool, list, type(None)), f"{cls.__name__}.{f.name}: the encoders copy plain values and lists only")
+        self.assertEqual(encoded, asdict(landmark))
 
 
 class NewerSessionGuardTests(unittest.TestCase):
