@@ -127,6 +127,7 @@ source_modules =
     lspr_imaging_app.image_tools.chromatic.affine
     lspr_imaging_app.image_tools.chromatic.auto_landmarks
     lspr_imaging_app.image_tools.chromatic.model
+    lspr_imaging_app.image_tools.chromatic.stability
     lspr_imaging_app.image_tools.chromatic.warp
     lspr_imaging_app.image_tools.chromatic.wavelength_interpolation
     lspr_imaging_app.image_tools.geometry.alignment

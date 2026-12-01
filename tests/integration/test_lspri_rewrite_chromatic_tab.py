@@ -45,6 +45,7 @@ try:
         MaskScopeModule,
     )
     from lspr_imaging_app.panels.image import ImagePanel
+    from lspr_imaging_app.panels.image.chromatic_tab import ChromaticUiValues
     from lspr_imaging_app.roi import RoiToolbox
     from lspr_imaging_app.roi.overlay_geometry import CELL_OFFSET
     from lspr_imaging_app.selection import HighlightRangeModule, ReferenceFrameModule, SelectionModule
@@ -69,9 +70,9 @@ def _pump_until(condition, timeout: float = 60.0) -> bool:
     return False
 
 
-def _write_dataset(root: Path, blank: bool = False) -> ImageDataset:
+def _write_dataset(root: Path, blank: bool = False, cubes: tuple[int, ...] = (0, 1)) -> ImageDataset:
     records = []
-    for cube in (0, 1):
+    for cube in cubes:
         for wavelength in synth.WAVELENGTHS:
             path = root / f"c{cube}_w{int(wavelength)}.tif"
             frame = np.full(synth.SHAPE, 40000.0, dtype=np.float32) if blank else synth.make_frame(wavelength, seed=cube)
@@ -112,8 +113,8 @@ class ChromaticTabTest(unittest.TestCase):
         gc.collect()
         self._tmp.cleanup()
 
-    def _load(self, blank: bool = False) -> None:
-        self.dataset.load_dataset(_write_dataset(self.root, blank=blank))
+    def _load(self, blank: bool = False, cubes: tuple[int, ...] = (0, 1)) -> None:
+        self.dataset.load_dataset(_write_dataset(self.root, blank=blank, cubes=cubes))
         _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
 
     def _run_and_wait(self) -> None:
@@ -399,6 +400,85 @@ class ChromaticTabTest(unittest.TestCase):
         _APP.processEvents()
         self.assertEqual(self.chromatic.models(), ())
         self.assertIn("Cancelled", self.tab.status_text())
+
+    # -- the stability check inside Run (2026-12-01) --------------------------------------
+
+    def test_the_stability_tick_is_in_the_popover_off_by_default_and_saved_with_the_values(self) -> None:
+        pop = self.tab.popover()
+        self.assertFalse(pop.check_stability())
+        pop._check.setChecked(True)
+        self.assertTrue(pop.values().check_stability)
+        pop._check.setChecked(False)
+        pop.set_values(ChromaticUiValues(check_stability=True))
+        self.assertTrue(pop.check_stability())
+
+    def test_run_without_the_tick_opens_no_window(self) -> None:
+        self._load()
+        self.tab.popover()._count.setValue(12)
+        self._run_and_wait()
+        self.assertIsNone(self.tab.stability_dialog())
+
+    def test_run_with_the_tick_compares_the_cubes_and_installs_the_reference_correction_as_before(self) -> None:
+        self._load()  # two cubes with the same optics
+        pop = self.tab.popover()
+        pop._count.setValue(12)
+        pop._stride.setValue(2)
+        pop._check.setChecked(True)
+        applied: list[ChromaticUiValues] = []
+        self.tab.settings_applied.connect(applied.append)
+        self._run_and_wait()
+
+        # The normal Run result is all there ...
+        self.assertTrue(self.chromatic.settings().chromatic_correction_enabled)
+        self.assertGreaterEqual(len(self.chromatic.models()), len(synth.WAVELENGTHS))
+        self.assertEqual(undo_manager.undo_label, "Automatic chromatic correction")
+        self.assertEqual([v.check_stability for v in applied], [True])  # remembered with the other values
+        # ... and the comparison window with it.
+        dialog = self.tab.stability_dialog()
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog.table().rowCount(), 2)  # the reference cube (0) and cube 1
+        self.assertIn("(reference)", dialog.table().item(0, 0).text())
+        self.assertTrue(dialog.table().item(1, 3).text().replace(".", "").isdigit())  # cube 1's worst point, in px
+        self.assertTrue(dialog.headline().startswith("Stable."), dialog.headline())
+        dialog.close()
+
+    def test_the_correction_installed_is_the_same_with_and_without_the_check(self) -> None:
+        self._load()
+        pop = self.tab.popover()
+        pop._count.setValue(12)
+        pop._stride.setValue(2)
+        self._run_and_wait()
+        without = [m.affine_matrix for m in self.chromatic.models() if m.spectral_cube_index == 0]
+        undo_manager.undo()
+        pop._check.setChecked(True)
+        self._run_and_wait()
+        with_check = [m.affine_matrix for m in self.chromatic.models() if m.spectral_cube_index == 0]
+        self.assertEqual(without, with_check)
+        self.tab.stability_dialog().close()
+
+    def test_cancelling_a_run_with_the_check_installs_nothing_and_shows_no_window(self) -> None:
+        self._load()
+        pop = self.tab.popover()
+        pop._count.setValue(12)
+        pop._check.setChecked(True)
+        self.tab.run_button().click()
+        self.tab.run_button().click()  # the same button is Cancel while running
+        self.assertTrue(_pump_until(lambda: not self.panel._chromatic_auto.is_running()))
+        _APP.processEvents()
+        self.assertEqual(self.chromatic.models(), ())
+        self.assertIsNone(self.tab.stability_dialog())
+        self.assertIn("Cancelled", self.tab.status_text())
+
+    def test_the_tick_on_a_one_cube_dataset_says_why_nothing_was_compared(self) -> None:
+        self._load(cubes=(0,))
+        pop = self.tab.popover()
+        pop._count.setValue(12)
+        pop._stride.setValue(2)
+        pop._check.setChecked(True)
+        self._run_and_wait()
+        self.assertTrue(self.chromatic.settings().chromatic_correction_enabled)  # the Run itself worked
+        self.assertIsNone(self.tab.stability_dialog())
+        self.assertIn("only one cube", self.tab.status_text())
 
 
 if __name__ == "__main__":
