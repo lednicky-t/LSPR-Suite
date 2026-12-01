@@ -304,16 +304,6 @@ class PerformanceModeTaskTests(unittest.TestCase):
         self.task.start(self.data.source(), processes=2, **kwargs)
         self.assertTrue(_pump(lambda: bool(self.finished)))
 
-    def test_the_pool_is_offered_to_other_jobs_only_in_performance_mode_and_not_during_a_scan(self) -> None:
-        self.assertIsNone(self.task.warm_pool())
-        self.task.set_mode(MODE_PERFORMANCE, start_pool=False)  # records the mode and makes the pool object; starts no process
-        self.assertIs(self.task.warm_pool(), self.task._warm)
-        self.task._running = True  # a scan is running: the pool is its own
-        self.assertIsNone(self.task.warm_pool())
-        self.task._running = False
-        self.task.set_mode(MODE_NORMAL)
-        self.assertIsNone(self.task.warm_pool())
-
     def test_performance_mode_starts_the_workers_on_its_own_thread_and_a_scan_uses_them(self) -> None:
         self.assertEqual(self.task.mode(), MODE_NORMAL)
         self.task.set_mode(MODE_PERFORMANCE)

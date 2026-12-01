@@ -34,9 +34,9 @@ class AboutMenuTests(unittest.TestCase):
         self.addCleanup(self.window.close)
         self.menu = next(a.menu() for a in self.window.menuBar().actions() if a.text() == "&Help")
 
-    def test_about_is_the_last_help_entry_and_shortcuts_stay_first(self) -> None:
+    def test_about_is_the_last_help_entry_and_getting_started_and_shortcuts_stay_first(self) -> None:
         actions = [a for a in self.menu.actions() if not a.isSeparator()]
-        self.assertEqual(actions[0].text(), "Keyboard shortcuts")
+        self.assertEqual([a.text() for a in actions[:2]], ["Getting started", "Keyboard shortcuts"])
         self.assertIn("About", actions[-1].text())
         self.assertIn("Log Console", [a.text() for a in actions])
 
