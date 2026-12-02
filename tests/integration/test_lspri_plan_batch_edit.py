@@ -16,6 +16,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._scan_in_process import scan_in_process
 
 ensure_repo_paths()
 
@@ -219,6 +220,7 @@ class PanelTest(unittest.TestCase):
         undo_manager.clear()
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.m = app_rewrite._build_modules()
+        scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()
         app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))

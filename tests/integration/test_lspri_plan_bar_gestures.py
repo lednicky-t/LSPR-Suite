@@ -20,6 +20,7 @@ from PyQt6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QKeyEvent
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._scan_in_process import scan_in_process
 
 ensure_repo_paths()
 
@@ -1040,6 +1041,7 @@ class PlanBarPanelGestureTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self._tmp.name)
         self.m = app_rewrite._build_modules()
+        scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()
         app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))

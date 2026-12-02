@@ -21,8 +21,36 @@ import sys
 import unittest
 
 
+def _stop_render_threads(window) -> None:
+    """Stop the image panel's render thread (`ImageRenderer`) of *window*. The panel stops it only when the application quits or when the
+    panel itself is closed, and neither happens in a test, so each test window left one thread running (measured 2026-12-02)."""
+    render = sys.modules.get("lspr_imaging_app.panels.image.render")
+    if render is None:
+        return
+    for renderer in window.findChildren(render.ImageRenderer):  # recursive by default
+        renderer.stop()
+
+
+def _new_parentless_menus(app, existing: set[int]) -> list:
+    """Top-level `QMenu`s without a parent that appeared since *existing*. pyqtgraph makes two for every plot (`Plot Options` with its
+    control widgets, and the `ViewBox options` menu) and never gives them a parent, so they outlive the plot and the window: 72 widgets
+    (282 with their children) per `build_main_window()`, which made every later build slower (5.5 s, 7.6 s, 8.6 s for the first three)."""
+    from PyQt6 import sip
+    from PyQt6.QtWidgets import QMenu
+
+    found = []
+    for widget in app.topLevelWidgets():
+        try:
+            if isinstance(widget, QMenu) and widget.parent() is None and sip.unwrapinstance(widget) not in existing:
+                found.append(widget)
+        except RuntimeError:
+            continue
+    return found
+
+
 def destroy_new_top_level_widgets(app, existing: set[int]) -> int:
     """Close and delete every main window (`QMainWindow`) whose address is not in *existing*, deliver the deletion, return how many.
+    Also stops those windows' render threads and deletes the parentless menus the test left behind (`_new_parentless_menus`).
 
     Only main windows: they are what `build_main_window()` returns and what makes later builds slow. Other top-level widgets (a bare
     `ImagePanel`, dialogs, menus) are left alone on purpose: deleting some of them aborts the process ("QObject: shared QObject was
@@ -36,12 +64,19 @@ def destroy_new_top_level_widgets(app, existing: set[int]) -> int:
         try:
             if not isinstance(widget, QMainWindow) or sip.unwrapinstance(widget) in existing:
                 continue
+            _stop_render_threads(widget)
             widget.close()
             widget.deleteLater()
             count += 1
         except RuntimeError:  # the C++ object went away while we looked
             continue
-    if count:
+    menus = _new_parentless_menus(app, existing)  # looked up after the windows are closed, so a window's own menus are not listed twice
+    for menu in menus:
+        try:
+            menu.deleteLater()
+        except RuntimeError:
+            continue
+    if count or menus:
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     return count
 

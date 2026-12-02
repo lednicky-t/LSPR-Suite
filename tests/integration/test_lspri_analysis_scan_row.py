@@ -19,6 +19,7 @@ import tifffile
 from PyQt6 import QtWidgets
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._scan_in_process import scan_in_process
 
 ensure_repo_paths()
 
@@ -74,6 +75,7 @@ class ScanRowTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self._tmp.name)
         self.m = app_rewrite._build_modules()
+        scan_in_process(self)
         self.row = AnalysisTab()
         self.ui_state = UiStateStore({})
         app_rewrite._wire_analysis_scan(self.m, self.row, self.ui_state)

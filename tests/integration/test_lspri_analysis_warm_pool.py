@@ -3,8 +3,8 @@
 What has to hold: a warm pool serves scan after scan on the **same processes**; its numbers equal a scan on private processes and an in-process
 scan, also when the settings change between scans (a worker never reuses what it built for another scan); a worker that dies while idle is
 replaced; the pool is closed by `shutdown` and its workers end by themselves when the application that started them is killed (Windows does not
-stop child processes with their parent); `ScanTask` starts the pool off the GUI thread, defers a mode change made during a scan, and closes the pool
-at quit. Real processes, two workers (a fixed count through the perf runtime), a tiny dataset. Design: docs/roi_nudge_partial_scan_proposal_2026-10-26.md
+stop child processes with their parent). `ScanTask` and performance mode: `test_lspri_analysis_warm_pool_task.py`. Real processes, two workers (a fixed
+count through the perf runtime), a tiny dataset; the tests that only need a ready pool share one (`SharedWarmPoolTests`). Design: docs/roi_nudge_partial_scan_proposal_2026-10-26.md
 section 11.
 """
 
@@ -17,7 +17,6 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 import numpy as np
 import psutil
@@ -33,13 +32,11 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_core.perf import PerfPreferences, PerfRuntime, set_runtime
-    from PyQt6 import QtWidgets
 
     from lspr_imaging_app.analysis import scan as scan_module
     from lspr_imaging_app.analysis.scan import scan_cubes
     from lspr_imaging_app.analysis.scan_jobs import ScanSource, build_scan_plan, snapshot_source
     from lspr_imaging_app.analysis.scan_pool import MODE_NORMAL, MODE_PERFORMANCE, WarmPool, uses_warm_pool
-    from lspr_imaging_app.analysis.scan_task import ScanTask
     from lspr_imaging_app.image_tools.background.model import BackgroundSettings
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
     from lspr_imaging_app.domain.roi_model import AreaRoi, AreaRoiDetectionSettings
@@ -52,7 +49,6 @@ H, W = 64, 96
 CUBES = 4
 WAVELENGTHS = (0.0, 500.0, 550.0)  # 0.0 is the dark frame
 IDENTITY = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-_APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
 def _rois():
@@ -176,46 +172,6 @@ class WarmPoolTests(unittest.TestCase):
         self.pool.shutdown(kill=True)
         self.assertFalse(self.pool.is_ready())
 
-    def test_scan_after_scan_runs_on_the_same_processes_and_gives_the_same_numbers(self) -> None:
-        pids = self.pool.start(2, True)
-        reference = self._reference()
-        first, second = self._scan(warm=self.pool), self._scan(warm=self.pool)
-        for a, b, c in zip(first, second, reference):
-            self.assertTrue(_same(a, c))
-            self.assertTrue(_same(b, c))
-        self.assertEqual(self.pool.worker_pids(), pids)  # nothing was started or replaced
-        private = self._scan()  # a pool made for the scan and closed at its end
-        for a, c in zip(private, reference):
-            self.assertTrue(_same(a, c))
-
-    def test_the_next_scan_has_its_own_settings_not_the_caches_of_the_last(self) -> None:
-        self.pool.start(2, True)
-        plain = self.data.plan()
-        self.data.background = BackgroundSettings(flatten_background_enabled=True, flatten_background_sigma_px=10.0, flatten_background_binning=2)
-        try:
-            flattened = self.data.plan()
-        finally:
-            self.data.background = BackgroundSettings()
-        self.assertNotEqual(plain.settings, flattened.settings)
-        for plan in (plain, flattened, plain):  # back and forth on the same workers
-            for a, c in zip(self._scan(plan, warm=self.pool), self._reference(plan)):
-                self.assertTrue(_same(a, c))
-
-    def test_trim_drops_the_caches_in_a_worker_and_the_next_scan_still_works(self) -> None:
-        plan = self.data.plan()
-        scan_module._run_in_process(900, plan.settings, plan.jobs[:1])  # in this process: makes the module's worker
-        self.assertEqual(scan_module._WORKER_RUN, 900)
-        scan_module._run_in_process(900, plan.settings, plan.jobs[:1])
-        same_worker = scan_module._WORKER
-        scan_module._run_in_process(901, plan.settings, plan.jobs[:1])  # another run: a fresh worker, the old one is dropped
-        self.assertIsNot(scan_module._WORKER, same_worker)
-        scan_module._trim_process()
-        self.assertIsNone(scan_module._WORKER)
-        self.pool.start(2, True)
-        self.pool.trim()
-        for a, c in zip(self._scan(plan, warm=self.pool), self._reference(plan)):
-            self.assertTrue(_same(a, c))
-
     def test_a_worker_that_died_while_idle_is_replaced_by_the_next_scan(self) -> None:
         pids = sorted(self.pool.start(2, True))
         psutil.Process(pids[0]).kill()
@@ -263,126 +219,64 @@ class WarmPoolTests(unittest.TestCase):
         self.assertTrue(_wait_until(lambda: _gone(workers), 30), "the workers of a killed application were still running")
 
 
-POOL_START_SECONDS = 180.0  # as long as `WarmPool.start` itself waits: under load (16 test files at once) two workers took over 60 s to start (2026-11-02)
+class SharedWarmPoolTests(unittest.TestCase):
+    """Tests that only need a warm pool that is ready: one pool for all of them (each pool start is ~2.5 s of imports per worker, 60 s and more
+    when many test files run at once; the file made 17 starts before the split of 2026-12-02). A test that needs a pool of its own
+    (start, kill, a dead worker, the helper process) stays in `WarmPoolTests`."""
 
-
-def _pump(until, seconds: float = 60.0) -> bool:
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        _APP.processEvents()
-        if until():
-            return True
-        time.sleep(0.01)
-    _APP.processEvents()
-    return until()
-
-
-class PerformanceModeTaskTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.data = _Dataset()
         cls.previous_runtime = set_runtime(PerfRuntime(PerfPreferences(mode="manual", manual_workers=2)))
+        cls.pool = WarmPool(watch_interval=0.5)
+        cls.pids = cls.pool.start(2, True)
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls.pool.shutdown()
         set_runtime(cls.previous_runtime)
         cls.data.close()
 
-    def setUp(self) -> None:
-        self.task = ScanTask()
-        self.states: list[tuple[str, int]] = []
-        self.finished: list[tuple] = []
-        self.completed: list = []
-        self.task.pool_state_changed.connect(lambda state, workers: self.states.append((state, workers)))
-        self.task.task_finished.connect(lambda *args: self.finished.append(args))
-        self.task.completed.connect(self.completed.append)
-        self.addCleanup(self.task.shutdown)
+    _scan = WarmPoolTests._scan
+    _reference = WarmPoolTests._reference
 
-    def _run(self, **kwargs) -> None:
-        self.finished.clear()
-        self.completed.clear()
-        self.task.start(self.data.source(), processes=2, **kwargs)
-        self.assertTrue(_pump(lambda: bool(self.finished)))
+    def test_scan_after_scan_runs_on_the_same_processes_and_gives_the_same_numbers(self) -> None:
+        pids = self.pids
+        reference = self._reference()
+        first, second = self._scan(warm=self.pool), self._scan(warm=self.pool)
+        for a, b, c in zip(first, second, reference):
+            self.assertTrue(_same(a, c))
+            self.assertTrue(_same(b, c))
+        self.assertEqual(self.pool.worker_pids(), pids)  # nothing was started or replaced
+        private = self._scan()  # a pool made for the scan and closed at its end
+        for a, c in zip(private, reference):
+            self.assertTrue(_same(a, c))
 
-    def test_performance_mode_starts_the_workers_on_its_own_thread_and_a_scan_uses_them(self) -> None:
-        self.assertEqual(self.task.mode(), MODE_NORMAL)
-        self.task.set_mode(MODE_PERFORMANCE)
-        self.assertTrue(_pump(lambda: ("ready", 2) in self.states), f"states: {self.states}")
-        self.assertEqual([s for s, _ in self.states][:2], ["starting", "ready"])
-        warm = self.task._warm
-        pids = warm.worker_pids()
-        self._run()
-        self.assertEqual(self.finished[0][1], "completed")
-        self.assertTrue(self.completed[0].warm_pool)
-        self.assertGreater(self.completed[0].first_cube_seconds, 0.0)
-        self.assertIn("performance mode", self.finished[0][2])
-        # The scan ran on the processes that were already there: no new pid. (A subset, not equal: `worker_pids` asks each worker with a short ping, and
-        # under load one worker can answer two pings, so a pid can be missing from one answer; seen 2026-11-03 with 16 test files at once.)
-        self.assertLessEqual(warm.worker_pids(), pids)
-        self.task.set_mode(MODE_NORMAL)
-        self.assertEqual(self.states[-1], ("off", 0))
-        self.assertTrue(_wait_until(lambda: _gone(pids), 30))
-        self._run()
-        self.assertFalse(self.completed[0].warm_pool)
+    def test_the_next_scan_has_its_own_settings_not_the_caches_of_the_last(self) -> None:
+        plain = self.data.plan()
+        self.data.background = BackgroundSettings(flatten_background_enabled=True, flatten_background_sigma_px=10.0, flatten_background_binning=2)
+        try:
+            flattened = self.data.plan()
+        finally:
+            self.data.background = BackgroundSettings()
+        self.assertNotEqual(plain.settings, flattened.settings)
+        for plan in (plain, flattened, plain):  # back and forth on the same workers
+            for a, c in zip(self._scan(plan, warm=self.pool), self._reference(plan)):
+                self.assertTrue(_same(a, c))
 
-    def test_a_mode_chosen_during_a_scan_is_applied_when_it_has_ended(self) -> None:
-        self.task.start(self.data.source(), processes=2)
-        self.task.set_mode(MODE_PERFORMANCE, start_pool=False)  # while the scan runs
-        self.assertEqual(self.task.mode(), MODE_NORMAL)
-        self.assertTrue(_pump(lambda: bool(self.finished)))
-        self.assertTrue(_pump(lambda: self.task.mode() == MODE_PERFORMANCE))
-        self.assertFalse(self.completed[0].warm_pool)  # that scan started its own workers
-
-    def test_a_remembered_mode_waits_for_start_pool_and_start_pool_is_idempotent(self) -> None:
-        self.task.set_mode(MODE_PERFORMANCE, start_pool=False)
-        _pump(lambda: bool(self.states), 0.5)
-        self.assertEqual(self.states, [])
-        self.assertFalse(self.task._warm.is_ready())
-        self.task.start_pool()
-        self.task.start_pool()  # a second call while the first is going does nothing
-        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
-        self.task.start_pool()  # already running: nothing
-        _pump(lambda: False, 0.3)
-        self.assertEqual([s for s, _ in self.states].count("starting"), 1)
-
-    def test_a_pool_that_cannot_start_is_reported_and_scans_still_run(self) -> None:
-        with mock.patch.object(WarmPool, "start", side_effect=RuntimeError("no processes")):
-            self.task.set_mode(MODE_PERFORMANCE)
-            self.assertTrue(_pump(lambda: any(s == "failed" for s, _ in self.states)))
-        self._run()
-        self.assertEqual(self.finished[0][1], "completed")
-
-    def test_shutdown_closes_the_pool_at_quit(self) -> None:
-        self.task.set_mode(MODE_PERFORMANCE)
-        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
-        pids = self.task._warm.worker_pids()
-        self.task.shutdown()
-        self.assertTrue(_wait_until(lambda: _gone(pids), 30))
-
-    def test_quit_ends_the_workers_without_waiting_for_them(self) -> None:
-        self.task.set_mode(MODE_PERFORMANCE)
-        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
-        warm = self.task._warm
-        with mock.patch.object(warm, "shutdown", wraps=warm.shutdown) as shutdown:
-            self.task.shutdown()
-        shutdown.assert_called_once_with(kill=True)
-
-    def test_the_numbers_of_a_performance_mode_scan_equal_a_normal_one(self) -> None:
+    def test_trim_drops_the_caches_in_a_worker_and_the_next_scan_still_works(self) -> None:
         plan = self.data.plan()
-        normal = sorted(scan_cubes(plan.jobs, plan.settings, processes=1), key=lambda r: r.cube_pos)
-        self.task.set_mode(MODE_PERFORMANCE)
-        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
-        arrays = {}
-        task = ScanTask(on_result=lambda p, a, s: arrays.setdefault("a", a))
-        self.addCleanup(task.shutdown)
-        task._warm, task._mode = self.task._warm, MODE_PERFORMANCE  # the same ready pool
-        done = []
-        task.task_finished.connect(lambda *args: done.append(args))
-        task.start(self.data.source(), processes=2)
-        self.assertTrue(_pump(lambda: bool(done), POOL_START_SECONDS))
-        self.assertEqual(done[0][1], "completed")
-        for cube_pos, result in enumerate(normal):
-            self.assertTrue(np.array_equal(arrays["a"].values["mean"][cube_pos][:, [0, 1], :], result.values["mean"], equal_nan=True))
+        scan_module._run_in_process(900, plan.settings, plan.jobs[:1])  # in this process: makes the module's worker
+        self.assertEqual(scan_module._WORKER_RUN, 900)
+        scan_module._run_in_process(900, plan.settings, plan.jobs[:1])
+        same_worker = scan_module._WORKER
+        scan_module._run_in_process(901, plan.settings, plan.jobs[:1])  # another run: a fresh worker, the old one is dropped
+        self.assertIsNot(scan_module._WORKER, same_worker)
+        scan_module._trim_process()
+        self.assertIsNone(scan_module._WORKER)
+        self.pool.trim()
+        for a, c in zip(self._scan(plan, warm=self.pool), self._reference(plan)):
+            self.assertTrue(_same(a, c))
 
 
 if __name__ == "__main__":

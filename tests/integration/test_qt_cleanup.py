@@ -22,7 +22,9 @@ MADE: dict = {}  # the widgets the inner test built, for the outer test to look 
 def _make_widgets() -> None:
     MADE.clear()
     MADE.update(window=QtWidgets.QMainWindow(), panel=QtWidgets.QWidget(), dialog=QtWidgets.QDialog())
-    for widget in MADE.values():
+    MADE["menu"] = QtWidgets.QMenu()  # parentless, like the ones pyqtgraph makes for every plot
+    MADE["child_menu"] = QtWidgets.QMenu(MADE["panel"])
+    for widget in (MADE["window"], MADE["panel"], MADE["dialog"]):
         widget.show()
 
 
@@ -50,6 +52,19 @@ class DestroysMainWindowsTests(unittest.TestCase):
         self.assertFalse(sip.isdeleted(MADE["dialog"]))
         _dispose(MADE["panel"], MADE["dialog"])
 
+    def test_a_parentless_menu_a_test_made_is_destroyed_but_a_menu_with_a_parent_is_left_to_its_parent(self) -> None:
+        _run_inner_test()
+        self.assertTrue(sip.isdeleted(MADE["menu"]))
+        self.assertFalse(sip.isdeleted(MADE["child_menu"]))
+        _dispose(MADE["panel"], MADE["dialog"])
+
+    def test_a_parentless_menu_that_existed_before_the_test_is_kept(self) -> None:
+        existing = QtWidgets.QMenu()
+        existing.show()
+        _run_inner_test()
+        self.assertFalse(sip.isdeleted(existing))
+        _dispose(existing, MADE["panel"], MADE["dialog"])
+
     def test_a_main_window_that_existed_before_the_test_is_kept(self) -> None:
         existing = QtWidgets.QMainWindow()  # built here, like a setUpClass or module level window
         existing.show()
@@ -61,6 +76,7 @@ class DestroysMainWindowsTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LSPR_TEST_KEEP_WINDOWS": "1"}):
             _run_inner_test()
         self.assertFalse(sip.isdeleted(MADE["window"]))
+        self.assertFalse(sip.isdeleted(MADE["menu"]))
         _dispose(*MADE.values())
 
     def test_installing_twice_wraps_once(self) -> None:
