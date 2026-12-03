@@ -62,6 +62,9 @@ class _FakeDataset(QObject):
     def data_end_unix_ms(self):
         return 81_000
 
+    def spectral_cubes(self):
+        return tuple(range(41))
+
 
 def _two_steps() -> ImagingAcquisitionMetadata:
     return _metadata(
@@ -253,7 +256,7 @@ class SessionFileTest(unittest.TestCase):
         save_session(self.root, SessionState(plan_edits=self.state), self.naming)
         payload = json.loads(session_path(self.root).read_text(encoding="utf-8"))
         self.assertEqual(payload["schema_version"], SESSION_SCHEMA_VERSION)
-        self.assertEqual(SESSION_SCHEMA_VERSION, "1.18")
+        self.assertEqual(SESSION_SCHEMA_VERSION, "1.19")
         self.assertEqual(len(payload["plan"]["edits"]), 2)
         self.assertEqual(load_session(self.root).plan_edits, self.state)
 

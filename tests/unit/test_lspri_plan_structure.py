@@ -245,9 +245,9 @@ class AddTest(unittest.TestCase):
 class AddAtCursorTest(unittest.TestCase):
     """`edits.add_step_at` (2026-11-10): a new step that starts at the cursor, with no other step chosen. Steps: 10 - 30 s, 30 - 50 s (joined), an idle stretch, 60 - 80 s; data end 81 s."""
 
-    def _add(self, at: float, *, steps=None, state: PlanEditsState = PlanEditsState(), min_length: int = MIN_LENGTH):
+    def _add(self, at: float, *, steps=None, state: PlanEditsState = PlanEditsState(), min_length: int = MIN_LENGTH, reach: str = "end"):
         steps = _steps(state) if steps is None else steps
-        return edits.add_step_at(steps, state, at, GRID, min_length_ms=min_length)
+        return edits.add_step_at(steps, state, at, GRID, reach=reach, min_length_ms=min_length)
 
     def test_in_free_time_the_step_runs_from_the_cursor_to_the_next_step(self) -> None:
         for at, expected in ((4_000, (4_000, 10_000)), (52_000, (52_000, 60_000))):  # before the first step; in the idle stretch
@@ -297,6 +297,32 @@ class AddAtCursorTest(unittest.TestCase):
         self.assertEqual(self._add(80_000), (PlanEditsState(), None))  # 80 - 81 s is less than a cube
         self.assertEqual(edits.add_step_at(_steps(), PlanEditsState(), 20_000, np.array([]), min_length_ms=MIN_LENGTH), (PlanEditsState(), None))
         self.assertEqual(self._add(float("nan")), (PlanEditsState(), None))
+
+    def test_up_to_the_cursor_in_free_time_the_step_runs_back_to_the_step_before_or_the_start_of_the_data(self) -> None:
+        for at, expected in ((4_000, (0, 4_000)), (10_000, (0, 10_000)), (56_000, (50_000, 56_000)), (60_000, (50_000, 60_000))):
+            state, ref = self._add(at, reach="start")
+            new = next(s for s in _steps(state) if s.ref == ref)
+            self.assertEqual((new.start_unix_ms, new.end_unix_ms), expected, at)
+
+    def test_up_to_the_cursor_inside_a_step_the_new_step_takes_the_part_in_front(self) -> None:
+        state, ref = self._add(20_000, reach="start")  # inside step 1 (10 - 30 s)
+        steps = _steps(state)
+        self.assertEqual((steps[0].ref, steps[0].start_unix_ms, steps[0].end_unix_ms), (ref, 10_000, 20_000))
+        self.assertEqual((steps[1].ref, steps[1].start_unix_ms, steps[1].end_unix_ms), (M1, 20_000, 30_000))
+
+    def test_up_to_the_cursor_there_is_no_room_at_the_start_of_the_data_or_on_the_end_of_a_step(self) -> None:
+        for at in (0, 30_000, 50_000, 81_000):  # nothing before; joined steps; the end of step 2; less than a cube behind the last step
+            self.assertEqual(self._add(at, reach="start"), (PlanEditsState(), None), at)
+
+    def test_up_to_the_cursor_steps_never_overlap_whatever_the_cursor(self) -> None:
+        for at in range(0, 81_001, 2_000):
+            state, ref = self._add(at, reach="start")
+            if ref is None:
+                self.assertEqual(state, PlanEditsState())
+                continue
+            steps = _steps(state)
+            self.assertTrue(all(a.end_unix_ms <= b.start_unix_ms for a, b in zip(steps, steps[1:])), at)
+            self.assertTrue(all(s.end_unix_ms - s.start_unix_ms >= MIN_LENGTH for s in steps), at)
 
     def test_a_step_the_user_added_is_cut_the_same_way_and_uids_go_on_counting(self) -> None:
         state, first = self._add(52_000)  # 52 - 60 s

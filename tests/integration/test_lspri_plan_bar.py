@@ -41,7 +41,7 @@ try:
     from lspr_imaging_app.panels.sensorgram.panel import SensorgramPanel
     from lspr_imaging_app.panels.sensorgram.plan_group import PlanBarControls
     from lspr_imaging_app.panels.sensorgram.plan_icons import (
-        add_step_after_icon, add_step_at_cursor_icon, add_step_before_icon, merge_steps_icon, remove_step_icon, restore_steps_icon,
+        add_step_after_icon, add_step_at_cursor_icon, add_step_before_icon, add_step_to_cursor_icon, merge_steps_icon, remove_step_icon, restore_steps_icon,
         split_step_icon,
     )
     from lspr_imaging_app.panels.sensorgram.plot import SensorgramPlot
@@ -445,8 +445,11 @@ class PlanEditControlsTest(unittest.TestCase):
         self.assertEqual(self._enabled(), (False,) * 5)
         self.assertIn("no experiment steps", self.controls.remove_button().toolTip())
         self.assertIn("no experiment steps", self.controls.add_cursor_button().toolTip())
-        self.controls.set_state(False, 2, True, True, False, True, True)  # a selection and a cursor mean nothing without steps
-        self.assertEqual(self._enabled(), (False,) * 5)
+        self.controls.set_state(False, 2, True, True, False, True, True)  # a selection means nothing without steps; the cursor can still start the first one
+        self.assertEqual(self._enabled(), (True, False, False, False, False))
+        self.assertIn("starts a new experimental plan", self.controls.add_cursor_button().toolTip())
+        self.assertTrue(self.controls.add_to_cursor_button().isEnabled())  # up to the cursor is offered with it
+        self.assertIn("starts a new experimental plan", self.controls.add_to_cursor_button().toolTip())
         self.assertFalse(self.controls.split_button().isEnabled())
         self.assertIn("no experiment steps", self.controls.split_button().toolTip())
 
@@ -483,12 +486,13 @@ class PlanEditControlsTest(unittest.TestCase):
     def test_the_buttons_ask_for_their_command(self) -> None:
         c = self.controls
         c.set_state(True, 1, True, False, False, True)
+        c.add_to_cursor_button().click()
         c.add_cursor_button().click()
         c.add_before_button().click()
         c.add_after_button().click()
         c.remove_button().click()
         c.merge_button().click()  # off: a click on a button that cannot act does nothing
-        self.assertEqual(self.asked, [("add", "cursor"), ("add", "before"), ("add", "after"), ("remove",)])
+        self.assertEqual(self.asked, [("add", "to_cursor"), ("add", "cursor"), ("add", "before"), ("add", "after"), ("remove",)])
         c.set_state(True, 2, True, True)
         c.merge_button().click()
         self.assertEqual(self.asked[-1], ("merge",))
@@ -599,7 +603,7 @@ class PlanEditControlsTest(unittest.TestCase):
             add_step_at_cursor_icon("#000000", "#00ff00").pixmap(36, 36).toImage(), add_step_before_icon("#000000", "#00ff00").pixmap(36, 36).toImage(),
             add_step_after_icon("#000000", "#00ff00").pixmap(36, 36).toImage(), remove_step_icon("#000000", "#00ff00").pixmap(36, 36).toImage(),
             merge_steps_icon("#000000").pixmap(36, 36).toImage(), restore_steps_icon("#000000", "#00ff00").pixmap(36, 36).toImage(),
-            split_step_icon("#000000", "#00ff00").pixmap(36, 36).toImage(),
+            split_step_icon("#000000", "#00ff00").pixmap(36, 36).toImage(), add_step_to_cursor_icon("#000000", "#00ff00").pixmap(36, 36).toImage(),
         ]
         for i, first in enumerate(images):
             for second in images[i + 1:]:
@@ -614,7 +618,7 @@ class PlanEditControlsTest(unittest.TestCase):
             (c.add_cursor_button(), add_step_at_cursor_icon(ink, theme.accent_green)), (c.add_before_button(), add_step_before_icon(ink, theme.accent_green)),
             (c.add_after_button(), add_step_after_icon(ink, theme.accent_green)), (c.remove_button(), remove_step_icon(ink, theme.accent_red)),
             (c.merge_button(), merge_steps_icon(ink)), (c.restore_button(), restore_steps_icon(ink, theme.accent_blue)),
-            (c.split_button(), split_step_icon(ink, theme.accent_gold)),
+            (c.split_button(), split_step_icon(ink, theme.accent_gold)), (c.add_to_cursor_button(), add_step_to_cursor_icon(ink, theme.accent_green)),
         )
         for index, (button, icon) in enumerate(expected):
             self.assertTrue(button.icon().pixmap(36, 36).toImage() == icon.pixmap(36, 36).toImage(), index)
@@ -647,8 +651,16 @@ class PlanBarPanelTest(unittest.TestCase):
         self._tmp.cleanup()
         undo_manager.clear()
 
-    def _open_scan_and_draw(self) -> None:
-        self.m.dataset.load_dataset(_write_dataset(self.root))
+    def _open_scan_and_draw(self, *, timestamps: bool = True, also_timed: tuple[int, ...] = ()) -> None:
+        """`also_timed`: cube numbers the metadata has times for although the dataset has no images of them."""
+        dataset = _write_dataset(self.root)
+        if not timestamps:
+            dataset.acquisition_metadata = None
+        if also_timed:
+            metadata = dataset.acquisition_metadata
+            more = [ImagingCubeTiming(spectral_cube_index=c, wavelength_nm=WAVELENGTHS[0], acquired_at_unix_ms=T0 + CUBE_MS * c) for c in also_timed]
+            dataset.acquisition_metadata = metadata.model_copy(update={"image_timings": [*metadata.image_timings, *more]})
+        self.m.dataset.load_dataset(dataset)
         for cx, cy, _c0 in CENTERS.values():
             self.m.roi_toolbox.add_roi(cx, cy, sample_diameter_px=6.0)
         self.workflow.run_button.click()
@@ -1020,6 +1032,124 @@ class PlanBarPanelTest(unittest.TestCase):
         self._edit().add_cursor_button().click()
         self.assertEqual(plan.steps()[1].start_unix_ms, self.m.dataset.cube_start_unix_ms(2))
 
+    def _open_without_a_plan(self, **kwargs) -> None:
+        self._open_scan_and_draw(**kwargs)
+        dataset = self.m.dataset._dataset
+        dataset.acquisition_metadata = dataset.acquisition_metadata.model_copy(update={"plan": None})
+        self.m.experiment_plan.steps_changed.emit("dataset")  # as a replaced metadata does
+        _APP.processEvents()
+
+    def _right_click_at(self, x: float) -> None:
+        plot = self.panel._plot
+        view_box = plot.plot_item().getViewBox()
+        view_box.last_menu_scene_pos = view_box.mapViewToScene(QPointF(x, view_box.viewRange()[1][0] * 0.5 + view_box.viewRange()[1][1] * 0.5))
+        view_box.menu.aboutToShow.emit()
+
+    def test_the_plot_menu_starts_an_experimental_plan_on_a_dataset_without_one(self) -> None:
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan()
+        plan, plot = self.m.experiment_plan, self.panel._plot
+        self.assertEqual(plan.steps(), ())
+        self._right_click_at(2.0)
+        self.assertTrue(plot.add_step_action("end").isVisible())
+        plot.add_step_action("end").trigger()
+        steps = plan.steps()
+        self.assertEqual([(s.is_added, s.order) for s in steps], [(True, 1)])
+        self.assertEqual((steps[0].start_unix_ms, steps[0].end_unix_ms), (self.m.dataset.cube_start_unix_ms(2), self.m.dataset.data_end_unix_ms()))
+        self.assertEqual(len(self._bar().steps()), 1)
+        self.assertEqual(self._bar().selected_indices(), (0,))
+        self._right_click_at(2.0)
+        self.assertFalse(plot.add_step_action("end").isVisible())  # on the start of a step: nothing of it to give, so not offered
+        self.assertTrue(plot.add_step_action("start").isVisible())  # the time in front of it is free
+        self._right_click_at(4.0)
+        plot.add_step_action("end").trigger()  # inside the first step: cut there
+        self.assertEqual([s.start_unix_ms for s in plan.steps()], [self.m.dataset.cube_start_unix_ms(c) for c in (2, 4)])
+        undo_manager.undo()
+        undo_manager.undo()
+        self.assertEqual(plan.steps(), ())
+        self.assertEqual(self._bar().steps(), ())
+
+    def test_a_dataset_without_timestamps_gets_a_plan_counted_in_cubes(self) -> None:
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_scan_and_draw(timestamps=False)
+        plan, plot = self.m.experiment_plan, self.panel._plot
+        self.assertTrue(plan.by_cube())
+        self._right_click_at(2.0)
+        self.assertTrue(plot.add_step_action("end").isVisible())
+        plot.add_step_action("end").trigger()
+        self.m.selection.set_cube(4)
+        self._edit().add_cursor_button().click()
+        self.assertEqual(plan.state().to_payload()["added"], [
+            {"uid": 1, "start_cube": 2, "end_cube": 4, "label": ""}, {"uid": 2, "start_cube": 4, "end_cube": 6, "label": ""},
+        ])
+        self.assertEqual([plan.cubes_of(s) for s in plan.steps()], [(2, 3), (4, 5)])
+        bars = self._bar().steps()
+        self.assertEqual([(round(b.x_start, 6), round(b.x_end, 6)) for b in bars], [(2.0, 4.0), (4.0, 6.0)])
+        self.assertIn("(2 cubes)", bars[0].tooltip)
+        self.assertNotIn(" s)", bars[0].tooltip)
+        self.assertIsNone(plan.experiment_day())
+        shrink = self.panel._steps.batch_controls.panel("shrink")
+        self.assertNotIn("time", shrink._unit_text.units)
+
+    def test_the_plot_menu_adds_a_step_up_to_the_pointer_and_from_it(self) -> None:
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan()
+        plan, plot, dataset = self.m.experiment_plan, self.panel._plot, self.m.dataset
+        self._right_click_at(2.0)
+        self.assertEqual([plot.add_step_action(r).isVisible() for r in ("start", "end")], [True, True])
+        plot.add_step_action("start").trigger()
+        self.assertEqual([(s.start_unix_ms, s.end_unix_ms) for s in plan.steps()], [(dataset.cube_start_unix_ms(0), dataset.cube_start_unix_ms(2))])
+        self._right_click_at(2.0)
+        self.assertEqual([plot.add_step_action(r).isVisible() for r in ("start", "end")], [False, True])  # on the end of that step
+        plot.add_step_action("end").trigger()
+        self.assertEqual((plan.steps()[1].start_unix_ms, plan.steps()[1].end_unix_ms), (dataset.cube_start_unix_ms(2), dataset.data_end_unix_ms()))
+        self._right_click_at(4.0)
+        plot.add_step_action("start").trigger()  # inside the second step: the new step takes the part in front of the pointer
+        self.assertEqual([s.start_unix_ms for s in plan.steps()], [dataset.cube_start_unix_ms(c) for c in (0, 2, 4)])
+        self.assertEqual(self._bar().selected_indices(), (1,))
+
+    def test_the_ribbon_adds_a_step_up_to_the_cursor(self) -> None:
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan()
+        self.m.selection.set_cube(3)
+        self._edit().add_to_cursor_button().click()
+        dataset = self.m.dataset
+        self.assertEqual(
+            [(s.start_unix_ms, s.end_unix_ms) for s in self.m.experiment_plan.steps()], [(dataset.cube_start_unix_ms(0), dataset.cube_start_unix_ms(3))]
+        )
+
+    def test_a_new_step_ends_with_the_datasets_own_last_cube_whatever_else_the_metadata_lists(self) -> None:
+        """2026-12-03: a cut-down copy keeps the whole run's record; a step added to it ran far past the plot."""
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan(also_timed=(40, 1200))
+        end = T0 + CUBE_MS * (N_CUBE - 1) + 100 * (len(WAVELENGTHS) - 1) + 1
+        self.assertEqual(self.m.dataset.data_end_unix_ms(), end)
+        self.m.selection.set_cube(2)
+        self._edit().add_cursor_button().click()
+        self.assertEqual(self.m.experiment_plan.steps()[0].end_unix_ms, end)
+        self.assertLess(self._bar().steps()[0].x_end, N_CUBE)
+
+    def test_add_at_the_cursor_works_on_a_dataset_without_a_plan(self) -> None:
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan()
+        self.m.selection.set_cube(1)
+        self.assertTrue(self._edit().add_cursor_button().isEnabled())
+        self._edit().add_cursor_button().click()
+        self.assertEqual([s.start_unix_ms for s in self.m.experiment_plan.steps()], [self.m.dataset.cube_start_unix_ms(1)])
+
+    def test_undoing_the_first_step_redraws_lines_that_were_smoothed_inside_it(self) -> None:
+        from unittest import mock
+
+        self.m.cube_display.set_mode(MODE_CUBE)
+        self._open_without_a_plan()
+        steps = self.panel._steps
+        steps._request_used_steps = True  # as `step_inputs` leaves it after a request made with the step
+        self.m.selection.set_cube(1)
+        self._edit().add_cursor_button().click()
+        with mock.patch.object(steps, "_schedule_redraw") as redraw:
+            undo_manager.undo()
+        redraw.assert_called_once_with()
+
     def test_restore_brings_back_removed_steps_even_when_every_step_was_removed(self) -> None:
         self.m.cube_display.set_mode(MODE_CUBE)
         self._open_scan_and_draw()
@@ -1029,7 +1159,7 @@ class PlanBarPanelTest(unittest.TestCase):
         edit.remove_button().click()  # both steps: nothing is left on the bar to select
         self.assertEqual(len(plan.steps()), 0)
         self.assertFalse(edit.is_available())
-        self.assertEqual(self._edit_enabled(), (False,) * 5)
+        self.assertEqual(self._edit_enabled(), (True, False, False, False, False))  # a new step can still be started at the cursor
         self.assertTrue(edit.restore_button().isEnabled())  # the way back is still there
         edit.restore_button().click()
         self.assertEqual([s.order for s in plan.steps()], [1, 2])
@@ -1076,7 +1206,7 @@ class PlanBarPanelTest(unittest.TestCase):
         dataset.acquisition_metadata = dataset.acquisition_metadata.model_copy(update={"plan": None})
         self.m.experiment_plan.steps_changed.emit("dataset")
         self.assertFalse(self._edit().is_available())
-        self.assertEqual(self._edit_enabled(), (False,) * 5)
+        self.assertEqual(self._edit_enabled(), (True, False, False, False, False))  # only a first step at the cursor, which starts a plan
 
     def test_without_the_plan_module_the_edit_group_is_greyed_out(self) -> None:
         panel = SensorgramPanel(

@@ -134,14 +134,14 @@ class StepStatisticsTest(unittest.TestCase):
             self.assertAlmostEqual(stats.mean[0, s], v.mean(), places=10)
             self.assertAlmostEqual(stats.std[0, s], v.std(ddof=1), places=10)
             self.assertAlmostEqual(stats.sem[0, s], v.std(ddof=1) / np.sqrt(30), places=10)
-            self.assertAlmostEqual(stats.slope_per_s[0, s], slope, places=10)
+            self.assertAlmostEqual(stats.slope[0, s], slope, places=10)
             self.assertAlmostEqual(stats.noise[0, s], residual.std(ddof=2), places=10)
 
     def test_noise_does_not_count_a_steady_drift_but_std_does(self) -> None:
         ramp = 600.0 + 0.02 * self.t  # a perfectly straight drift, no noise at all
         stats = ss.step_statistics([1], ramp[None, :], self.membership)
         self.assertLess(stats.noise[0, 0], 1e-8)
-        self.assertAlmostEqual(stats.slope_per_s[0, 0], 0.02, places=10)
+        self.assertAlmostEqual(stats.slope[0, 0], 0.02, places=10)
         self.assertGreater(stats.std[0, 0], 0.05)  # 30 cubes over 290 s: std of a ramp is ~0.02 * 290 / sqrt(12)
 
     def test_for_a_flat_step_noise_and_std_agree(self) -> None:
@@ -169,7 +169,7 @@ class StepStatisticsTest(unittest.TestCase):
         self.assertEqual(stats.n[0, 1], 29)
         self.assertAlmostEqual(stats.mean[0, 0], y[:30][ok].mean(), places=10)
         self.assertAlmostEqual(stats.std[0, 0], y[:30][ok].std(ddof=1), places=10)
-        self.assertAlmostEqual(stats.slope_per_s[0, 0], slope, places=10)
+        self.assertAlmostEqual(stats.slope[0, 0], slope, places=10)
         self.assertAlmostEqual(stats.noise[0, 0], (y[:30][ok] - (slope * self.t[:30][ok] + intercept)).std(ddof=2), places=10)
 
     def test_too_few_values_give_nan_not_zero(self) -> None:
@@ -179,10 +179,10 @@ class StepStatisticsTest(unittest.TestCase):
         stats = ss.step_statistics([1], y[None, :], self.membership)
         self.assertEqual(stats.n[0].tolist(), [1, 2])
         self.assertEqual(stats.mean[0, 0], 1.0)
-        self.assertTrue(np.isnan([stats.std[0, 0], stats.sem[0, 0], stats.slope_per_s[0, 0], stats.noise[0, 0]]).all())
+        self.assertTrue(np.isnan([stats.std[0, 0], stats.sem[0, 0], stats.slope[0, 0], stats.noise[0, 0]]).all())
         self.assertAlmostEqual(stats.mean[0, 1], 3.0)
         self.assertAlmostEqual(stats.std[0, 1], np.sqrt(2.0))
-        self.assertAlmostEqual(stats.slope_per_s[0, 1], 0.2)  # 2 nm in 10 s
+        self.assertAlmostEqual(stats.slope[0, 1], 0.2)  # 2 nm in 10 s
         self.assertTrue(np.isnan(stats.noise[0, 1]))  # a line through two points leaves nothing to measure noise on
 
     def test_a_step_with_no_cubes_or_no_values_is_all_nan_with_n_zero(self) -> None:
@@ -198,13 +198,13 @@ class StepStatisticsTest(unittest.TestCase):
         batch = ss.step_statistics([10, 11, 12, 13], values, self.membership)
         for row in range(4):
             alone = ss.step_statistics([10 + row], values[row : row + 1], self.membership)
-            for name in ("n", "mean", "std", "sem", "slope_per_s", "noise"):
+            for name in ("n", "mean", "std", "sem", "slope", "noise"):
                 np.testing.assert_allclose(getattr(alone, name)[0], getattr(batch, name)[row], rtol=1e-12, atol=0, err_msg=name)
 
     def test_large_absolute_time_does_not_cost_precision(self) -> None:
         y = 600.0 + 0.02 * self.t
         stats = ss.step_statistics([1], y[None, :], self.membership)  # unix ms ~1.7e12: times are re-based inside a step
-        self.assertAlmostEqual(stats.slope_per_s[0, 0], 0.02, places=12)
+        self.assertAlmostEqual(stats.slope[0, 0], 0.02, places=12)
 
     def test_wrong_shape_is_refused(self) -> None:
         with self.assertRaises(ValueError):
@@ -323,7 +323,7 @@ class ComputeStepStatisticsTest(unittest.TestCase):
         parts = ss.step_statistics(
             [1, 2, 3], ss.trace_matrix([1, 2, 3], traces, t, StatisticsSettings()), ss.assign_cubes(steps, first, last, window)
         )
-        for name in ("n", "mean", "std", "sem", "slope_per_s", "noise"):
+        for name in ("n", "mean", "std", "sem", "slope", "noise"):
             np.testing.assert_array_equal(getattr(whole, name), getattr(parts, name))
         self.assertEqual(whole.roi_ids, (1, 2, 3))
         self.assertEqual([s.step for s in whole.steps], [1, 2])

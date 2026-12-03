@@ -593,6 +593,9 @@ class _FakeDataset(QObject):
     def data_end_unix_ms(self):
         return 81_000
 
+    def spectral_cubes(self):
+        return tuple(range(41))
+
 
 NOTE_1, NOTE_2 = "H2O_--_ch1F", "10perEG_-_ch1F"
 
