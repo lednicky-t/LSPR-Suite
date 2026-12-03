@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 APP_NAME = "LSPR Suite Launcher"
-APP_VERSION = "0.2.342"
+APP_VERSION = "0.2.343"
 __version__ = APP_VERSION
 
 
