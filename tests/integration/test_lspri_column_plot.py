@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 import pyqtgraph as pg
@@ -204,7 +205,13 @@ class ColumnPlotWindowTest(WidthBase):
         panel = self.plot.panels()[0]
         self.assertEqual(sorted(m for bar in panel.bars for m in bar.members), self.roi_ids)
         self.assertFalse(self.plot.uncertainty.menu.isVisible())
-        self.assertTrue(self.plot.bins_field.isVisible())
+        self.assertFalse(panel.bins_field.isHidden())  # a row of the panel's Axes menu
+        self.assertFalse(panel.title.isHidden())
+        self.plot._type_buttons[plot_window.TYPE_POINTS].click()
+        self.assertTrue(panel.bins_field.isHidden())
+        self.assertTrue(panel.title.isHidden())
+        self.plot._type_buttons[plot_window.TYPE_HISTOGRAM].click()
+        self.settle()
         bar = panel.bars[0]
         self.assertEqual(panel.members_at((bar.x0 + bar.x1) / 2.0, (bar.y0 + bar.y1) / 2.0), bar.members)
         self.assertEqual(panel.members_at(bar.x0 - 1e6, 0.5), ())
@@ -261,11 +268,56 @@ class ColumnPlotWindowTest(WidthBase):
         self.open_with(COLUMN_X)
         self.plot._type_buttons[plot_window.TYPE_HISTOGRAM].click()
         self.plot._colour_buttons[data.COLOUR_COLUMNS].click()
-        self.plot.bins_field.setValue(9)
+        panel = self.plot.panels()[0]
+        panel.bins_field.setValue(9)
         again = plot_window.ColumnPlotWindow()
         again.restore_ui_state(self.ui)
-        self.assertEqual((again.plot_type(), again.rows_mode(), again.colour_mode(), again.bins()), (plot_window.TYPE_HISTOGRAM, data.ROWS_ALL, data.COLOUR_COLUMNS, 9))
+        self.assertEqual((again.plot_type(), again.rows_mode(), again.colour_mode(), again.bins(panel.quantity)), (plot_window.TYPE_HISTOGRAM, data.ROWS_ALL, data.COLOUR_COLUMNS, 9))
         again.deleteLater()
+
+    def test_the_bins_belong_to_a_quantity_and_the_axes_reset_puts_them_back(self) -> None:
+        self.open_with(COLUMN_X, self.step_number)
+        self.plot._type_buttons[plot_window.TYPE_HISTOGRAM].click()
+        self.settle()
+        first, second = self.plot.panels()
+        first.bins_field.setValue(3)
+        self.assertEqual((self.plot.bins(first.quantity), self.plot.bins(second.quantity)), (3, data.AUTO_BINS))
+        histogram = first.export_data().tables["histogram_bins"]
+        self.assertEqual(len(histogram.rows) % 3, 0)
+        first.axes.reset()
+        self.assertEqual((first.bins_field.value(), self.plot.bins(first.quantity)), (data.AUTO_BINS, data.AUTO_BINS))
+
+    def test_the_window_has_one_row_of_controls_with_the_panels_icons_in_it(self) -> None:
+        self.open_with(COLUMN_X)
+        panel = self.plot.panels()[0]
+
+        def middle(widget) -> int:
+            return widget.mapTo(self.plot, widget.rect().center()).y()
+
+        for button in (panel.axes.menu, panel.guides.menu, panel.export_button):
+            self.assertTrue(button.isVisible())
+            self.assertAlmostEqual(middle(button), middle(self.plot.plot_menu), delta=3)
+        self.assertFalse(self.plot.pick_button.isVisible())  # one plot: nothing to pick
+        self.assertTrue(panel.title.isHidden())
+        self.assertIn("rows: All", self.plot.plot_menu.toolTip())
+
+    def test_with_two_plots_the_rows_icons_are_the_picked_plots(self) -> None:
+        self.open_with(COLUMN_X, self.step_number)
+        first, second = self.plot.panels()
+        self.assertTrue(self.plot.pick_button.isVisible())
+        self.assertIn(first.quantity, self.plot.pick_button.text())
+        self.assertEqual((first.axes.menu.isVisible(), second.axes.menu.isVisible()), (True, False))
+        self.plot.pick_button.menu().actions()[1].trigger()
+        self.assertIs(self.plot.picked_panel(), second)
+        self.assertEqual((first.export_button.isVisible(), second.export_button.isVisible()), (False, True))
+        first.plot.scene().sigMouseClicked.emit(mock.Mock())  # a click in a plot picks it
+        self.assertIs(self.plot.picked_panel(), first)
+        self.assertIn(first.quantity, self.plot.pick_button.text())
+        self.plot.pick_panel(second.quantity)
+        self.tree.column_selection.click(COLUMN_X, NONE)  # the picked quantity is gone: the first plot drawn
+        self.settle()
+        self.assertEqual([p.axes.menu.isVisible() for p in self.plot.panels()], [True])
+        self.assertFalse(self.plot.pick_button.isVisible())
 
 
 if __name__ == "__main__":
