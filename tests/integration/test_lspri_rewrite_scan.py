@@ -117,6 +117,13 @@ class ScanRunnerTests(unittest.TestCase):
         gives three tasks, so the in-flight limit is exercised. Same numbers as the plain path whatever it chose."""
         self._check(list(scan_cubes(self._jobs(), self.settings, cubes_per_task=1)))
 
+    def test_tasks_sized_by_time_equal_the_plain_path(self) -> None:
+        """What the app does (2026-12-02): the number of cubes per task follows the measured time per cube. Every cube once, same numbers."""
+        for processes in (2, None):
+            results = list(scan_cubes(self._jobs(), self.settings, processes=processes, cubes_per_task=1, task_seconds=4.0))
+            self.assertEqual(sorted(r.cube_pos for r in results), list(range(len(self._jobs()))))
+            self._check(results)
+
     def test_automatic_worker_count_respects_a_small_machine(self) -> None:
         from lspr_core.perf import PerfRuntime, SystemProfile, get_runtime, set_runtime
 

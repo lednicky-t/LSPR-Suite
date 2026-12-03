@@ -1,15 +1,14 @@
-"""How many cubes a scan worker is handed at once (`scan_task.cubes_per_task`, 2026-12-02).
+"""How many cubes a scan worker is handed at once when tasks are sized by time (`scan.next_task_cubes`, 2026-12-02).
 
-A speed knob only (the numbers are the same at any task size; `scan_cubes` is pinned for that elsewhere). The rule: a run that computes one ROI per
-cube hands out big tasks (the workers were starved by small ones), a run that computes every ROI keeps the old 4. Design record:
-`apps/LSPRi/eva/docs/roi_subset_scan_task_size_2026-12-02.md`. No Qt application, no files.
+A speed knob only (the numbers are the same at any task size; `test_lspri_rewrite_scan.py` runs the worker processes with it). The rule: a task should
+last about a fixed time, so cheap cubes (one ROI, chunk reads) go out many at a time and expensive ones (all ROIs, whole planes) few at a time. Design
+record with the sweep: `apps/LSPRi/eva/docs/roi_subset_scan_task_size_2026-12-02.md`. No Qt, no files.
 """
 
 from __future__ import annotations
 
 import sys
 import unittest
-from types import SimpleNamespace
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 
@@ -20,42 +19,55 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.analysis.scan_task import CUBES_PER_TASK_MAX, CUBES_PER_TASK_MIN, cubes_per_task
+    from lspr_imaging_app.analysis.scan import TASK_CUBES_MAX, next_task_cubes
 except ImportError as exc:
     skip_if_lspri_rewrite_absent(exc)
     raise
 
 
-def _job(n_rois: int, subset: int | None):
-    """A stand-in for a CubeJob: only the two things the rule reads."""
-    return SimpleNamespace(rois=SimpleNamespace(n=n_rois), roi_subset=None if subset is None else tuple(range(subset)))
+def _size(seconds_per_cube, remaining=10_000, workers=4, target=4.0, start=4) -> int:
+    return next_task_cubes(seconds_per_cube, target, remaining, workers, start)
 
 
-class CubesPerTaskTests(unittest.TestCase):
-    def test_one_roi_per_cube_gets_the_biggest_tasks(self) -> None:
-        self.assertEqual(cubes_per_task([_job(160, 1)] * 10), CUBES_PER_TASK_MAX)
-        self.assertEqual(CUBES_PER_TASK_MAX, 64)
+class NextTaskCubesTests(unittest.TestCase):
+    def test_before_a_measurement_the_start_size(self) -> None:
+        self.assertEqual(_size(None), 4)
 
-    def test_every_roi_keeps_the_old_task_size(self) -> None:
-        self.assertEqual(cubes_per_task([_job(160, None)] * 10), CUBES_PER_TASK_MIN)
-        self.assertEqual(CUBES_PER_TASK_MIN, 4)
-        self.assertEqual(cubes_per_task([_job(160, 160)] * 10), CUBES_PER_TASK_MIN)  # a subset that is every ROI is a whole cube
+    def test_a_task_lasts_about_the_target_time(self) -> None:
+        self.assertEqual(_size(0.5), 8)
+        self.assertEqual(_size(0.125), 32)
 
-    def test_size_shrinks_as_more_rois_are_computed(self) -> None:
-        sizes = [cubes_per_task([_job(160, k)] * 5) for k in (1, 4, 8, 16, 32, 64, 100, 160)]
+    def test_cheap_cubes_are_capped(self) -> None:
+        self.assertEqual(_size(0.001), TASK_CUBES_MAX)
+        self.assertEqual(_size(0.0), TASK_CUBES_MAX)
+
+    def test_expensive_cubes_go_out_one_at_a_time(self) -> None:
+        # a whole plane read and prepared per frame can cost many seconds per cube: a task must not hold several, or progress and Cancel stall
+        self.assertEqual(_size(10.0), 1)
+
+    def test_more_cost_never_means_a_bigger_task(self) -> None:
+        sizes = [_size(s) for s in (0.01, 0.05, 0.1, 0.2, 0.5, 1.0, 3.0, 20.0)]
         self.assertEqual(sizes, sorted(sizes, reverse=True))
-        self.assertEqual(cubes_per_task([_job(160, 16)] * 5), 16)
 
-    def test_mixed_run_uses_the_average_roi_count(self) -> None:
-        # 4 cubes computed whole + 4 with one ROI: 80.5 ROIs per cube on average -> 3 -> raised to the minimum, not the maximum
-        self.assertEqual(cubes_per_task([_job(160, None)] * 4 + [_job(160, 1)] * 4), CUBES_PER_TASK_MIN)
+    def test_tasks_shrink_at_the_end(self) -> None:
+        self.assertEqual(_size(0.01, remaining=320), 40)  # half a fair share of 4 workers
+        self.assertEqual(_size(0.01, remaining=3), 3)
+        self.assertEqual(_size(None, remaining=1), 1)
 
-    def test_no_jobs_and_never_outside_the_limits(self) -> None:
-        self.assertEqual(cubes_per_task([]), CUBES_PER_TASK_MIN)
-        for rois in (1, 2, 7, 50, 160, 1000):
-            for subset in (None, 1, min(rois, 3)):
-                size = cubes_per_task([_job(rois, subset)] * 3)
-                self.assertTrue(CUBES_PER_TASK_MIN <= size <= CUBES_PER_TASK_MAX)
+    def test_the_end_never_shrinks_tasks_below_a_quarter(self) -> None:
+        # shrinking all the way down brought the starved workers back
+        self.assertEqual(_size(0.01, remaining=80), TASK_CUBES_MAX // 4)
+        self.assertEqual(_size(0.5, remaining=20), 3)  # timed size 8, half a fair share 3
+        self.assertEqual(_size(0.5, remaining=8), 2)
+
+    def test_every_cube_is_handed_out_exactly_once(self) -> None:
+        for total in (1, 5, 63, 768, 2655):
+            handed, left = 0, total
+            while left:
+                size = _size(0.08, remaining=left)
+                self.assertTrue(1 <= size <= min(left, TASK_CUBES_MAX))
+                handed, left = handed + size, left - size
+            self.assertEqual(handed, total)
 
 
 if __name__ == "__main__":
