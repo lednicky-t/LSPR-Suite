@@ -23,7 +23,7 @@ A **dataset** (raw images + metadata) is never written. A **session** is one rep
 
 - One shared `undo.undo_manager` (design: `undo/manager.py` docstring). Each mutating command pushes one `FunctionCommand` (label + `undo()`/`redo()` closures over its own state), not a deep clone. `begin_batch(label)` / `end_batch()` merge a gesture; `UndoManager` does nothing while a batch is open.
 - **`SelectionModule` (ROI / cube selection) is never undoable. `AreaSelectionModule` is**: one step per change; `reset()` (rotate / flip / crop) is not a step and voids older steps (version token). Picking a tool is not a step.
-- UI: Edit -> Undo / Redo, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (`app_rewrite._wire_edit_menu`). Wired: `RoiToolbox`, `GeometryModule`, `ChromaticModule`, `BackgroundModule`, `AreaSelectionModule`, `MaskModule` (`lspri-mask.md`).
+- UI: Edit -> Undo / Redo, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (`app_rewrite._wire_edit_menu`). Wired: `RoiToolbox`, `GeometryModule`, `ChromaticModule`, `BackgroundModule`, `AreaSelectionModule`, `MaskModule` (`lspri-mask.md`), `FrameRolesModule`, `ExperimentPlanModule` (plan-step edits; drags batch in `panels/sensorgram/plan_actions.py`).
 
 ## Remembering UI state
 

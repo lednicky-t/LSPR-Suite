@@ -1,0 +1,49 @@
+name: Bug report
+description: Something went wrong, a number looks wrong, or something is slow.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Please do not attach measurement data unless we ask for it.
+        Testers of LSPRimaging Evaluation: see `apps/LSPRi/eva/TESTING.md` for what to include.
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app
+      options:
+        - LSPRimaging Evaluation
+        - singleLSPR Acquisition
+        - singleLSPR Evaluation
+        - Suite Launcher
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Help -> About in the app (for example 0.5.0), and the launcher version if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, what you expected, what happened
+      description: Steps in order. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: dataset
+    attributes:
+      label: Dataset
+      description: Kind (TIFF stack, OME-Zarr, raw camera frames), size (cubes x wavelengths, image size), roughly how many ROIs.
+  - type: textarea
+    id: numbers
+    attributes:
+      label: If a number looks wrong
+      description: The ROI and cubes, the fit method / metric / window, the value you got and the value you expected (and how you got it).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: Help -> Open Log Folder. Attach the newest `lspri-*.jsonl` (and the `.fault.log` of the same name if there is one), or paste the error lines from Help -> Log Console.
