@@ -1,4 +1,4 @@
-target-version = "py312"
+target-version = "py314"
 
 [lint]
 # Bug-class rules only (not style): B023 a function defined in a loop uses the loop variable, so every Qt slot / lambda made in the loop sees the

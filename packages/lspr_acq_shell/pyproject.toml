@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "lspr-acq-shell"
 description = "Shared live-acquisition shell (fluidics device framework, experiment control, sensorgram, session/HDF5-writer plumbing) for singleLSPR and LSPRimaging acquisition apps."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dynamic = ["version"]
 # Version bounds follow the pinning policy in CLAUDE.md ("Dependency Pinning"):
 # floor = currently tested version, ceiling = next breaking-change boundary.
