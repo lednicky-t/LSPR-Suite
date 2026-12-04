@@ -54,8 +54,9 @@ class MaskRowQueriesTest(unittest.TestCase):
     def tearDown(self) -> None:
         undo_manager.clear()
 
-    def test_persistent_points_are_the_cubes_with_the_wavelength_they_were_drawn_at(self) -> None:
-        self.assertEqual(self.mask.persistent_points(), {2: 500.0, 5: 600.0})
+    def test_persistent_points_are_the_cubes_with_the_wavelengths_they_start_at(self) -> None:
+        self.assertEqual(self.mask.persistent_points(), {2: (500.0,), 5: (600.0,)})
+        self.assertEqual((self.mask.persistent_starts(5), self.mask.persistent_starts(4)), ((600.0,), ()))
 
     def test_individual_masks_are_grouped_by_cube_with_ascending_wavelengths(self) -> None:
         self.assertEqual(self.mask.individual_cubes(), {2: (550.0,), 4: (500.0, 550.0)})
@@ -96,7 +97,7 @@ class MaskRowCommandsTest(unittest.TestCase):
         return self.mask.resolve_mask_source(frame)
 
     def test_delete_persistent_mask_removes_it_and_undo_redo_restore_the_very_same_mask(self) -> None:
-        self.mask.delete_persistent_mask(2)
+        self.mask.delete_persistent_masks([(2, 550.0)])
         self.assertEqual(list(self.mask.persistent_points()), [5])
         self.assertIsNone(self.resolved((3, 550.0)))  # nothing before cube 5 applies any more
         self.assertEqual(self.events.changes[-1], ((2, 550.0), "persistent"))
@@ -106,7 +107,7 @@ class MaskRowCommandsTest(unittest.TestCase):
         self.assertEqual(list(self.mask.persistent_points()), [5])
 
     def test_deleting_what_is_not_there_does_nothing_and_pushes_nothing(self) -> None:
-        self.mask.delete_persistent_mask(3)
+        self.mask.delete_persistent_masks([(3, 550.0)])
         self.mask.delete_individual_masks([(4, 999.0), (9, 500.0)])
         self.assertFalse(undo_manager.can_undo)
         self.assertEqual(self.events.changes, [])
@@ -129,7 +130,7 @@ class MaskRowCommandsTest(unittest.TestCase):
         np.testing.assert_array_equal(mask_array, self.persistent_2)
 
     def test_make_mask_individual_keeps_the_frame_it_was_drawn_at_and_sends_later_cubes_back(self) -> None:
-        self.mask.make_mask_individual(5)
+        self.mask.make_mask_individual((5, 600.0))
         self.assertEqual(list(self.mask.persistent_points()), [2])
         self.assertEqual(self.mask.individual_wavelengths(5), (600.0,))
         source, mask_array, scope = self.resolved((5, 600.0))
@@ -145,30 +146,35 @@ class MaskRowCommandsTest(unittest.TestCase):
         self.mask.set_mask_change((5, 600.0), "individual", _mask(9))
         undo_manager.clear()
         with self.assertRaisesRegex(ValueError, "already has an individual mask"):
-            self.mask.make_mask_individual(5)
+            self.mask.make_mask_individual((5, 600.0))
         self.assertFalse(undo_manager.can_undo)
 
-    def test_make_mask_persistent_applies_to_the_whole_cube_and_the_cubes_after_it(self) -> None:
+    def test_make_mask_persistent_applies_from_that_frame_on(self) -> None:
         self.mask.make_mask_persistent((4, 550.0))
         self.assertEqual(list(self.mask.persistent_points()), [2, 4, 5])
         self.assertEqual(self.mask.individual_wavelengths(4), (500.0,))  # the other frame's own mask stays
         source, mask_array, scope = self.resolved((4, 600.0))
         self.assertEqual((source, scope), ((4, 550.0), "persistent"))
         np.testing.assert_array_equal(mask_array, self.individual_a)
+        self.assertEqual(self.resolved((4, 520.0))[0], (2, 550.0))  # an earlier wavelength of the cube is not covered
         undo_manager.undo()
         self.assertEqual(list(self.mask.persistent_points()), [2, 5])
         self.assertEqual(self.mask.individual_wavelengths(4), (500.0, 550.0))
 
-    def test_make_mask_persistent_refuses_to_overwrite_the_persistent_mask_of_that_cube(self) -> None:
-        self.mask.set_mask_change((5, 500.0), "individual", _mask(9))
+    def test_make_mask_persistent_replaces_the_persistent_mask_starting_at_that_frame(self) -> None:
+        newer = _mask(9)
+        self.mask.set_mask_change((5, 600.0), "individual", newer)
         undo_manager.clear()
-        with self.assertRaisesRegex(ValueError, "already has its own persistent mask"):
-            self.mask.make_mask_persistent((5, 500.0))
-        self.assertFalse(undo_manager.can_undo)
+        self.assertTrue(self.mask.make_mask_persistent((5, 600.0)))
+        self.assertEqual((self.mask.persistent_starts(5), self.mask.individual_wavelengths(5)), ((600.0,), ()))
+        np.testing.assert_array_equal(self.resolved((6, 500.0))[1], newer)
+        undo_manager.undo()
+        np.testing.assert_array_equal(self.resolved((6, 500.0))[1], self.persistent_5)
+        np.testing.assert_array_equal(self.resolved((5, 600.0))[1], newer)
 
     def test_converting_a_frame_without_an_individual_mask_does_nothing(self) -> None:
         self.mask.make_mask_persistent((3, 500.0))
-        self.mask.make_mask_individual(3)
+        self.mask.make_mask_individual((3, 500.0))
         self.assertFalse(undo_manager.can_undo)
 
 
@@ -187,7 +193,7 @@ class StaleUndoGuardTest(unittest.TestCase):
         undo_manager.clear()
 
     def test_undo_after_a_newer_stroke_is_skipped_with_a_reason_and_the_stroke_survives(self) -> None:
-        self.mask.delete_persistent_mask(2)
+        self.mask.delete_persistent_masks([(2, 500.0)])
         newer = _mask(7)
         self.mask.set_mask_change((2, 500.0), "persistent", newer)  # redrawn after the delete, not undoable
         undo_manager.undo()
@@ -200,8 +206,8 @@ class StaleUndoGuardTest(unittest.TestCase):
         self.assertIn("not redone", self.events.skipped[1])
 
     def test_row_commands_undo_and_redo_in_order(self) -> None:
-        self.mask.delete_persistent_mask(2)
-        self.mask.delete_persistent_mask(4)
+        self.mask.delete_persistent_masks([(2, 500.0)])
+        self.mask.delete_persistent_masks([(4, 500.0)])
         undo_manager.undo()
         undo_manager.undo()
         self.assertEqual(list(self.mask.persistent_points()), [2, 4])
@@ -211,9 +217,9 @@ class StaleUndoGuardTest(unittest.TestCase):
         self.assertEqual(self.events.skipped, [])
 
     def test_a_stroke_between_two_commands_protects_only_the_older_one(self) -> None:
-        self.mask.delete_persistent_mask(2)  # A
+        self.mask.delete_persistent_masks([(2, 500.0)])  # A
         self.mask.set_mask_change((9, 500.0), "individual", _mask(8))  # a stroke somewhere else, not undoable
-        self.mask.delete_persistent_mask(4)  # B
+        self.mask.delete_persistent_masks([(4, 500.0)])  # B
         undo_manager.undo()  # B: the timeline is as B left it
         self.assertEqual(list(self.mask.persistent_points()), [4])
         self.assertEqual(self.events.skipped, [])
@@ -222,7 +228,7 @@ class StaleUndoGuardTest(unittest.TestCase):
         self.assertEqual(len(self.events.skipped), 1)
 
     def test_loading_a_session_or_clearing_also_protects_older_entries(self) -> None:
-        self.mask.delete_persistent_mask(2)
+        self.mask.delete_persistent_masks([(2, 500.0)])
         self.mask.clear_all_masks()
         undo_manager.undo()
         self.assertEqual(self.mask.persistent_points(), {})

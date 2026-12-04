@@ -113,28 +113,63 @@ class RoiTimelineUiTest(unittest.TestCase):
 
     # -- scope toggle ---------------------------------------------------------------------
 
+    def click_scope(self, scope: str) -> None:
+        self.panel._roi_tab._scope_toggle._buttons[scope].click()
+        _pump(0.1)
+
+    def shown_scope(self) -> str:
+        return next(name for name, button in self.panel._roi_tab._scope_toggle._buttons.items() if button.isChecked())
+
     def test_the_scope_toggle_drives_the_shared_edit_target(self) -> None:
         target = self.panel.edit_target
         self.assertEqual(target.scope(), SCOPE_PERSISTENT)
         self.go_to_cube(1)
         self.assertEqual(target.kwargs(), {"cube": 1, "scope": SCOPE_PERSISTENT})
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_INDIVIDUAL].click()
-        self.assertEqual(self.panel._roi_scope.scope(), SCOPE_INDIVIDUAL)
+        self.click_scope(SCOPE_INDIVIDUAL)
         self.assertEqual(target.kwargs(), {"cube": 1, "scope": SCOPE_INDIVIDUAL})
+        self.go_to_cube(0)  # the first cube holds the start layout: it is persistent, whatever the choice
+        self.assertEqual((self.shown_scope(), target.kwargs()), (SCOPE_PERSISTENT, {}))
+        self.go_to_cube(1)
+        self.assertEqual(self.shown_scope(), SCOPE_INDIVIDUAL)  # nothing of its own there: the choice again
+
+    def test_the_first_cube_stays_persistent_and_says_why(self) -> None:
+        messages: list[str] = []
+        self.panel.tool_status_changed.connect(messages.append)
+        self.click_scope(SCOPE_INDIVIDUAL)
+        self.assertEqual((self.shown_scope(), self.panel._roi_scope.choice()), (SCOPE_PERSISTENT, SCOPE_PERSISTENT))
+        self.assertTrue(messages and "first cube" in messages[-1], messages)
+
+    def test_a_cube_with_its_own_change_shows_its_kind_and_a_click_converts_it(self) -> None:
+        self.roi_toolbox.move_roi(2, 50.0, 30.0, cube=1, scope=SCOPE_PERSISTENT)
+        undo_manager.clear()
+        self.go_to_cube(1)
+        self.assertEqual(self.shown_scope(), SCOPE_PERSISTENT)
+        self.click_scope(SCOPE_INDIVIDUAL)
+        self.assertEqual(self.roi_toolbox.layout_point_kind(1), SCOPE_INDIVIDUAL)
+        self.assertEqual(self.shown_scope(), SCOPE_INDIVIDUAL)
+        undo_manager.undo()  # one step
+        _pump(0.2)
+        self.assertEqual((self.roi_toolbox.layout_point_kind(1), self.shown_scope()), (SCOPE_PERSISTENT, SCOPE_PERSISTENT))
+        self.assertFalse(undo_manager.can_undo)
+
+    def test_the_toggle_follows_the_cube_without_changing_the_choice_or_the_data(self) -> None:
+        self.roi_toolbox.move_roi(2, 50.0, 30.0, cube=1, scope=SCOPE_INDIVIDUAL)
+        undo_manager.clear()
+        self.go_to_cube(1)
+        self.assertEqual((self.shown_scope(), self.panel._roi_scope.choice()), (SCOPE_INDIVIDUAL, SCOPE_PERSISTENT))
         self.go_to_cube(0)
-        with self.assertRaises(ValueError):  # the first cube holds the start layout: no individual change there
-            target.kwargs()
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_PERSISTENT].click()
-        self.assertEqual(target.kwargs(), {})  # persistent on the first cube edits the base: every cube, as before
+        self.assertEqual(self.shown_scope(), SCOPE_PERSISTENT)
+        self.assertFalse(undo_manager.can_undo)
 
     def test_the_scope_is_remembered_across_restarts(self) -> None:
         saved: list[dict] = []
         store = UiStateStore({"roi/scope": "individual"}, on_changed=saved.append)
         self.panel.restore_ui_state(store)
-        self.assertEqual(self.panel._roi_scope.scope(), SCOPE_INDIVIDUAL)
+        self.assertEqual(self.panel._roi_scope.choice(), SCOPE_INDIVIDUAL)
         store.flush()
         self.assertEqual(saved, [], "restoring must not save what it just read")
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_PERSISTENT].click()
+        self.go_to_cube(1)
+        self.click_scope(SCOPE_PERSISTENT)
         store.flush()
         self.assertEqual(saved[-1]["roi/scope"], "persistent")
 
@@ -163,27 +198,9 @@ class RoiTimelineUiTest(unittest.TestCase):
         self.drag([(40.0, 30.0), (45.0, 30.0)])
         self.assertEqual([self.x_at(2, 0), self.x_at(2, 1)], [40.0, 45.0])
 
-    def test_an_individual_drag_on_the_first_cube_is_refused_with_a_message(self) -> None:
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_INDIVIDUAL].click()
-        self.selection.set_roi_selection({2})
-        messages: list[str] = []
-        self.panel.tool_status_changed.connect(messages.append)
-        self.drag([(40.0, 30.0), (45.0, 30.0)])
-        self.assertEqual([self.x_at(2, 0), self.x_at(2, 1)], [40.0, 40.0])  # nothing moved
-        self.assertFalse(self.roi_toolbox.has_timeline())
-        self.assertFalse(undo_manager.can_undo)
-        self.assertTrue(messages and "first cube" in messages[-1], messages)
-
-    def test_an_individual_drag_on_a_persistent_point_is_refused_with_a_message(self) -> None:
-        self.roi_toolbox.move_roi(2, 50.0, 30.0, cube=1, scope=SCOPE_PERSISTENT)
-        self.go_to_cube(1)
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_INDIVIDUAL].click()
-        self.selection.set_roi_selection({2})
-        messages: list[str] = []
-        self.panel.tool_status_changed.connect(messages.append)
-        self.drag([(50.0, 30.0), (55.0, 30.0)])
-        self.assertEqual(self.x_at(2, 1), 50.0)
-        self.assertTrue(messages and "persistent" in messages[-1], messages)
+    def test_an_individual_edit_of_the_first_cube_is_refused_without_the_toggle(self) -> None:
+        self.panel._roi_scope.set_scope(SCOPE_INDIVIDUAL)  # on screen the first cube shows (and uses) Persistent
+        self.assertEqual(self.panel.edit_target.kwargs(), {})
 
     def test_resizing_at_a_later_cube_writes_a_timeline_change_too(self) -> None:
         self.go_to_cube(1)

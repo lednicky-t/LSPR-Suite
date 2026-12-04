@@ -138,9 +138,9 @@ class BatchTests(unittest.TestCase):
         undo_manager.undo()
         self.assertIsNone(self.mask.resolve_mask_source((1, 500.0)))
 
-    def test_persistent_masks_are_keyed_by_cube(self) -> None:
+    def test_persistent_masks_are_keyed_by_the_frame_they_start_at(self) -> None:
         self.mask.set_mask_changes([((2, 500.0), "persistent", _blob(10)), ((2, 600.0), "persistent", _blob(20))])
-        self.assertEqual(self.mask.persistent_points(), {2: 600.0})  # one persistent mask per cube: the last wins
+        self.assertEqual(self.mask.persistent_points(), {2: (500.0, 600.0)})
 
     def test_an_unknown_scope_is_refused_and_nothing_is_written(self) -> None:
         with self.assertRaises(ValueError):

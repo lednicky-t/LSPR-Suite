@@ -194,17 +194,19 @@ class MaskRowsTest(unittest.TestCase):
         self.draw_marks()
         marks = self.cube_marks()
         self.assertEqual({index: mark.kind for index, mark in marks.items()}, {2: SCOPE_PERSISTENT, 4: SCOPE_INDIVIDUAL, 5: KIND_MIXED})
-        self.assertIn("persistent mask, holds from here on (drawn at 550 nm)", marks[2].tip)
+        self.assertIn("persistent mask, holds from 550 nm on", marks[2].tip)
         self.assertIn("2 wavelengths (500, 600 nm)", marks[4].tip)
-        self.assertIn("persistent mask (drawn at 600 nm) and individual masks on 1 wavelength (500 nm)", marks[5].tip)
+        self.assertIn("persistent mask, holds from 600 nm on and individual masks on 1 wavelength (500 nm)", marks[5].tip)
 
     def test_the_wavelength_row_marks_the_wavelengths_of_the_cube_shown_that_have_their_own_mask(self) -> None:
         self.draw_marks()
         self.go_to(4)
-        self.assertEqual(list(self.wavelength_marks()), [0, 2])  # 500 and 600 nm
-        self.go_to(5)
-        self.assertEqual(list(self.wavelength_marks()), [0])
-        self.go_to(2)  # a persistent mask belongs to the whole cube, not to a wavelength: nothing on this row
+        self.assertEqual({i: m.kind for i, m in self.wavelength_marks().items()}, {0: SCOPE_INDIVIDUAL, 2: SCOPE_INDIVIDUAL})
+        self.go_to(5)  # individual at 500; a persistent mask starts at 600
+        self.assertEqual({i: m.kind for i, m in self.wavelength_marks().items()}, {0: SCOPE_INDIVIDUAL, 2: SCOPE_PERSISTENT})
+        self.go_to(2)
+        self.assertEqual({i: m.kind for i, m in self.wavelength_marks().items()}, {1: SCOPE_PERSISTENT})
+        self.go_to(3)  # follows cube 2's mask: nothing of its own
         self.assertEqual(self.wavelength_marks(), {})
 
     def test_the_hairlines_follow_the_cube_and_the_wavelength_shown(self) -> None:
@@ -228,7 +230,7 @@ class MaskRowsTest(unittest.TestCase):
 
     def test_undo_takes_a_mark_away_and_brings_it_back(self) -> None:
         self.draw_marks()
-        self.mask.delete_persistent_mask(2)
+        self.mask.delete_persistent_masks([(2, 550.0)])
         _pump(0.3)
         self.assertNotIn(2, self.cube_marks())
         undo_manager.undo()
@@ -282,28 +284,23 @@ class MaskRowsTest(unittest.TestCase):
 
     def test_past_the_last_mark_of_a_cube_the_wheel_goes_on_to_the_next_cube_with_one_at_its_lowest(self) -> None:
         """The one rule for sets (2026-10-18): leave the set going up -> the next available set, at its lowest element."""
-        self.draw_marks()  # individual masks: cube 4 at 500 and 600, cube 5 at 500 (the persistent ones of cubes 2 and 5 are not on this row)
+        self.draw_marks()  # wavelength-row marks: cube 2 at 550 (persistent), cube 4 at 500 and 600, cube 5 at 500 and 600
         self.go_to(4, 600.0)
-        self.wheel(self.wavelength_strip, 120)
-        self.assertEqual(self.frame(), (5, 500.0))
-        self.wheel(self.wavelength_strip, 120)
-        self.assertEqual(self.frame(), (5, 500.0))  # no cube after it has a mark: stays
-        self.wheel(self.wavelength_strip, -120)
-        self.assertEqual(self.frame(), (4, 600.0))  # leaving the set going down -> the previous set, at its highest element
-        self.wheel(self.wavelength_strip, -120)
-        self.assertEqual(self.frame(), (4, 500.0))
-        self.wheel(self.wavelength_strip, -120)
-        self.assertEqual(self.frame(), (4, 500.0))  # no cube before it has a mark: stays
+        visited = []
+        for delta in (120, 120, 120, -120, -120, -120, -120, -120):
+            self.wheel(self.wavelength_strip, delta)
+            visited.append(self.frame())
+        self.assertEqual(visited, [(5, 500.0), (5, 600.0), (5, 600.0), (5, 500.0), (4, 600.0), (4, 500.0), (2, 550.0), (2, 550.0)])
 
 
     def test_a_cube_without_a_mark_sends_the_wheel_to_the_nearest_marked_cube_in_that_direction(self) -> None:
         self.draw_marks()
-        self.go_to(1, 550.0)  # cube 1 has no individual mask and no pointer
+        self.go_to(3, 550.0)  # cube 3 has no mask of its own and no pointer
         self.wheel(self.wavelength_strip, 120)
         self.assertEqual(self.frame(), (4, 500.0))  # up: the lowest mark of the nearest later cube that has one
         self.go_to(7, 550.0)
         self.wheel(self.wavelength_strip, -120)
-        self.assertEqual(self.frame(), (5, 500.0))  # down: the highest mark of the nearest earlier cube that has one (cube 5 has just one)
+        self.assertEqual(self.frame(), (5, 600.0))  # down: the highest mark of the nearest earlier cube that has one
         self.go_to(0, 550.0)
         self.wheel(self.wavelength_strip, -120)
         self.assertEqual(self.frame(), (0, 550.0))  # nothing before cube 0
@@ -327,14 +324,14 @@ class MaskRowsTest(unittest.TestCase):
 
 
     def test_masks_and_pointers_of_one_cube_are_hopped_through_together(self) -> None:
-        self.draw_marks()  # cube 4: masks at 500 and 600; cube 5: a mask at 500
+        self.draw_marks()  # cube 4: masks at 500 and 600; cube 5: masks at 500 and 600
         self.add_pointers((4, 550.0))
         self.go_to(4, 500.0)
         visited = []
         for _ in range(4):
             self.wheel(self.wavelength_strip, 120)
             visited.append(self.frame())
-        self.assertEqual(visited, [(4, 550.0), (4, 600.0), (5, 500.0), (5, 500.0)])
+        self.assertEqual(visited, [(4, 550.0), (4, 600.0), (5, 500.0), (5, 600.0)])
 
 
     def test_a_dismissed_pointer_is_not_a_place_to_go(self) -> None:
@@ -533,13 +530,25 @@ class MaskRowsTest(unittest.TestCase):
         self.assertEqual(self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.MAKE_PERSISTENT, mask_rows.DELETE_ONE])
         self.assertTrue(all(entry.enabled for entry in entries))
 
-    def test_make_persistent_is_greyed_for_a_cube_that_has_its_own_persistent_mask(self) -> None:
+    def test_a_cube_can_hold_a_second_persistent_mask(self) -> None:
         self.draw_marks()
-        self.go_to(5)  # cube 5 has a persistent mask of its own and an individual one at 500 nm
-        _header, entries = self.right_click(self.wavelength_strip, 0, len(_WAVELENGTHS), None)
-        make_persistent = next(entry for entry in entries if entry.key == mask_rows.MAKE_PERSISTENT)
-        self.assertFalse(make_persistent.enabled)
-        self.assertIn("already has its own persistent mask", make_persistent.tooltip)
+        self.go_to(5)  # a persistent mask starts at 600 nm; an individual one at 500 nm
+        self.right_click(self.wavelength_strip, 0, len(_WAVELENGTHS), mask_rows.MAKE_PERSISTENT)
+        _pump(0.3)
+        self.assertEqual(self.mask.persistent_starts(5), (500.0, 600.0))
+        _header, entries = self.right_click(self.cube_strip, 5, _CUBES, None)
+        self.assertEqual(self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.DELETE_PERSISTENT])  # one is converted on its own mark
+        self.assertIn("2: from 500, 600 nm", entries[1].text)
+
+    def test_the_wavelength_menu_of_a_persistent_start_offers_make_individual_and_delete(self) -> None:
+        self.draw_marks()
+        self.go_to(2)
+        header, entries = self.right_click(self.wavelength_strip, 1, len(_WAVELENGTHS), None)
+        self.assertEqual(header, "550 nm, Cube 2 - persistent mask starts here")
+        self.assertEqual(self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.MAKE_INDIVIDUAL, mask_rows.DELETE_PERSISTENT])
+        self.right_click(self.wavelength_strip, 1, len(_WAVELENGTHS), mask_rows.DELETE_PERSISTENT)
+        _pump(0.3)
+        self.assertEqual(self.mask.persistent_starts(2), ())
 
     def test_make_persistent_turns_the_individual_mask_into_the_cubes_persistent_one(self) -> None:
         self.draw_marks()
@@ -548,7 +557,7 @@ class MaskRowsTest(unittest.TestCase):
         self.right_click(self.wavelength_strip, 0, len(_WAVELENGTHS), mask_rows.MAKE_PERSISTENT)
         _pump(0.3)
         self.assertEqual(self.cube_marks()[4].kind, KIND_MIXED)  # persistent from 500 nm, plus the individual one at 600 nm
-        self.assertEqual(self.mask.persistent_points()[4], 500.0)
+        self.assertEqual(self.mask.persistent_starts(4), (500.0,))
         self.assertTrue(messages and "persistent mask" in messages[-1], messages)
         undo_manager.undo()
         _pump(0.3)
@@ -575,11 +584,50 @@ class MaskRowsTest(unittest.TestCase):
     def test_an_undo_after_a_newer_stroke_says_why_it_did_nothing(self) -> None:
         self.draw_marks()
         messages = self.messages()
-        self.mask.delete_persistent_mask(2)
+        self.mask.delete_persistent_masks([(2, 550.0)])
         self.mask.set_mask_change((2, 550.0), "persistent", _blob(7))  # redrawn, not undoable
         undo_manager.undo()
         self.assertTrue(messages and "not undone" in messages[-1], messages)
-        self.assertEqual(self.mask.persistent_points()[2], 550.0)  # the newer mask survived
+        self.assertEqual(self.mask.persistent_starts(2), (550.0,))  # the newer mask survived
+
+    # -- the Scope toggle shows what the frame has and converts it (2026-12-04) --------------------------------------------
+
+    def shown_scope(self) -> str:
+        toggle = self.panel._mask_tab._scope_toggle
+        return "persistent" if toggle._persistent_button.isChecked() else "individual"
+
+    def click_scope(self, name: str) -> None:
+        getattr(self.panel._mask_tab._scope_toggle, f"_{name}_button").click()
+        _pump(0.3)
+
+    def test_the_scope_toggle_follows_the_frame_and_keeps_the_choice_elsewhere(self) -> None:
+        self.draw_marks()
+        seen = []
+        for cube, wavelength in ((0, 550.0), (4, 500.0), (2, 550.0), (3, 550.0)):
+            self.go_to(cube, wavelength)
+            seen.append(self.shown_scope())
+        self.assertEqual(seen, ["persistent", "individual", "persistent", "persistent"])
+        self.click_scope("individual")  # cube 3 has nothing of its own: only the choice changes
+        self.go_to(2)
+        self.assertEqual(self.shown_scope(), "persistent")
+        self.go_to(0)
+        self.assertEqual(self.shown_scope(), "individual")
+        self.assertFalse(undo_manager.can_undo)
+
+    def test_the_scope_toggle_converts_the_mask_of_the_frame(self) -> None:
+        self.draw_marks()
+        self.go_to(4, 500.0)
+        messages = self.messages()
+        self.click_scope("persistent")
+        self.assertEqual((self.mask.persistent_starts(4), self.mask.individual_wavelengths(4)), ((500.0,), (600.0,)))
+        self.assertTrue(messages and "persistent from this frame on" in messages[-1], messages)
+        self.click_scope("individual")
+        self.assertEqual((self.mask.persistent_starts(4), self.mask.individual_wavelengths(4)), ((), (500.0, 600.0)))
+        undo_manager.undo()
+        undo_manager.undo()
+        _pump(0.3)
+        self.assertEqual((self.mask.persistent_starts(4), self.mask.individual_wavelengths(4)), ((), (500.0, 600.0)))
+        self.assertFalse(undo_manager.can_undo)
 
     # -- show / hide, remembered ------------------------------------------------------------------------------------
 

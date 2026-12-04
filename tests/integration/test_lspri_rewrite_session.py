@@ -200,7 +200,8 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         payload = json.loads(path.read_text(encoding="utf-8"))
         self.assertTrue(list((self.root / "session" / "masks").glob("*.png")))
         for entry in payload["mask"]["changes"]:
-            self.assertEqual(set(entry), {"cube_index", "wavelength_nm", "scope", "version"})
+            marked = {"from_frame"} if entry["scope"] == "persistent" else set()  # schema 1.21
+            self.assertEqual(set(entry), {"cube_index", "wavelength_nm", "scope", "version"} | marked)
         # MaskSettings' two ndarray fields are never persisted - see
         # image_tools/mask/module.py's finding 1.
         self.assertNotIn("histogram_mask", payload["mask"]["settings"])
@@ -359,7 +360,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         first = self._save().read_bytes()
         self.assertEqual(self._save().read_bytes(), first)
         payload = json.loads(first)
-        self.assertEqual(payload["schema_version"], "1.20")
+        self.assertEqual(payload["schema_version"], "1.21")
         self.assertTrue(all(entry.get("timeline") is None for entry in payload["roi"]["rois"]))
 
     def test_a_schema_1_1_file_loads_without_a_timeline(self) -> None:

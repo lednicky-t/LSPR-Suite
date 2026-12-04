@@ -71,7 +71,7 @@ class ExportTests(unittest.TestCase):
             rows = list(csv.DictReader(handle))
         self.assertEqual([r["scope"] for r in rows], ["persistent", "individual", "individual"])
         self.assertEqual([r["masked_pixels"] for r in rows], ["80", "80", "80"])
-        self.assertIn("cube 5 and every cube after it", rows[0]["applies_to"])
+        self.assertIn("cube 5 from 500 nm on (recording order) and every cube after it", rows[0]["applies_to"])
         self.assertEqual(rows[1]["applies_to"], "this frame only")
         self.assertEqual((rows[1]["cube"], rows[1]["wavelength_nm"]), ("61", "620"))
 

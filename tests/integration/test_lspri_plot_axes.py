@@ -142,7 +142,7 @@ class SessionFileTest(unittest.TestCase):
     def test_the_block_is_written_only_when_something_is_set_and_an_older_file_opens_without_it(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root, naming = Path(tmp), FrameNamingScheme.for_dataset([0, 1], [500.0, 550.0])
-            self.assertEqual(SESSION_SCHEMA_VERSION, "1.20")
+            self.assertEqual(SESSION_SCHEMA_VERSION, "1.21")
             path = save_session(root, SessionState(), naming)
             self.assertNotIn("plot_axes", json.loads(path.read_text(encoding="utf-8")))  # written exactly as before
             self.assertIsNone(load_session(root).plot_axes)
