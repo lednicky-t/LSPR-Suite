@@ -33,12 +33,12 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 
 - Finished cubes are written by `scan_store.ScanWriter` (own thread), never by the result-collecting thread. Plain uncompressed chunks; `write_batch` never writes outside its batch.
 - `snapshot_source` runs on the GUI thread, everything else off-thread (`scan_jobs.py`). Partial OME-Zarr reads are bit-identical to whole-plane reads (`ScanSettings.partial_reads` turns them off). Known bottleneck (later): CRC32C of every shard index (ideas above `_SHARD_INDEX_CACHE_SHARDS` in `plane_reader.py`).
-- Performance mode keeps a warm pool (~150 MB per idle worker); workers exit when the app is gone (`scan._start_parent_watch`); a mode chosen mid-scan applies after it.
+- The app always keeps a warm pool (Performance mode, set by `main()` only; a bare `ScanTask` and test windows stay Normal, so tests start no workers); ~150 MB per idle worker, closed after `IDLE_CLOSE_SECONDS` without a scan and woken by an out-of-date change (`ScanTask.wake_pool`); workers exit when the app is gone (`scan._start_parent_watch`). The UI has one Update button (click = only stale cells; right-click menu = Complete scan); no mode control since 2026-12-04.
 - **Tools that build app modules (`tools/analysis_stage_timing.py` `build_modules`) keep autosave suspended** (a script once saved into the real session).
 
 ## Analysis rules
 
-- A scan runs **only** on explicit action (Scan, Fast scan); selection or navigation never computes ("not yet analyzed").
+- A scan runs **only** on explicit action (Update, Complete scan); selection or navigation never computes ("not yet analyzed").
 - Any change to a cell's inputs recomputes that cell; no materiality or pixel-selection comparison.
 - Formula, Fit method, Metric settings are **never** stored or put in provenance; recomputed live. One approved exception (2026-11-28): the Sensorgram's fitted traces have a **disk copy** `sensorgram_traces.npz` beside `scan.h5` (`analysis/trace_disk_cache.py`): a start-up speed-up only, one scan and one setup, traces used only when `scan_trace.scan_fingerprint` (every array a trace is read from) and the setup (incl. the fit modules' source hash) are equal; `scan.h5` is untouched. A change outside the hashed fit modules that alters a trace needs `CACHE_VERSION` bumped.
 - One `scan.h5` per session (`analysis/scan_store.py`).

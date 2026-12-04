@@ -30,6 +30,7 @@ try:
     from lspr_core.perf import PerfPreferences, PerfRuntime, set_runtime
     from lspr_imaging_app.analysis.scan import scan_cubes
     from lspr_imaging_app.analysis.scan_pool import MODE_NORMAL, MODE_PERFORMANCE, WarmPool
+    from lspr_imaging_app.analysis import scan_task
     from lspr_imaging_app.analysis.scan_task import ScanTask
     from tests.integration.test_lspri_analysis_warm_pool import _Dataset, _gone, _wait_until
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
@@ -125,6 +126,32 @@ class PerformanceModeTaskTests(unittest.TestCase):
             self.assertTrue(_pump(lambda: any(s == "failed" for s, _ in self.states)))
         self._run()
         self.assertEqual(self.finished[0][1], "completed")
+
+    def test_idle_workers_are_closed_and_start_again_when_something_is_out_of_date_or_with_a_scan(self) -> None:
+        # 2026-12-04: Performance is the app's only mode, so an app left open must not hold the workers' memory for hours.
+        self.task.set_mode(MODE_PERFORMANCE)
+        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
+        pids = self.task._warm.worker_pids()
+        self.task.wake_pool()  # not closed: nothing to do
+        self.task._close_if_idle()  # the pool started just now: it stays
+        self.assertTrue(self.task._warm.is_ready())
+        self.task._last_used -= scan_task.IDLE_CLOSE_SECONDS + 1
+        self.task._close_if_idle()
+        self.assertEqual(self.states[-1], ("idle", 0))
+        self.assertTrue(_pump(lambda: not self.task._warm.is_ready(), 30))
+        self.assertTrue(_wait_until(lambda: _gone(pids), 30))
+        self.states.clear()
+        self.task.wake_pool()  # something became out of date
+        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, POOL_START_SECONDS))
+        # Closed again, then a scan without a wake-up: the scan starts the workers itself and the pool is ready afterwards.
+        self.task._last_used -= scan_task.IDLE_CLOSE_SECONDS + 1
+        self.task._close_if_idle()
+        self.assertTrue(_pump(lambda: not self.task._warm.is_ready(), 30))
+        self.states.clear()
+        self._run()
+        self.assertEqual(self.finished[0][1], "completed")
+        self.assertTrue(self.completed[0].warm_pool)
+        self.assertTrue(_pump(lambda: ("ready", 2) in self.states, 10))
 
     def test_shutdown_closes_the_pool_at_quit(self) -> None:
         self.task.set_mode(MODE_PERFORMANCE)

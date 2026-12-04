@@ -1,5 +1,5 @@
-"""Image panel > Analysis ribbon tab (Scan / Fast scan / Scan file): the real buttons, the real `ScanTask` and a small real dataset
-(2026-10-23; moved from the Workflow panel 2026-10-24; Fast scan a button since 2026-10-27).
+"""Image panel > Analysis ribbon tab (Update, right-click Complete scan, Scan file): the real button, the real `ScanTask` and a small real
+dataset (2026-10-23; moved from the Workflow panel 2026-10-24; Scan + Fast scan buttons and the Mode pick-up became one Update button 2026-12-04).
 
 Driven through `QToolButton.click()`, never by screen coordinate. The window is not shown: the modules of the app are built
 (`app_rewrite._build_modules`), an `AnalysisTab` is made and `_wire_analysis_scan` connects it, exactly as `build_main_window` does. Design: apps/LSPRi/eva/docs/analysis_redesign_plan_2026-10-19.md, section 18.
@@ -33,7 +33,7 @@ try:
     from lspr_imaging_app.analysis.scan_pool import WarmPool
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
+    from lspr_imaging_app.panels.image.analysis_tab import COMPLETE_TEXT, UPDATE_TEXT, AnalysisTab
     from lspr_imaging_app.startup_tracker import STARTUP_TASK_ID, StartupStep, StartupTracker
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -93,13 +93,18 @@ class ScanRowTests(unittest.TestCase):
             self.m.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=6.0)
             self.m.roi_toolbox.add_roi(55.0, 34.0, sample_diameter_px=6.0)
 
-    def _press_run(self) -> None:  # the Scan button: every cube again
+    def _menu_entry(self, text: str):
+        menu = self.row.context_menu()
+        self.addCleanup(menu.deleteLater)
+        return next(action for action in menu.actions() if action.text() == text)
+
+    def _press_complete(self) -> None:  # right-click > Complete scan: every cube again
+        self.finished.clear()
+        self._menu_entry(COMPLETE_TEXT).trigger()
+
+    def _press_update(self) -> None:  # a click on the button: only what is out of date
         self.finished.clear()
         self.row.run_button.click()
-
-    def _press_fast(self) -> None:  # the Fast scan button: only what is out of date
-        self.finished.clear()
-        self.row.fast_run_button.click()
 
     def _wait_finished(self) -> None:
         _pump(lambda: bool(self.finished))
@@ -110,71 +115,90 @@ class ScanRowTests(unittest.TestCase):
         return self.root / "sessions" / session_id / "analysis" / scan_store.FILE_NAME
 
     def test_run_without_a_dataset_says_so_and_starts_nothing(self) -> None:
-        self._press_run()
+        self._press_update()
         self.assertIn("Open a dataset", self.row.status_text())
         self.assertFalse(self.m.analysis_scan.is_running())
 
-    def test_run_scans_saves_and_shows_the_result(self) -> None:
+    def test_update_on_a_new_session_scans_every_cube_saves_and_shows_the_result(self) -> None:
         self._open_dataset()
         self.assertEqual(self.row.status_text(), "No scan yet.")
-        self._press_run()
-        self.assertTrue(self.row.is_running())  # the Scan button is a Stop button now
+        self.assertEqual(self.row._run_caption.text(), "Update")  # nothing stored: there is work to do
+        self._press_update()
+        self.assertTrue(self.row.is_running())  # the button is a Stop button now
         self.assertEqual(self.row._run_caption.text(), "Stop")
         self._wait_finished()
         self.assertEqual(self.finished[0][1], "completed")
         self.assertFalse(self.row.is_running())
-        self.assertEqual(self.row._run_caption.text(), "Scan")
         self.assertIn("saved to scan.h5", self.row.status_text())
         stored = scan_store.read_scan(self._scan_file())
         self.assertEqual((stored.roi_ids, stored.wavelength_nm), ((1, 2), (500.0, 550.0, 600.0)))
         self.assertTrue(stored.computed().all())
         self.assertTrue(np.isfinite(stored.values["mean"]).all())
 
-    def test_fast_scan_of_an_unchanged_session_is_up_to_date_but_scan_reads_every_cube_again(self) -> None:
+    def test_update_of_an_unchanged_session_is_up_to_date_but_complete_scan_reads_every_cube_again(self) -> None:
         self._open_dataset()
-        self._press_run()
+        self._press_complete()
         self._wait_finished()
-        self._press_fast()
+        self._press_update()
         self._wait_finished()
         self.assertIn("up to date", self.row.status_text())
-        self._press_run()
+        self._press_complete()
         self._wait_finished()
         self.assertIn("scanned in", self.row.status_text())
         self.assertNotIn("already current", self.row.status_text())
 
-    def test_the_button_that_started_a_scan_is_its_stop_and_the_other_one_is_disabled(self) -> None:
+    def test_the_face_says_up_to_date_after_a_scan_and_update_again_after_a_change(self) -> None:
         self._open_dataset()
-        self._press_fast()
-        self.assertTrue(self.row.is_running())
-        self.assertEqual(self.row._fast_caption.text(), "Stop")
-        self.assertEqual(self.row._run_caption.text(), "Scan")
-        self.assertTrue(self.row.fast_run_button.isEnabled())
-        self.assertFalse(self.row.run_button.isEnabled())
-        self.row.fast_run_button.click()  # Stop
+        self._press_update()
         self._wait_finished()
-        self.assertEqual(self.finished[0][1], "cancelled")
-        self.assertEqual(self.row._fast_caption.text(), "Fast scan")
-        self.assertTrue(self.row.run_button.isEnabled())
-        self._press_run()
+        _pump(lambda: self.row.out_of_date() == 0, 20.0)  # the check after the reload
+        self.assertEqual(self.row._run_caption.text(), "Up to date")
+        self.assertIn("Up to date", self.row.run_button.toolTip())
+        self.m.roi_toolbox.move_roi(1, 41.0, 30.0)
+        self.assertIsNone(self.row.out_of_date())  # not known until the check has run: never "Up to date" meanwhile
+        self.assertEqual(self.row._run_caption.text(), "Update")
+        _pump(lambda: bool(self.row.out_of_date()), 20.0)
+        self.assertEqual(self.row.out_of_date(), 3)
+        self.assertIn("3 cubes out of date", self.row.run_button.toolTip())
+        self._press_update()  # a click is Update, whatever the face
+        self._wait_finished()
+        self.assertIn("scanned in", self.row.status_text())
+
+    def test_the_button_is_stop_while_a_scan_runs_and_offers_no_menu_then(self) -> None:
+        self._open_dataset()
+        self._press_update()
+        self.assertTrue(self.row.is_running())
         self.assertEqual(self.row._run_caption.text(), "Stop")
-        self.assertEqual(self.row._fast_caption.text(), "Fast scan")
-        self.assertFalse(self.row.fast_run_button.isEnabled())
+        self.assertIsNone(self.row.context_menu())
         self.row.run_button.click()  # Stop
         self._wait_finished()
-        self.assertTrue(self.row.fast_run_button.isEnabled())
+        self.assertEqual(self.finished[0][1], "cancelled")
+        self.assertEqual(self.row._run_caption.text(), "Update")
+        self.assertIsNotNone(self.row.context_menu())
 
-    def test_moving_a_roi_makes_the_next_fast_scan_read_again(self) -> None:
+    def test_the_right_click_menu_offers_update_and_complete_scan(self) -> None:
+        asked: list[bool] = []
+        self.row.run_requested.connect(asked.append)
+        menu = self.row.context_menu()
+        self.addCleanup(menu.deleteLater)
+        self.assertEqual([action.text() for action in menu.actions()], [UPDATE_TEXT, COMPLETE_TEXT])
+        self.assertTrue(all(not action.icon().isNull() for action in menu.actions()))
+        for action in menu.actions():
+            action.trigger()
+        self.assertEqual(asked, [True, False])  # True = only what is out of date
+
+    def test_moving_a_roi_makes_the_next_update_read_again(self) -> None:
         self._open_dataset()
-        self._press_fast()  # nothing stored yet: everything is out of date
+        self._press_update()  # nothing stored yet: everything is out of date
         self._wait_finished()
         self.m.roi_toolbox.move_roi(1, 41.0, 30.0)
-        self._press_fast()
+        self._press_update()
         self._wait_finished()
         self.assertIn("scanned in", self.row.status_text())
 
     def test_stop_cancels_through_the_row(self) -> None:
         self._open_dataset()
-        self._press_run()
+        self._press_complete()
         self.row.run_button.click()  # while it runs, the same button stops it
         self._wait_finished()
         self.assertEqual(self.finished[0][1], "cancelled")
@@ -182,55 +206,36 @@ class ScanRowTests(unittest.TestCase):
 
     def test_no_rois_is_explained_not_crashed(self) -> None:
         self._open_dataset(with_rois=False)
-        self._press_run()
+        self._press_update()
         self._wait_finished()
         self.assertEqual(self.finished[0][1], "failed")
         self.assertIn("no ROIs", self.row.status_text())
 
-    # -- the Mode pick-up (2026-10-27): Normal / Performance --------------------------------------------------------------------
+    # -- worker processes kept ready between scans (the Mode pick-up was retired 2026-12-04) ------------------------------------
 
-    def _wait_for_pool_line(self, text: str) -> None:
-        _pump(lambda: text in self.row.mode_picker.pool_state_line(), 10.0)
+    def test_a_bare_window_starts_no_worker_processes_and_a_saved_mode_is_ignored(self) -> None:
+        # `main()` switches Performance on; the wiring alone (tests) keeps Normal, so a test window starts no processes.
+        m2 = app_rewrite._build_modules()
+        self.addCleanup(m2.analysis_scan.shutdown)
+        row2 = AnalysisTab()
+        self.addCleanup(row2.deleteLater)
+        app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({"analysis/mode": "performance"}))
+        self.assertEqual(m2.analysis_scan.mode(), "normal")
+        self.assertEqual(row2.pool_state_line(), "")
 
-    def test_the_mode_pick_up_offers_normal_and_performance_and_says_what_each_does(self) -> None:
-        picker = self.row.mode_picker
-        self.assertEqual(self.row.mode(), "normal")  # the default
-        self.assertEqual([a.text() for a in picker._actions.values()], ["Normal: workers start for each scan", "Performance: workers stay ready between scans"])
-        self.assertIn("closes them when it ends", picker.tooltip_text())
-        picker.set_mode("performance", announce=False)
-        self.assertIn("kept ready between scans", picker.tooltip_text())
-        self.assertIn("about 150 MB", picker.tooltip_text())  # what it costs is told
-        self.assertIn("Performance", self.row.info_html())
-
-    def test_choosing_performance_is_remembered_starts_the_workers_and_tells_when_they_are_ready(self) -> None:
-        with mock.patch.object(WarmPool, "start", return_value={101, 102}):
-            self.row.mode_picker._actions["performance"].trigger()
-            self.assertEqual(self.m.analysis_scan.mode(), "performance")
-            self.assertEqual(self.ui_state.get("analysis/mode"), "performance")
-            self._wait_for_pool_line("Ready: 2 worker processes")
-        self.assertIn("about 300 MB while idle", self.row.mode_picker.pool_state_line())
-        self.row.mode_picker._actions["normal"].trigger()
-        self.assertEqual((self.m.analysis_scan.mode(), self.ui_state.get("analysis/mode")), ("normal", "normal"))
-        _pump_a_little()
-        self.assertEqual(self.row.mode_picker.pool_state_line(), "")
-
-    def test_a_pool_that_cannot_start_is_announced_on_the_status_bar(self) -> None:
+    def test_the_pool_lines_say_what_the_workers_do_and_a_failure_is_announced(self) -> None:
         shown: list[str] = []
         self.row.status_message.connect(shown.append)
-        with mock.patch.object(WarmPool, "start", side_effect=RuntimeError("no processes")):
-            self.row.mode_picker._actions["performance"].trigger()
-            _pump(lambda: bool(shown), 10.0)
-        self.assertTrue(shown and "could not be started" in shown[0])
+        self.row.set_pool_state("ready", 2)
+        self.assertIn("2 ready (about 300 MB while idle)", self.row.pool_state_line())
+        self.assertIn("2 ready", self.row.info_html())
+        self.row.set_pool_state("idle", 0)
+        self.assertIn("closed after a while without a scan", self.row.pool_state_line())
+        self.assertEqual(shown, [])
+        self.row.set_pool_state("failed", 0)
+        self.assertTrue(shown and "could not be kept ready" in shown[0])
 
-    def test_the_mode_cannot_be_changed_while_a_scan_runs(self) -> None:
-        self._open_dataset()
-        self.assertTrue(self.row.mode_picker.isEnabled())
-        self._press_run()
-        self.assertFalse(self.row.mode_picker.isEnabled())
-        self._wait_finished()
-        self.assertTrue(self.row.mode_picker.isEnabled())
-
-    def test_a_remembered_performance_mode_is_shown_at_launch_and_starts_its_workers_when_startup_is_done(self) -> None:
+    def test_the_workers_start_when_startup_is_done_and_the_tab_says_when_they_are_ready(self) -> None:
         m2 = app_rewrite._build_modules()
         self.addCleanup(m2.analysis_scan.shutdown)
         row2 = AnalysisTab()
@@ -245,25 +250,17 @@ class ScanRowTests(unittest.TestCase):
                 pass
 
         with mock.patch.object(WarmPool, "start", return_value={7, 8}) as start:
-            app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({"analysis/mode": "performance"}), startup)
+            app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({}), startup)
+            m2.analysis_scan.set_mode("performance", start_pool=False)  # what `main()` does
             # Since 2026-11-11 the workers are started by the start-up calculation's wiring, once the ROI / Groups calculation has ended.
             app_rewrite._wire_startup_calculation(startup, _IdleTable(), m2.analysis_scan.start_pool)
-            self.assertEqual((row2.mode(), m2.analysis_scan.mode()), ("performance", "performance"))
             _pump_a_little()
             start.assert_not_called()  # the application is still starting: no seven processes now
             startup.task_finished.emit(STARTUP_TASK_ID, "completed", "")
             _pump(lambda: start.called, 10.0)
             self.assertTrue(start.called)
-            _pump(lambda: "Ready" in row2.mode_picker.pool_state_line(), 10.0)
-            self.assertIn("Ready: 2", row2.mode_picker.pool_state_line())
-
-    def test_an_unknown_remembered_mode_means_normal(self) -> None:
-        m2 = app_rewrite._build_modules()
-        self.addCleanup(m2.analysis_scan.shutdown)
-        row2 = AnalysisTab()
-        self.addCleanup(row2.deleteLater)
-        app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({"analysis/mode": "turbo"}))
-        self.assertEqual((row2.mode(), m2.analysis_scan.mode()), ("normal", "normal"))
+            _pump(lambda: "ready" in row2.pool_state_line(), 10.0)
+            self.assertIn("2 ready", row2.pool_state_line())
 
     def test_the_scan_file_button_shows_only_while_there_is_a_file_and_opens_its_folder(self) -> None:
         opened: list[str] = []
@@ -273,7 +270,7 @@ class ScanRowTests(unittest.TestCase):
         self.assertFalse(self.row.scan_file_button_visible())
         self._open_dataset()
         self.assertFalse(self.row.scan_file_button_visible())  # a session, but no scan yet
-        self._press_run()
+        self._press_update()
         self._wait_finished()
         _pump(lambda: self.row.scan_file_button_visible(), 5.0)
         self.assertTrue(self.row.scan_file_button_visible())
@@ -286,7 +283,7 @@ class ScanRowTests(unittest.TestCase):
     def test_a_refusal_goes_to_the_status_bar_signal_but_the_quiet_text_does_not(self) -> None:
         shown: list[str] = []
         self.row.status_message.connect(shown.append)
-        self._press_run()  # no dataset
+        self._press_update()  # no dataset
         self.assertEqual(len(shown), 1)
         self.assertIn("Open a dataset", shown[0])
         self._open_dataset()
@@ -294,7 +291,7 @@ class ScanRowTests(unittest.TestCase):
 
     def test_an_existing_scan_file_is_described_when_a_session_opens(self) -> None:
         self._open_dataset()
-        self._press_run()
+        self._press_update()
         self._wait_finished()
         line = scan_store.describe_file(self._scan_file())
         self.assertIn("3 of 3 cubes saved", line)
