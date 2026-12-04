@@ -28,7 +28,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 
@@ -1388,6 +1388,49 @@ class RewriteImagePanelTest(unittest.TestCase):
         menu.run("Remove blob", 15.5, 15.5)
         _pump_until(lambda: not menu.on_mask_pixel(15.5, 15.5))
         self.assertTrue(menu.on_mask_pixel(55.5, 45.5), "the other blob stays")
+
+    def test_the_mask_tab_offers_its_menu_off_the_mask_too(self) -> None:
+        """2026-12-04: with the Mask tab open a right-click anywhere on the image offers Mask > Convert to selection, Delete mask (at the
+        shown scope) and Clear whole mask; on another tab only a click on a mask pixel does; a frame without a mask has no menu."""
+        self._load()
+        interaction = self.panel._interaction
+        menu = interaction._mask_menu
+        offered: list[list[str]] = []
+        picked: list[str | None] = [None]
+
+        def fake_menu(_parent, entries, **_kwargs):
+            offered.append([label for label, available in entries if available])
+            return picked[0]
+
+        def right_click(x: float, y: float) -> list[str] | None:
+            offered.clear()
+            scene_pos = interaction._plot.vb.mapViewToScene(QPointF(x, y))
+            # (the panel is never shown here, so its view box is a few pixels large: "inside the view" is taken as given)
+            with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", fake_menu), patch.object(interaction, "_in_view", return_value=True):
+                interaction._click_select(None, scene_pos, Qt.MouseButton.RightButton)
+            return offered[0] if offered else None
+
+        self.assertTrue(self.panel._tool_ribbon.set_category("Mask"))
+        self.assertIsNone(right_click(30.5, 30.5), "no mask and no selection: no menu")
+        mask = np.zeros((64, 80), dtype=bool)
+        mask[10:20, 10:20] = True
+        self.mask.set_mask_change((0, 500.0), "persistent", mask)
+        _pump_until(lambda: menu.on_mask_pixel(15.5, 15.5))
+
+        self.assertEqual(right_click(30.5, 30.5), ["Mask", "Delete mask (from this frame on)", "Clear whole mask"])
+        self.assertEqual(right_click(15.5, 15.5), ["Mask", "Remove blob", "Delete mask (from this frame on)", "Clear whole mask"])
+
+        self.assertTrue(self.panel._tool_ribbon.set_category("Image tools"))
+        self.assertIsNone(right_click(30.5, 30.5), "off the mask on another tab: as before")
+        self.assertIn("Delete mask (from this frame on)", right_click(15.5, 15.5))
+
+        self.panel._tool_ribbon.set_category("Mask")
+        picked[0] = "Delete mask (from this frame on)"
+        right_click(30.5, 30.5)
+        _pump_until(lambda: not menu.has_mask())
+        self.assertIsNone(self.mask.resolve_mask_source((0, 500.0)))
+        undo_manager.undo()
+        self.assertIsNotNone(self.mask.resolve_mask_source((0, 500.0)))
 
     def test_save_then_load_round_trips_the_current_mask(self) -> None:
         """"copy icons from mask to load/save mask as file" - Save writes

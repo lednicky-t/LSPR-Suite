@@ -121,6 +121,40 @@ class FrameStartTests(_Case):
         self.assertEqual((self.pixels(3, 500.0), self.pixels(3, 550.0), self.pixels(4, 500.0)), ([A, B], [B], [B]))
 
 
+class DeleteHereTests(_Case):
+    def test_persistent_deletes_from_this_frame_on_and_earlier_frames_keep_theirs(self) -> None:
+        self.add((1, 500.0), "persistent", A)
+        self.mask.delete_mask_here((3, 550.0), "persistent")
+        self.assertEqual((self.pixels(3, 500.0), self.pixels(3, 550.0), self.pixels(9, 600.0)), ([A], [], []))
+        self.assertEqual(self.mask.own_scope((3, 550.0)), "persistent")  # an empty mask: the earlier one stops here
+        undo_manager.undo()
+        self.assertEqual(self.pixels(9, 600.0), [A])
+
+    def test_individual_deletes_on_this_frame_only(self) -> None:
+        self.add((1, 500.0), "persistent", A)
+        self.mask.delete_mask_here((3, 550.0), "individual")
+        self.assertEqual((self.pixels(3, 500.0), self.pixels(3, 550.0), self.pixels(3, 600.0)), ([A], [], [A]))
+
+    def test_nothing_empty_is_stored_where_taking_the_own_mask_away_is_enough(self) -> None:
+        self.add((3, 550.0), "persistent", A)
+        self.mask.delete_mask_here((3, 550.0), "persistent")
+        self.assertEqual(self.mask.mask_changes(), ())
+        self.add((3, 550.0), "individual", B)
+        self.mask.delete_mask_here((3, 550.0), "individual")
+        self.assertEqual(self.mask.mask_changes(), ())
+
+    def test_deleting_a_start_stops_the_earlier_mask_there_too(self) -> None:
+        self.add((1, 500.0), "persistent", A)
+        self.add((3, 500.0), "persistent", B)
+        self.mask.delete_mask_here((3, 500.0), "persistent")
+        self.assertEqual((self.pixels(2, 600.0), self.pixels(3, 500.0), self.pixels(9, 600.0)), ([A], [], []))
+
+    def test_a_frame_with_no_mask_is_left_alone(self) -> None:
+        self.mask.delete_mask_here((3, 550.0), "persistent")
+        self.assertEqual(self.mask.mask_changes(), ())
+        self.assertFalse(undo_manager.can_undo)
+
+
 class OlderSessionTests(_Case):
     """`whole_cube` changes: what every persistent mask of a 1.20 or older session is."""
 
