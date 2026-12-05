@@ -1,10 +1,10 @@
-"""The data-quality checks and the image-motion check (2026-11-07): the thread helper (`BackgroundRun`), the two modules (`DataChecksModule`, `ImageMotionModule`), the report
-window, the Sensorgram's "Checks" button and the Analysis tab's "Motion" group with their presenters. Real modules and a real scan on the small two-step dataset of
+"""The data-quality checks (2026-11-07): the thread helper (`BackgroundRun`), `DataChecksModule`, the report window and the Sensorgram's "Checks" button with its
+presenter (the image-motion check has its own file, `test_lspri_motion_window.py`). Real modules and a real scan on the small two-step dataset of
 `test_lspri_plan_bar` (6 cubes, steps = cubes 0-2 and 3-5, two ROIs); driven through methods, signals and button clicks, never by screen coordinate.
 
 Pinned: a run happens off the GUI thread and ends in a report; the fitted traces are shared with the store (no ROI is fitted twice); a changed input makes the report out of date
 and the change undone makes it current again; the pair choices are the complete pairs; a failing run is reported, not raised; the button's dot follows the state; a click opens the
-window and runs only when the report is not current; Copy and Save give the same report; the motion check reads one plane per cube and says which steps it measured.
+window and runs only when the report is not current; Copy and Save give the same report.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-import numpy as np
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import QCoreApplication, QEvent
 from PyQt6.QtGui import QGuiApplication
@@ -38,20 +37,17 @@ try:
     from lspr_imaging_app import app_rewrite
     from lspr_imaging_app.analysis import scan_trace
     from lspr_imaging_app.analysis.check_report import to_text
-    from lspr_imaging_app.analysis.image_motion import StepMotion
     from lspr_imaging_app.analysis.trace_store import TraceStore
-    from lspr_imaging_app.panels.check_report_window import DEFAULT_SIZE, CheckReportWindow
+    from lspr_imaging_app.panels.check_report_window import CheckReportWindow
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
-    from lspr_imaging_app.panels.image.motion_presenter import MotionPresenter
     from lspr_imaging_app.panels.sensorgram.checks_group import ChecksControls
     from lspr_imaging_app.panels.sensorgram.checks_presenter import ChecksPresenter
     from lspr_imaging_app.panels.ui_state import UiStateStore
     from lspr_imaging_app.selection import data_checks_module
     from lspr_imaging_app.selection.background_run import BackgroundRun
     from lspr_imaging_app.selection.data_checks_module import CURRENT, FAILED, NOT_RUN, RUNNING, STALE, DataChecksModule
-    from lspr_imaging_app.selection.image_motion_module import ImageMotionModule
     from lspr_imaging_app.selection.cube_display_module import MODE_CUBE
-    from lspr_imaging_app.storage.ui_state_keys import CHECKS_WINDOW_NUMBERS, CHECKS_WINDOW_SIZE, MOTION_WINDOW_NUMBERS, MOTION_WINDOW_SIZE
+    from lspr_imaging_app.storage.ui_state_keys import CHECKS_WINDOW_NUMBERS, CHECKS_WINDOW_SIZE
     from lspr_imaging_app.undo import undo_manager
     from tests._qt_fonts import load_system_fonts
     from tests.integration.test_lspri_plan_bar import CENTERS, _pump, _write_dataset
@@ -149,7 +145,6 @@ class ChecksBase(unittest.TestCase):
         self.checks = DataChecksModule(
             self.m.scan_results, self.m.roi_toolbox, self.m.dataset, self.m.analysis_settings, self.m.experiment_plan, self.store
         )
-        self.motion = ImageMotionModule(self.m.dataset, self.m.experiment_plan)
         self.fits: list[int] = []
         self._real_metric_trace = scan_trace.metric_trace
 
@@ -177,7 +172,6 @@ class ChecksBase(unittest.TestCase):
     def tearDown(self) -> None:
         scan_trace.metric_trace = self._real_metric_trace
         self.checks.shutdown()
-        self.motion.shutdown()
         self.m.data_checks.shutdown()
         self.m.image_motion.shutdown()
         self.m.step_table.shutdown()
@@ -385,103 +379,6 @@ class ChecksScreenTests(ChecksBase):
             self.controls.button().click()
         self.assertTrue(self.window.isVisible())
         self.assertIn("No scan", self.window.status_text())
-
-
-class MotionTests(ChecksBase):
-    def test_every_step_is_measured_on_one_plane_per_cube(self) -> None:
-        done: list[tuple] = []
-        self.motion.finished.connect(lambda outcome, message: done.append((outcome, message)))
-        self.assertTrue(self.motion.run(604.0))  # the nearest wavelength of the dataset is 600
-        self.assertTrue(self.motion.is_running())
-        self.assertTrue(_pump(lambda: bool(done) and not self.motion.is_running()))
-        self.assertEqual(done[-1][0], "completed")
-        report = self.motion.report()
-        self.assertIn("600 nm", report.subtitle)
-        self.assertEqual(len(report.table.rows), 2)
-        self.assertEqual([row[1] for row in report.table.rows], [3, 3])
-        for row in report.table.rows:
-            self.assertLess(max(row[2:6]), 1.0)  # the images do not move in this dataset
-
-    def _motion_window(self) -> CheckReportWindow:
-        return CheckReportWindow("Image motion", size_key=MOTION_WINDOW_SIZE, numbers_key=MOTION_WINDOW_NUMBERS, ui_state=UiStateStore({}), compact=True)
-
-    def test_nothing_to_measure_is_explained_on_the_status_bar(self) -> None:
-        m2 = app_rewrite._build_modules()
-        window = self._motion_window()
-        try:
-            empty = ImageMotionModule(m2.dataset, m2.experiment_plan)
-            said: list[str] = []
-            empty.notice.connect(said.append)
-            self.assertFalse(empty.run(600.0))
-            self.assertIn("Open a dataset", said[0])
-            presenter = MotionPresenter(empty, self.row, window, lambda: 600.0)  # the same refusal through the button: a status-bar sentence, no window
-            announced: list[str] = []
-            self.row.status_message.connect(announced.append)
-            self.row.motion_button.click()
-            self.assertIn("Open a dataset", announced[-1])
-            self.assertFalse(window.isVisible())
-            self.assertFalse(presenter.task.is_active())  # nothing started
-        finally:
-            window.deleteLater()
-            m2.scan_results.shutdown()
-            m2.analysis_scan.shutdown()
-
-    def test_a_still_image_is_one_status_sentence_at_the_wavelength_on_screen_and_no_window(self) -> None:
-        window = self._motion_window()
-        on_screen = [600.0]
-        presenter = MotionPresenter(self.motion, self.row, window, lambda: on_screen[0])
-        said: list[str] = []
-        self.row.status_message.connect(said.append)
-        try:
-            done: list[tuple] = []
-            self.motion.finished.connect(lambda outcome, message: done.append((outcome, message)))
-            self.row.motion_button.click()
-            self.assertTrue(self.row.is_motion_running())  # the button is the Stop meanwhile
-            self.assertFalse(window.isVisible())  # runs in the background: nothing opens
-            self.assertTrue(_pump(lambda: bool(done) and not self.motion.is_running()))
-            self.assertFalse(self.row.is_motion_running())
-            self.assertFalse(window.isVisible())
-            self.assertEqual(len(said), 1)
-            self.assertIn("No image motion over the limits at 600 nm in 2 steps", said[0])
-            on_screen[0] = 540.0  # the next run measures the plane that is on screen then
-            self.row.motion_button.click()
-            self.assertTrue(_pump(lambda: len(done) == 2 and not self.motion.is_running()))
-            self.assertIn("540 nm", said[-1])
-            self.assertFalse(window.isVisible())
-            self.row.motion_button.click()  # start, then stop
-            self.assertTrue(self.row.is_motion_running())
-            self.row.motion_button.click()
-            self.assertTrue(_pump(lambda: len(done) == 3 and not self.motion.is_running()))
-            self.assertIn(done[-1][0], ("cancelled", "completed"))
-            self.assertIs(presenter.task.is_active(), False)
-        finally:
-            window.deleteLater()
-
-    def test_a_moving_step_opens_the_compact_report_and_says_so_on_the_status_bar(self) -> None:
-        window = self._motion_window()
-        presenter = MotionPresenter(self.motion, self.row, window, lambda: 600.0)  # kept: an unreferenced presenter is freed and its connections die
-        said: list[str] = []
-        self.row.status_message.connect(said.append)
-
-        def moving(label, cubes, read_plane, cancelled=None, on_plane=None):
-            return StepMotion(label, tuple(cubes), np.zeros((len(cubes), 2)), (0.2, 0.1), (0.5, 0.2))
-
-        try:
-            done: list[tuple] = []
-            self.motion.finished.connect(lambda outcome, message: done.append((outcome, message)))
-            with mock.patch("lspr_imaging_app.selection.image_motion_module.step_motion", moving):
-                self.row.motion_button.click()
-                self.assertTrue(_pump(lambda: bool(done) and not self.motion.is_running()))
-            self.assertTrue(window.isVisible())
-            self.assertIn("the image moves", window.findings_text())
-            self.assertTrue(window.run_button.isHidden())  # compact: the ribbon button runs it
-            self.assertLess(window.width(), DEFAULT_SIZE[0])
-            self.assertIn("over the limits in 2 of 2 steps", said[-1])
-            self.assertFalse(self.row.is_motion_running())
-            self.assertIs(presenter.task.is_active(), False)
-        finally:
-            window.close()
-            window.deleteLater()
 
 
 class WiringTests(unittest.TestCase):

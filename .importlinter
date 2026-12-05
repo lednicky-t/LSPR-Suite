@@ -95,7 +95,9 @@ source_modules =
     lspr_imaging_app.analysis.frame_reduce
     lspr_imaging_app.analysis.gaussian_compiled
     lspr_imaging_app.analysis.gaussian_fit
-    lspr_imaging_app.analysis.image_motion
+    lspr_imaging_app.analysis.motion_scan
+    lspr_imaging_app.analysis.motion_store
+    lspr_imaging_app.analysis.motion_summary
     lspr_imaging_app.analysis.metric_range
     lspr_imaging_app.analysis.order_quality
     lspr_imaging_app.analysis.provenance

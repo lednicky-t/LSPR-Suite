@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from itertools import combinations
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 
@@ -14,7 +15,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.image_tools.motion import engine
+    from lspr_imaging_app.image_tools.motion import engine, rigid
     from lspr_imaging_app.image_tools.motion.rigid import fit_rigid, rigid_matrix
     from lspr_imaging_app.progress import Cancelled
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
@@ -157,7 +158,49 @@ class MeasureFrameTests(unittest.TestCase):
         np.testing.assert_array_equal(self.base, base)
 
 
+def _one_hypothesis_at_a_time(p: np.ndarray, q: np.ndarray, o: np.ndarray, tolerance: float) -> np.ndarray:
+    """The choice of agreeing tiles written out plainly, one hypothesis after the other: what `fit_rigid` does with arrays."""
+    hypotheses = [(0.0, q[i] - p[i]) for i in range(len(p))]
+    for i, j in combinations(range(len(p)), 2):
+        a, b = p[[i, j]] - p[[i, j]].mean(axis=0), q[[i, j]] - q[[i, j]].mean(axis=0)
+        angle = float(np.arctan2(np.sum(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]), np.sum(a * b)))
+        turn = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+        hypotheses.append((angle, q[[i, j]].mean(axis=0) - o - turn @ (p[[i, j]].mean(axis=0) - o)))
+    best, used = None, None
+    for angle, shift in hypotheses:
+        matrix = rigid_matrix((shift[0], shift[1]), angle, (o[0], o[1]))
+        far = np.hypot(*(p @ matrix[:, :2].T + matrix[:, 2] - q).T)
+        inside = far <= tolerance
+        key = (int(inside.sum()), -float(np.sum(np.minimum(far, tolerance) ** 2)))
+        if best is None or key > best:
+            best, used = key, inside
+    return used
+
+
 class RigidFitTests(unittest.TestCase):
+    def test_the_array_form_chooses_the_same_tiles_as_one_hypothesis_at_a_time(self) -> None:
+        rng = np.random.default_rng(31)
+        centre = np.array((719.5, 539.5))
+        for case in range(300):
+            n = int(rng.integers(1, 14))
+            centres = rng.uniform((50, 50), (1390, 1030), (n, 2))
+            truth = rigid_matrix(tuple(rng.uniform(-5, 5, 2)), float(rng.uniform(-0.005, 0.005)), tuple(centre))
+            shifts = centres @ truth[:, :2].T + truth[:, 2] - centres + rng.normal(0, rng.choice((0.01, 0.08, 0.3)), (n, 2))
+            wild = rng.random(n) < 0.25
+            shifts[wild] = rng.uniform(-30, 30, (int(wild.sum()), 2))
+            expected = _one_hypothesis_at_a_time(centres, centres + shifts, centre, 0.15)
+            if not expected.any():
+                continue
+            np.testing.assert_array_equal(rigid._most_agreed(centres, centres + shifts, centre, 0.15), expected, err_msg=f"case {case}, {n} tiles")
+
+    def test_one_tile_and_two_tiles_at_the_same_place(self) -> None:
+        one = fit_rigid(np.array([(100.0, 100.0)]), np.array([(1.5, -2.0)]), (400.0, 200.0), 0.15)
+        np.testing.assert_allclose(one.shift, (1.5, -2.0))
+        self.assertEqual(one.angle_rad, 0.0)
+        twice = fit_rigid(np.array([(100.0, 100.0)] * 2), np.array([(0.5, 0.5)] * 2), (400.0, 200.0), 0.15)
+        np.testing.assert_allclose(twice.shift, (0.5, 0.5))
+        self.assertEqual(twice.angle_rad, 0.0)
+
     def test_tiles_that_do_not_move_with_the_others_are_left_out(self) -> None:
         centres = np.array([(x, y) for y in (100.0, 300.0) for x in (100.0, 300.0, 500.0, 700.0)])
         truth = rigid_matrix((2.0, -1.0), 0.003, (400.0, 200.0))

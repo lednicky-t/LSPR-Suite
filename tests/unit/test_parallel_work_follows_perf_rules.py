@@ -34,6 +34,7 @@ THE_PROBE = "the_probe"  # the one place that reads the machine
 REGISTERED: dict[str, tuple[str, str]] = {
     "apps/LSPRi/eva/src/lspr_imaging_app/dataset/io.py": (TUNED, "OME-Zarr export (`export.ome_zarr`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan.py": (TUNED, "analysis scan (`analysis.scan`)"),
+    "apps/LSPRi/eva/src/lspr_imaging_app/analysis/motion_scan.py": (TUNED, "image-motion check (`analysis.motion`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/trace_pool.py": (TUNED, "Sensorgram fits (`sensorgram.fits`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/image_tools/mask/feature_map_run.py": (TUNED, "Feature map (`mask.feature_map.*`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/image_tools/mask/transient_scan.py": (TUNED, "transient scan (`mask.scan.screen`)"),
