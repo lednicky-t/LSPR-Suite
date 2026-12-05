@@ -151,6 +151,21 @@ class ImageMotionTests(unittest.TestCase):
         self.assertEqual(still.flagged, [])
         self.assertIsNone(step_motion("s", [0, 1], lambda c: base))  # too few cubes
 
+    def test_measuring_changes_no_frame_and_the_reference_does_not_wear_off(self) -> None:
+        # `cv2.phaseCorrelate` writes its window into the arrays it is given when the size needs no FFT padding (128 x 160 is such a size).
+        # The reference was windowed again for every cube, so the same frame measured differently the later it came.
+        rng = np.random.default_rng(2)
+        base = rng.random((128, 160)).astype(np.float32)
+        moved = np.roll(base, (1, 3), axis=(0, 1)) + 0.2 * rng.random((128, 160)).astype(np.float32)
+        frames = [base] + [moved] * 6
+        untouched = (base.copy(), moved.copy())
+        shifts = frame_shifts(frames)
+        motion = step_motion("s", range(len(frames)), lambda c: frames[c])
+        np.testing.assert_array_equal(base, untouched[0])
+        np.testing.assert_array_equal(moved, untouched[1])
+        np.testing.assert_array_equal(shifts[1:], np.tile(shifts[1], (6, 1)))
+        np.testing.assert_array_equal(motion.shifts_px, shifts)
+
 
 if __name__ == "__main__":
     unittest.main()
