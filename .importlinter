@@ -105,10 +105,13 @@ source_modules =
     lspr_imaging_app.analysis.response_shape
     lspr_imaging_app.analysis.scan
     lspr_imaging_app.analysis.scan_arrays
+    lspr_imaging_app.analysis.scan_carry
     lspr_imaging_app.analysis.scan_fingerprint
     lspr_imaging_app.analysis.scan_jobs
     lspr_imaging_app.analysis.scan_mask_marks
+    lspr_imaging_app.analysis.scan_neighbours
     lspr_imaging_app.analysis.scan_pool
+    lspr_imaging_app.analysis.scan_scope
     lspr_imaging_app.analysis.scan_store
     lspr_imaging_app.analysis.settings
     lspr_imaging_app.analysis.signal_map

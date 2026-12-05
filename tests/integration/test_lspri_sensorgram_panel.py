@@ -862,6 +862,22 @@ class SensorgramPanelTests(unittest.TestCase):
         self.assertEqual(len(self.panel._plot._items), items_current + 1)  # a mark set over the (still drawn) line
         self.assertIn("6 of 6 cubes OUT OF DATE", self.panel._status.text())
 
+    def test_each_line_is_marked_by_its_own_rois_also_across_an_axis_break(self) -> None:
+        """2026-12-04: the plot takes one out-of-date array per line; a line with none gets no mark."""
+        self._open_and_scan()
+        self.m.selection.set_roi_selection({1, 2})
+        self._wait_drawn(2)
+        results = self.m.scan_results
+        real = results.stale_cubes
+        with mock.patch.object(results, "stale_cubes", lambda roi_ids=None: frozenset() if roi_ids is not None and 2 not in roi_ids else frozenset({1, 4})):
+            self.panel._draw_last()
+            per_line, union = self.panel._stale_masks(self.panel._last[0].stored, self.panel._last[1])
+            self.assertEqual([int(m.sum()) for m in per_line], [0, 2])
+            self.assertEqual(int(union.sum()), 2)
+            self.assertEqual(len(self._stale_mark_items()), 1)
+            self.assertIn("2 of 6 cubes OUT OF DATE", self.panel._status.text())
+        self.assertIs(results.stale_cubes.__func__, real.__func__)
+
     def _stale_mark_items(self) -> list:
         """The drawn out-of-date marks: the grey diamond scatter items (a shape no mask mark uses)."""
         return [item for item in self.panel._plot._items if hasattr(item, "opts") and item.opts.get("symbol") == "d"]

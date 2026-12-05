@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -94,6 +95,18 @@ class DrawnLayoutTest(_Case):
         np.testing.assert_allclose(y, (600.0 + 0.1 * X)[~bm.inside(X)])  # y travels with its x: nothing is shifted or resampled
         self.assertTrue(np.all(np.diff(x) > 0))
         self.assertAlmostEqual(float(x[list(data_x).index(60.0)] - x[list(data_x).index(30.0)]), bm.gap)  # the two ends of the break are a gap apart
+
+    def test_one_out_of_date_array_per_line_loses_the_same_points(self) -> None:
+        """2026-12-04: each line is marked by its own ROIs, so the plot takes a list of arrays."""
+        first, second = _series(), _series()
+        second = replace(second, key="roi:2", label="ROI 2")
+        stale = [np.zeros(100, dtype=bool), np.zeros(100, dtype=bool)]
+        stale[1][[10, 40, 80]] = True
+        plot = self._plot()
+        plot.show_series([first, second], stale=stale)
+        marks = [part for part in plot._svg_parts if part.layer == "Out-of-date marks"]
+        self.assertEqual([part.name for part in marks], ["ROI 2"])
+        self.assertEqual(sorted(plot._breaks.inverse(np.asarray(marks[0].item.getData()[0])).round().tolist()), [10, 80])
 
     def test_the_lines_given_are_not_modified(self) -> None:
         series = _series()

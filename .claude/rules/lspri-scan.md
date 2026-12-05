@@ -18,7 +18,7 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 ## Cell hash and stored numbers
 
 - **Bump `SCAN_ALGORITHM_VERSION` when a change can alter a stored number.**
-- Keep "same hash => same numbers" (`tests/unit/test_lspri_scan_local_mask_keys.py`). Anything that makes one ROI's pixels depend on another ROI goes into `frame_reduce.local_roi_keys` and `ring_reach_matrix` (shared with `build_subset_layout`). The hash falls back to whole layout / whole mask when background removal uses ROIs or masks (`masks_are_global`), with no mask resolver, and for free-form ROIs.
+- Keep "same hash => same numbers" (`tests/unit/test_lspri_scan_local_mask_keys.py`). Anything that makes one ROI's pixels depend on another ROI goes into `frame_reduce.local_roi_keys` and `ring_reach_matrix` (shared with `build_subset_layout`; `scan_neighbours` uses the same `ring_reaches`). The hash falls back to whole layout / whole mask when background removal uses ROIs or masks (`masks_are_global`), with no mask resolver, and for free-form ROIs.
 - Circle ring radii come only from `roi_shapes.ring_radii` (the hash holds float64 bytes: one ulp makes a cell stale). Circle pixels / numbers / radii are pinned bit for bit by `tests/unit/test_lspri_scan_circle_golden.py`; only `golden_rois()` may change, a moved pin needs the maintainer.
 - Never remove `stamped_by_previous_formula` recognition (`ScanStore.restamp`) without a migration (old files would rescan every masked cube).
 - Scan file schema `lspri_scan` 1.1 (has `n_masked` for the Sensorgram mask marks); older files are replaced by a rescan.
@@ -38,7 +38,8 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 
 ## Analysis rules
 
-- A scan runs **only** on explicit action (Update, Complete scan); selection or navigation never computes ("not yet analyzed").
+- A scan runs **only** on explicit action (Update, Complete scan); selection or navigation never computes ("not yet analyzed"). With ROIs selected both cover those only, plus their linked references (`analysis/scan_scope.py`), plus the ROIs the selected ones' edit put out of date (`analysis/scan_neighbours.py`; only those rows are written); with none selected, all. **Out-of-date marks are per ROI**: a display asks `ScanResultsModule.stale_cubes(its ROI ids)` / `stale_rois`, never the whole-cube answer for a subset. Ticked "Follow the cube range" limits both to the Range's cubes through `ScanTask.start(compute_cubes=)`, never `cubes=` (that restricts the plan, so a changed ROI list would drop the other cubes' results); the wavelength range is never applied to a scan.
+- **An added, deleted or reordered ROI keeps the other ROIs' numbers**: a cell is carried into the new file only when its stored hash, remade under the old id and row, matches (`analysis/scan_carry.py`); never carry by geometry or id alone (`docs/scan_selection_and_carry_2026-12-04.md`).
 - Any change to a cell's inputs recomputes that cell; no materiality or pixel-selection comparison.
 - Formula, Fit method, Metric settings are **never** stored or put in provenance; recomputed live. One approved exception (2026-11-28): the Sensorgram's fitted traces have a **disk copy** `sensorgram_traces.npz` beside `scan.h5` (`analysis/trace_disk_cache.py`): a start-up speed-up only, one scan and one setup, traces used only when `scan_trace.scan_fingerprint` (every array a trace is read from) and the setup (incl. the fit modules' source hash) are equal; `scan.h5` is untouched. A change outside the hashed fit modules that alters a trace needs `CACHE_VERSION` bumped.
 - One `scan.h5` per session (`analysis/scan_store.py`).

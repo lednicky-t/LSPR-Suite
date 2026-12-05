@@ -186,6 +186,16 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         self.assertTrue(_pump(lambda: bool(self.m.scan_results.stale_cubes())), "the role change did not make the cells out of date")
         self.assertEqual(len(self.m.scan_results.stale_cubes()), 3)
 
+    def test_a_sample_is_out_of_date_when_its_linked_reference_is(self) -> None:
+        self._open_and_scan()
+        self.m.roi_toolbox.link_references([1], [3])
+        self._settle_pairing()
+        self.m.roi_toolbox.move_roi(3, 16.0, 50.0)  # the reference only
+        results = self.m.scan_results
+        self.assertTrue(_pump(lambda: bool(results.stale_cubes((3,)))))
+        self.assertEqual(len(results.stale_cubes((1,))), 3)  # ROI 1 is measured against it
+        self.assertEqual(results.stale_cubes((2,)), frozenset())  # ROI 2 is not
+
     def test_a_scan_with_no_reference_roi_is_handed_over_as_it_is(self) -> None:
         self._open_and_scan(reference=())
         self.assertIs(self.m.scan_results.stored(), self._raw())  # nothing copied for a session that never used the feature

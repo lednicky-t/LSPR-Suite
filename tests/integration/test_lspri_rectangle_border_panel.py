@@ -12,15 +12,17 @@ On the real Image panel (offscreen), driven through the gesture object and hand-
 
 from __future__ import annotations
 
+import gc
 import sys
 import tempfile
+import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, Qt
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -116,8 +118,18 @@ class RectangleBorderPanelTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.panel._roi_overlay.reference.visible = True
+        for thread in threading.enumerate():  # the Export tab reads one plane on a thread and reports back to the panel
+            if thread.name == "export-shape-probe":
+                thread.join(10.0)
         self.panel._renderer.stop()
-        self.panel.close()
+        # Destroy the panel now, here. Left alone (it was until 2026-12-05) the panels of earlier tests wait for the cyclic garbage
+        # collector and are destroyed in one go inside a later test's event loop, which crashes Qt natively (access violation; seen on the
+        # committed source too, depending only on when the collector happens to run). Same cure as `test_lspri_rewrite_chromatic_tab.py`.
+        self.panel.hide()
+        self.panel.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        QCoreApplication.processEvents()
+        gc.collect()
         self._tmp.cleanup()
         undo_manager.clear()
 

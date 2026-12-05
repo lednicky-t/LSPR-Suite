@@ -832,6 +832,42 @@ class SpectraPanelTests(unittest.TestCase):
         self.assertTrue(_pump(lambda: self.m.scan_results.is_cube_current(1) is False))  # the ROI list changed: everything is out of date
         self.assertTrue(_pump(lambda: "ROIs changed" in self.m.scan_results.stale_reason()))
 
+    def _open_and_scan_two_rois_far_apart(self) -> None:
+        self.m.dataset.load_dataset(_write_dataset(self.root))
+        self.m.roi_toolbox.add_roi(12.0, 12.0, sample_diameter_px=6.0)
+        self.m.roi_toolbox.add_roi(65.0, 50.0, sample_diameter_px=6.0)
+        self.finished.clear()
+        self.workflow.run_button.click()
+        self.assertTrue(_pump(lambda: bool(self.finished)))
+        self.assertTrue(_pump(lambda: self.m.scan_results.stale_cubes() == frozenset()))
+
+    def test_only_the_roi_that_is_out_of_date_is_marked_and_a_plot_without_it_is_not(self) -> None:
+        self._open_and_scan_two_rois_far_apart()
+        self.m.selection.set_cube(1)
+        self.m.selection.set_roi_selection({1, 2})
+        self._wait_drawn(2)
+        self.m.roi_toolbox.move_roi(2, 64.0, 50.0)
+        self.assertTrue(_pump(lambda: self.m.scan_results.is_cube_current(1) is False))
+        self.assertEqual(self.m.scan_results.is_cube_current(1, (1,)), True)
+        self.assertEqual(self.m.scan_results.stale_rois(1, (1, 2)), (2,))
+        self.assertTrue(_pump(lambda: "ROI 2 OUT OF DATE" in self.panel._status.text()))
+        self.assertEqual(self.panel._plot._last_draw[2], frozenset({2}))  # only its spectrum is drawn faint
+        self.m.selection.set_roi_selection({1})
+        self.assertTrue(_pump(lambda: len(self.panel._last[1]) == 1 and "OUT OF DATE" not in self.panel._status.text()))
+        self.assertEqual(self.panel._plot._last_draw[2], frozenset())
+        # the Update button answers for the selection too, and says there is more elsewhere
+        self.assertTrue(_pump(lambda: self.workflow.out_of_date() == 0))
+        self.assertIn("out of date for other ROIs only", self.workflow.run_button.toolTip())
+        self.m.selection.set_roi_selection({2})
+        self.assertEqual(self.workflow.out_of_date(), 3)
+
+    def test_a_roi_added_far_away_does_not_mark_the_others(self) -> None:
+        self._open_and_scan_two_rois_far_apart()
+        new_id = self.m.roi_toolbox.add_roi(40.0, 12.0, sample_diameter_px=6.0)
+        self.assertTrue(_pump(lambda: self.m.scan_results.is_cube_current(1) is False))  # the file must be made again
+        self.assertEqual(self.m.scan_results.is_cube_current(1, (1, 2)), True)
+        self.assertEqual(self.m.scan_results.stale_rois(1, (1, 2, new_id)), (new_id,))
+
     def test_after_a_new_scan_the_panel_shows_the_new_numbers_again_as_current(self) -> None:
         self._open_and_scan()
         self.m.selection.set_roi_selection({1})

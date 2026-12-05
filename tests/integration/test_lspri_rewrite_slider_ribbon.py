@@ -271,7 +271,7 @@ class SliderRibbonTest(unittest.TestCase):
         dividers = [
             frame for frame in ribbon.findChildren(QFrame) if frame.frameShape() == QFrame.Shape.VLine and frame.isVisibleTo(ribbon)
         ]
-        self.assertEqual(len(dividers), 5, "2 inside the frame tools (Reference | Ignore | Dark) + 3 between the groups")
+        self.assertEqual(len(dividers), 6, "2 inside the frame tools (Reference | Ignore | Dark) + 4 between the groups")
         icon = self.tools._go_ref
         for divider in dividers:
             self.assertAlmostEqual(centre_y(divider), centre_y(icon), delta=1.0)

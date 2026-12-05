@@ -33,7 +33,7 @@ try:
     from lspr_imaging_app.analysis.scan_pool import WarmPool
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.panels.image.analysis_tab import COMPLETE_TEXT, UPDATE_TEXT, AnalysisTab
+    from lspr_imaging_app.panels.image.analysis_tab import COMPLETE_TEXT, FOLLOW_TEXT, UPDATE_TEXT, AnalysisTab
     from lspr_imaging_app.startup_tracker import STARTUP_TASK_ID, StartupStep, StartupTracker
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -181,11 +181,13 @@ class ScanRowTests(unittest.TestCase):
         self.row.run_requested.connect(asked.append)
         menu = self.row.context_menu()
         self.addCleanup(menu.deleteLater)
-        self.assertEqual([action.text() for action in menu.actions()], [UPDATE_TEXT, COMPLETE_TEXT])
-        self.assertTrue(all(not action.icon().isNull() for action in menu.actions()))
-        for action in menu.actions():
+        entries = [action for action in menu.actions() if not action.isSeparator()]
+        self.assertEqual([action.text() for action in entries], [UPDATE_TEXT, COMPLETE_TEXT, f"{FOLLOW_TEXT} (no cube range set)"])
+        self.assertTrue(all(not action.icon().isNull() for action in entries))
+        for action in entries[:2]:
             action.trigger()
         self.assertEqual(asked, [True, False])  # True = only what is out of date
+        self.assertTrue(entries[2].isCheckable() and not entries[2].isChecked())  # off by default
 
     def test_moving_a_roi_makes_the_next_update_read_again(self) -> None:
         self._open_dataset()
@@ -195,6 +197,67 @@ class ScanRowTests(unittest.TestCase):
         self._press_update()
         self._wait_finished()
         self.assertIn("scanned in", self.row.status_text())
+
+    def test_with_rois_selected_update_and_complete_scan_cover_those_only(self) -> None:
+        self._open_dataset()
+        self.m.selection.set_roi_selection({2})
+        self.assertIn("Limited to 1 selected ROI.", self.row.run_button.toolTip())
+        menu = self.row.context_menu()
+        self.addCleanup(menu.deleteLater)
+        self.assertEqual([a.text() for a in menu.actions()][:2], [f"{UPDATE_TEXT} (1 selected ROI)", f"{COMPLETE_TEXT} (1 selected ROI)"])
+        self._press_update()
+        self._wait_finished()
+        self.assertIn("limited to 1 selected", self.row.status_text())
+        stored = scan_store.read_scan(self._scan_file())
+        self.assertTrue((stored.cell_hash[:, 1] != 0).all())
+        self.assertFalse((stored.cell_hash[:, 0] != 0).any())
+        self.m.selection.set_roi_selection(set())  # nothing selected: every ROI
+        self.assertNotIn("Limited to", self.row.run_button.toolTip())
+        self._press_update()
+        self._wait_finished()
+        self.assertTrue((scan_store.read_scan(self._scan_file()).cell_hash != 0).all())
+
+    def _follow_entry(self):
+        menu = self.row.context_menu()
+        self.addCleanup(menu.deleteLater)
+        return next(action for action in menu.actions() if action.text().startswith(FOLLOW_TEXT))
+
+    def test_ticked_to_follow_the_range_a_scan_reads_its_cubes_only(self) -> None:
+        self._open_dataset()
+        self.m.selection.set_cube_range((1, 2))
+        self.m.selection.set_wavelength_range((550.0, 600.0))
+        self.assertNotIn("Limited to", self.row.run_button.toolTip())  # a range alone does not limit the scan
+        self._follow_entry().trigger()
+        self.assertTrue(self.ui_state.get("analysis/follow_range"))
+        self.assertIn("Limited to cubes 1 to 2", self.row.run_button.toolTip())
+        self.assertEqual(self._menu_entry(f"{UPDATE_TEXT} (cubes 1-2)").isEnabled(), True)
+        self._press_update()
+        self._wait_finished()
+        self.assertIn("limited to the 2 cubes of the range", self.row.status_text())
+        stored = scan_store.read_scan(self._scan_file())
+        self.assertEqual((stored.cell_hash != 0).all(axis=1).tolist(), [False, True, True])
+        self.assertEqual(stored.wavelength_nm, (500.0, 550.0, 600.0))  # the wavelength range is not the scan's
+        _pump(lambda: self.row.out_of_date() == 0, 20.0)  # the face answers for the range
+        self.assertEqual(self.row._run_caption.text(), "Up to date")
+        self.assertIn("1 cube outside the range out of date", self.row.run_button.toolTip())
+        self.finished.clear()
+        self._menu_entry(f"{COMPLETE_TEXT} (cubes 1-2)").trigger()
+        self._wait_finished()
+        self.assertFalse((scan_store.read_scan(self._scan_file()).cell_hash[0] != 0).any())
+        self._follow_entry().trigger()  # tick off: every cube, whatever the range
+        self.assertFalse(self.ui_state.get("analysis/follow_range"))
+        _pump(lambda: self.row.out_of_date() == 1, 20.0)  # the reloaded file is checked again on a thread
+        self.assertEqual(self.row.out_of_date(), 1)
+        self._press_update()
+        self._wait_finished()
+        self.assertTrue((scan_store.read_scan(self._scan_file()).cell_hash != 0).all())
+
+    def test_the_follow_tick_is_restored_and_does_nothing_without_a_range(self) -> None:
+        row = AnalysisTab()
+        self.addCleanup(row.deleteLater)
+        app_rewrite._wire_analysis_scan(self.m, row, UiStateStore({"analysis/follow_range": True}))
+        self.assertTrue(row.follows_range())
+        self.assertEqual(row.scope_line(), "")
 
     def test_stop_cancels_through_the_row(self) -> None:
         self._open_dataset()

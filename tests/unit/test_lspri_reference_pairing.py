@@ -119,7 +119,7 @@ class SingleLinkedReferenceTests(unittest.TestCase):
         self.assertEqual(int(paired.stored.n_valid[:, 0, :, REFERENCE].sum()), 0)
         self.assertFalse((paired.stored.cell_hash != 0).any())
         self.assertIn("7", paired.problems[1])
-        self.assertIn("scan again", paired.problems[1])
+        self.assertIn("press Update", paired.problems[1])
 
 
 class PoolingTests(unittest.TestCase):
