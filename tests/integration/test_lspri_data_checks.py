@@ -395,7 +395,7 @@ class WiringTests(unittest.TestCase):
         )
         try:
             checks = app_rewrite._wire_data_checks(window, m, panel, ui_state)
-            motion = app_rewrite._wire_image_motion(window, m, row, ui_state)
+            motion = app_rewrite._wire_image_motion(window, m, row, ui_state, panel)
             self.assertFalse(hasattr(row, "motion_wavelength"))  # no box since 2026-11-10: the plane on screen is measured
             m.data_checks.set_pair(3)
             self.assertEqual(ui_state.get("sensorgram/checks_pair"), 3)

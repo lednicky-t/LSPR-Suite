@@ -2,11 +2,13 @@
 Real modules on a small dataset with a known motion (`tests/_motion_dataset.py`), measured in this process.
 
 Checked: the quick check reads the wavelength on screen, the full check every frame; the result is saved in the session and read back; the window
-shows the shift, the events and the table and goes to a clicked frame; it opens on its own only when something moved; Stop; refusals say why.
+shows the shift, the events and the table and goes to a clicked frame; it opens on its own only when something moved; Stop; refusals say why; its
+plots carry the Sensorgram's plan bar and follow its settings and the experiment steps.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import tempfile
@@ -16,7 +18,7 @@ from unittest import mock
 
 import numpy as np
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QCoreApplication, QEvent
+from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, Qt
 from PyQt6.QtGui import QGuiApplication
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
@@ -32,9 +34,15 @@ _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 try:
     from lspr_imaging_app import app_rewrite
     from lspr_imaging_app.analysis import motion_store, motion_summary
+    from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation
     from lspr_imaging_app.panels.image.analysis_tab import MOTION_FULL_TEXT, MOTION_QUICK_TEXT, MOTION_SHOW_TEXT, AnalysisTab
+    from lspr_imaging_app.panels.motion_plot_units import PlotUnits
+    from lspr_imaging_app.panels.motion_problems import NONE_TEXT, PROBLEMS
+    from lspr_imaging_app.panels.motion_step_view import JITTER, RANGE
+    from lspr_imaging_app.panels.sensorgram import SensorgramPanel
+    from lspr_imaging_app.plan import bar_model as bm
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.storage.ui_state_keys import MOTION_WINDOW_NUMBERS, MOTION_WINDOW_SIZE
+    from lspr_imaging_app.storage.ui_state_keys import MOTION_WINDOW_SIZE, MOTION_WINDOW_VIEW
     from lspr_imaging_app.undo import undo_manager
     from tests import _motion_dataset as made
     from tests._qt_fonts import load_system_fonts
@@ -66,7 +74,12 @@ class MotionAppBase(unittest.TestCase):
         self.row = AnalysisTab()
         self.window_host = QtWidgets.QMainWindow()
         self.ui_state = UiStateStore({})
-        self.presenter = app_rewrite._wire_image_motion(self.window_host, self.m, self.row, self.ui_state)
+        self.sensorgram = SensorgramPanel(
+            self.m.scan_results, self.m.roi_toolbox, self.m.dataset, self.m.selection, self.m.analysis_settings, self.m.cube_display,
+            trace_in_process=False, mask=self.m.mask, experiment_plan=self.m.experiment_plan,
+        )
+        self.bar_controls = self.sensorgram._steps.plan_controls  # the Sensorgram's "Steps" menu
+        self.presenter = app_rewrite._wire_image_motion(self.window_host, self.m, self.row, self.ui_state, self.sensorgram)
         self.window = self.presenter.window()
         self.said: list[str] = []
         self.row.status_message.connect(self.said.append)
@@ -77,6 +90,7 @@ class MotionAppBase(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.window.close()
+        self.sensorgram.shutdown()
         self.motion.shutdown()
         self.m.data_checks.shutdown()
         self.m.step_table.shutdown()
@@ -84,6 +98,7 @@ class MotionAppBase(unittest.TestCase):
         self.m.scan_results.shutdown()
         self.window_host.deleteLater()  # the motion window and its plot are its children: destroyed by Qt, here and now (see the plan bar tests)
         self.row.deleteLater()
+        self.sensorgram.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self._tmp.cleanup()
         undo_manager.clear()
@@ -168,12 +183,32 @@ class ModuleTests(MotionAppBase):
         self.assertIn("rotate, flip or crop", self.motion.stale_reason())
         self.assertIn("Out of date", self.window.status_text())
 
-    def test_the_reference_cube_can_be_chosen(self) -> None:
+    def test_with_a_chromatic_correction_the_reference_is_its_cube_and_the_checks_run(self) -> None:
+        """Both the button and the window raised on a fitted correction (2026-12-05): no fitted model was ever there in a test."""
+        self.load()
+        points = ((60.0, 50.0), (250.0, 60.0), (150.0, 190.0))
+        marks = [
+            ChromaticLandmarkObservation(i, 2, w, x + 1.1 * k, y + 0.6 * k)
+            for k, w in enumerate(made.WAVELENGTHS)
+            for i, (x, y) in enumerate(points, 1)
+        ]
+        keys = [(c, w) for c in made.CUBES for w in made.WAVELENGTHS]
+        self.m.chromatic.apply_automatic_result(sample_image_count=3, reference_key=(2, 570.0), observations=marks, image_keys=keys)
+        self.assertEqual(self.motion.reference_cube(), (2, "the cube of the chromatic correction"))
+        self.presenter.open()
+        self.assertIn("cube 2 (the cube of the chromatic correction)", self.window.quick_button.toolTip())
+        self.window.quick_button.click()
+        self.wait()
+        self.assertEqual(self.done[-1][0], "completed", self.done[-1])
+        self.assertEqual(self.motion.view().result.run.reference_cube, 2)
+
+    def test_the_reference_is_else_the_cube_of_the_stored_reference_frame(self) -> None:
         self.load()
         self.assertEqual(self.motion.reference_cube(), (0, "the first cube"))
         self.presenter.open()
-        self.window.reference_box.setValue(made.JUMP_CUBE)
-        self.assertEqual(self.motion.reference_cube(), (made.JUMP_CUBE, "your choice"))
+        self.m.reference_frame.set_manual_frame(made.JUMP_CUBE, 570.0)
+        self.assertEqual(self.motion.reference_cube(), (made.JUMP_CUBE, "the cube of the reference frame"))
+        self.assertIn(f"cube {made.JUMP_CUBE} (the cube of the reference frame)", self.window.quick_button.toolTip())
         self.check(motion_store.QUICK)
         run = self.motion.view().result.run
         self.assertEqual(run.reference_cube, made.JUMP_CUBE)
@@ -232,24 +267,167 @@ class WindowTests(MotionAppBase):
         self.check(motion_store.FULL)
         self.presenter.open()
 
-    def test_the_window_shows_the_shift_the_events_and_the_steps(self) -> None:
+    def test_the_window_shows_the_shift_the_problems_and_the_steps(self) -> None:
         x, y = self.window.curve_y.getData()
         np.testing.assert_array_equal(x, made.CUBES)
         self.assertAlmostEqual(float(y[made.JUMP_CUBE]), made.JUMP_SHIFT[1], delta=0.08)
         events = self.motion.view().events
-        self.assertEqual(self.window.events.rowCount(), len(events))
-        self.assertEqual(self.window.table.rowCount(), 2)
+        table = self.window.problems.table
+        self.assertEqual(table.rowCount(), len(events))
+        row = next(i for i, e in enumerate(events) if e.kind == motion_summary.FRAME)
+        cells = [table.item(row, column).text() for column in range(4)]
+        self.assertEqual(cells[:3], ["One frame out of place", str(made.FRAME_KEY[0]), "600 nm"])
+        self.assertAlmostEqual(float(cells[3]), made.FRAME_SHIFT[0], delta=0.1)
+        back = next(i for i, e in enumerate(events) if e.kind == motion_summary.BACK)
+        self.assertEqual([table.item(back, c).text() for c in (0, 2)], [PROBLEMS[motion_summary.BACK][0], "whole cube"])
         self.assertIn("Full check", self.window.status_text())
         self.assertTrue(self.window.show_quick.isHidden())  # only one result: nothing to switch between
 
     def test_a_click_on_an_event_or_in_the_plot_shows_that_frame(self) -> None:
         events = self.motion.view().events
         row = next(i for i, e in enumerate(events) if e.kind == motion_summary.FRAME)
-        self.window.events.cellClicked.emit(row, 0)
+        self.window.problems.table.cellClicked.emit(row, 0)
         self.assertEqual((self.m.selection.current_cube(), self.m.selection.current_wavelength()), made.FRAME_KEY)
         self.window.go_to_nearest(2.8)
         self.assertEqual((self.m.selection.current_cube(), self.m.selection.current_wavelength()), (3, made.FRAME_KEY[1]))
         self.assertEqual(self.window.cursor.value(), 3.0)
+
+    def test_the_per_step_view_draws_range_and_jitter_with_their_limits(self) -> None:
+        self.window.view_buttons["steps"].click()
+        self.assertIs(self.window.plot_stack.currentWidget(), self.window.step_view)
+        self.assertEqual(self.ui_state.get(MOTION_WINDOW_VIEW), "steps")
+        steps = self.motion.view().steps
+        rows = self.motion.view().report.table.rows
+        self.assertEqual([(s.label, s.cubes, *s.jitter_px, *s.range_px) for s in steps], [tuple(r[:6]) for r in rows])  # the report's numbers
+        view = self.window.step_view
+        for quantity, limit in ((RANGE, motion_summary.DRIFT_LIMIT_PX), (JITTER, motion_summary.JITTER_LIMIT_PX)):
+            self.assertEqual(len(view.bars[quantity]), len(steps))
+            self.assertEqual([line.value() for line in view.limit_lines[quantity]], [limit])
+        moved = steps[1]  # cubes 3 - 5, with the jump
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], moved.range_px)
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["x0"][0], moved.first_cube + 0.08 * 3)  # a cube covers N .. N+1, as on the plan bar
+        over = [pen.width() == 2 for pen in view.bars[RANGE][1].opts["pens"]]
+        self.assertEqual(over, [v > motion_summary.DRIFT_LIMIT_PX for v in moved.range_px])
+        self.assertIn("3-5", view.bars[RANGE][1].toolTip())
+
+        self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
+        self.m.geometry.apply_measurement_calibration(250.0, 0.0)
+        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [2.5 * motion_summary.DRIFT_LIMIT_PX])
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], 2.5 * np.array(moved.range_px))
+        self.assertEqual(view.plots[RANGE].getPlotItem().getAxis("left").labelText, "Range (µm)")
+        self.assertEqual(self.window.problems.table.horizontalHeaderItem(3).text(), "Moved by (µm)")
+        self.m.cube_display.set_mode("time")
+        self.assertEqual(view.plots[JITTER].getPlotItem().getAxis("bottom").labelText, "Time (s)")
+        start, last = (self.m.dataset.cube_start_seconds(c) for c in (moved.first_cube, moved.last_cube))
+        end = last + made.CUBE_MS / 1000.0  # no cube after the last one: the usual cube length
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["x1"][1], end - 0.08 * (end - start))
+        self.assertEqual(self.window.problems.table.horizontalHeaderItem(1).text(), "Time (s)")
+
+    def _bars(self) -> list:
+        return [self.window.step_bar, *(self.window.step_view.step_bars[q] for q in (RANGE, JITTER))]
+
+    def test_every_plot_carries_the_sensorgrams_plan_bar_and_follows_its_settings(self) -> None:
+        for bar in self._bars():
+            self.assertTrue(bar.item.is_shown())
+            self.assertTrue(bar.item.is_locked())  # steps are edited on the Sensorgram: a click here goes to a cube
+            self.assertEqual([(s.text, s.x_start) for s in bar.item.steps()], [("H2O", 0.0), ("EG", 3.0)])
+            self.assertEqual(bar.item.settings(), self.bar_controls.settings())
+        colours = [s.color for s in self.window.step_bar.item.steps()]
+        self.assertEqual(colours, [s.color for s in self.sensorgram.plan_bar_on(made.CUBES, made.CUBES)[0]])
+        _pump(lambda: False, 0.1)
+        self.assertGreater(self.window.plot.getPlotItem().vb.viewRange()[1][1], float(np.nanmax(self.window.curve_x.yData)))  # room for the bar at the top
+
+        self.bar_controls._height.setValue(bm.HEIGHT_FULL)
+        self.assertTrue(all(bar.item.settings().is_full for bar in self._bars()))
+        self.bar_controls._show.setChecked(False)
+        self.assertFalse(any(bar.item.is_shown() for bar in self._bars()))
+        self.assertTrue(self.window.plot.getPlotItem().vb.autoRangeEnabled()[1])  # the room is given back
+        self.bar_controls._show.setChecked(True)
+        self.assertTrue(all(bar.item.is_shown() for bar in self._bars()))
+
+        self.m.cube_display.set_mode("time")
+        seconds = self.m.dataset.cube_start_seconds(3)
+        for bar in self._bars():
+            self.assertAlmostEqual(bar.item.steps()[1].x_start, seconds, places=6)
+
+    def test_a_hover_over_the_bar_gives_the_steps_text(self) -> None:
+        _pump(lambda: False, 0.1)
+        bar = self.window.step_bar
+        view_box = self.window.plot.getPlotItem().vb
+        top = view_box.viewRange()[1][1]
+        at = view_box.mapViewToScene(QPointF(1.0, top - 0.001 * (top - view_box.viewRange()[1][0])))
+        bar._on_mouse_moved(at)
+        self.assertIn("H2O", bar.item.toolTip())
+        bar._on_mouse_moved(view_box.mapViewToScene(QPointF(1.0, 0.0)))
+        self.assertEqual(bar.item.toolTip(), "")
+
+    def test_an_edited_step_renames_the_bar_and_regroups_the_numbers(self) -> None:
+        series = self.motion.view().series
+        view_box = self.window.plot.getPlotItem().vb
+        view_box.setYRange(-5.0, 5.0, padding=0)  # the user's zoom
+        self.m.experiment_plan.set_label(1, "EG 10 %")
+        self.assertEqual(self.window.step_bar.item.steps()[1].text, "EG 10 %")  # at once
+        self.assertTrue(_pump(lambda: self.motion.view().steps[1].label == "2: EG 10 %"))
+        self.assertIs(self.motion.view().series, series)  # nothing measured again
+        self.assertEqual(self.motion.view().report.table.rows[1][0], "2: EG 10 %")
+        self.assertIn("EG 10 %", self.window.step_view.bars[RANGE][1].toolTip())
+        np.testing.assert_allclose(view_box.viewRange()[1], [-5.0, 5.0])  # the same shifts: the zoom stays
+
+    def test_unequal_calibration_still_gives_one_limit_line_and_the_same_verdicts(self) -> None:
+        view = self.window.step_view
+        marked = [[pen.width() for pen in bar.opts["pens"]] for bar in view.bars[RANGE]]
+        self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 100.0)
+        self.m.geometry.apply_measurement_calibration(250.0, 265.0)
+        um = self.m.geometry.settings()
+        self.assertNotAlmostEqual(um.microns_per_pixel_x, um.microns_per_pixel_y)
+        mean = (um.microns_per_pixel_x + um.microns_per_pixel_y) / 2.0
+        np.testing.assert_allclose([line.value() for line in view.limit_lines[RANGE]], [mean * motion_summary.DRIFT_LIMIT_PX])
+        self.assertEqual([[pen.width() for pen in bar.opts["pens"]] for bar in view.bars[RANGE]], marked)  # judged in pixels, as before
+        self.assertIn("mean of the x and y calibration", view.bars[RANGE][1].toolTip())
+        self.m.geometry.set_display_units("px")
+        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [motion_summary.DRIFT_LIMIT_PX])
+        self.assertNotIn("calibration", view.bars[RANGE][1].toolTip())
+
+    def test_a_result_with_nothing_wrong_says_so(self) -> None:
+        view = self.motion.view()
+        self.window.problems.set_view(dataclasses.replace(view, events=()), PlotUnits())
+        self.assertEqual(self.window.problems.title.text(), NONE_TEXT)
+        self.assertTrue(self.window.problems.table.isHidden())
+
+    def test_a_double_click_on_an_axis_label_switches_the_apps_units(self) -> None:
+        plot = self.window.plot.getPlotItem()
+        self.window.resize(760, 640)
+        _pump(lambda: False, 0.1)
+
+        def double_click(name: str) -> None:
+            at = plot.getAxis(name).label.sceneBoundingRect().center()
+            self.window._on_plot_clicked(mock.Mock(button=lambda: Qt.MouseButton.LeftButton, double=lambda: True, scenePos=lambda: at))
+
+        double_click("left")  # no calibration yet: said, nothing changes
+        self.assertIn("calibration", self.said[-1])
+        self.assertEqual(plot.getAxis("left").labelText, "Shift (px)")
+        before = np.array(self.window.curve_y.getData()[1])
+        self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
+        self.m.geometry.apply_measurement_calibration(250.0, 0.0)  # 2.5 um per px on both axes; calibrating switches the app to um
+        self.assertEqual(plot.getAxis("left").labelText, "Shift (µm)")
+        np.testing.assert_allclose(self.window.curve_y.getData()[1], 2.5 * before)
+        double_click("left")
+        self.assertEqual(self.m.geometry.settings().display_units, "px")
+        self.assertEqual(plot.getAxis("left").labelText, "Shift (px)")
+        np.testing.assert_allclose(self.window.curve_y.getData()[1], before)
+        double_click("left")
+        self.assertEqual(self.m.geometry.settings().display_units, "um")
+
+        double_click("bottom")
+        self.assertEqual(self.m.cube_display.effective_mode(), "time")
+        self.assertEqual(plot.getAxis("bottom").labelText, "Time (s)")
+        seconds = [self.m.dataset.cube_start_seconds(c) for c in made.CUBES]
+        np.testing.assert_allclose(self.window.curve_y.getData()[0], seconds)
+        self.window.go_to_nearest(seconds[2] + 0.4)
+        self.assertEqual(self.m.selection.current_cube(), 2)
+        self.assertEqual(self.window.cursor.value(), seconds[2])
+        double_click("bottom")
+        self.assertEqual(plot.getAxis("bottom").labelText, "Cube (#)")
 
     def test_both_results_can_be_switched_between(self) -> None:
         self.check(motion_store.QUICK)
@@ -272,12 +450,12 @@ class WindowTests(MotionAppBase):
         self.assertEqual(saved, [""])
         self.assertTrue(json.loads(target.read_text(encoding="utf-8")))
 
-    def test_size_and_fold_are_remembered(self) -> None:
-        self.window.table_button.setChecked(True)
+    def test_size_and_view_are_remembered(self) -> None:
+        self.window.show_view("steps")
         self.window.resize(900, 700)
         self.window.close()
         self.assertEqual(self.ui_state.get(MOTION_WINDOW_SIZE), [900, 700])
-        self.assertIs(self.ui_state.get(MOTION_WINDOW_NUMBERS), True)
+        self.assertEqual(self.ui_state.get(MOTION_WINDOW_VIEW), "steps")
 
 
 class MenuTests(unittest.TestCase):
