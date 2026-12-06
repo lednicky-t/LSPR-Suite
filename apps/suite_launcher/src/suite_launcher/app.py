@@ -53,7 +53,7 @@ from lspr_core import (
     normalize_launch_profile,
 )
 
-from . import updater
+from . import process_stop, updater
 from .start_menu_shortcuts import refresh_start_menu_shortcuts
 from .targets import SUITE_ROOT, TARGETS, AppTarget
 from .notice import show_about, show_notice_if_needed
@@ -225,7 +225,6 @@ SETTINGS_APPLICATION = "Suite Launcher"
 _LOG_LEVEL_RE = re.compile(r"^(?P<level>[A-Z]+):(?P<logger>[^:]+):")
 _LOG_LEVEL_BRACKET_RE = re.compile(r"^\[(?P<level>[A-Z]+)\]")
 _DIAGNOSTICS_PROFILES = ("off", "normal", "debug", "deep")
-_WM_CLOSE = 0x0010
 # Launched apps run on python.exe (a console-subsystem binary), which
 # otherwise pops up its own empty console window on Windows. stdout/stderr
 # piping below is unaffected - this only suppresses the window, not the
@@ -597,30 +596,6 @@ class SettingsResetDialog(QDialog):
         SETTINGS_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         if os.name == "nt":
             os.startfile(str(SETTINGS_BACKUP_DIR))  # noqa: S606 - opening our own backup folder in Explorer
-
-
-def _post_close_message_to_process(pid: int) -> bool:
-    if os.name != "nt":
-        return False
-    user32 = ctypes.windll.user32
-    result = {"sent": False}
-
-    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-    def _enum_windows(hwnd, _lparam):
-        proc_id = ctypes.c_ulong()
-        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(proc_id))
-        if int(proc_id.value) != int(pid):
-            return True
-        if user32.IsWindowVisible(ctypes.c_void_p(hwnd)) and user32.PostMessageW(ctypes.c_void_p(hwnd), _WM_CLOSE, 0, 0):
-            result["sent"] = True
-            return False
-        return True
-
-    try:
-        user32.EnumWindows(_enum_windows, 0)
-    except Exception:
-        return False
-    return bool(result["sent"])
 
 
 def _normalize_diagnostics_profile(value: object, default: str = "normal") -> str:
@@ -1107,6 +1082,13 @@ class MainWindow(QMainWindow):
         self._process_poll_timer = QTimer(self)
         self._process_poll_timer.setInterval(1000)
         self._process_poll_timer.timeout.connect(self._refresh_running_app_statuses)
+        # Stopping an app (`process_stop`): the requests under way, and the processes whose end the user asked for (not "exited unexpectedly").
+        self._stops: dict[str, tuple[AppTarget, process_stop.AppStop]] = {}
+        self._stop_requested: set[subprocess.Popen[object]] = set()
+        self._asking_to_force = False
+        self._stop_timer = QTimer(self)
+        self._stop_timer.setInterval(200)
+        self._stop_timer.timeout.connect(self._tick_stops)
 
         self.setWindowTitle("LSPR Suite")
         self.setMinimumSize(900, 560)
@@ -1609,6 +1591,8 @@ class MainWindow(QMainWindow):
             self._clear_auto_launch()
             return
 
+        if target.key in self._stops:
+            return  # already closing
         processes = self._processes_by_key.get(target.key, [])
         if any(process.poll() is None for process in processes):
             self._kill_target(target)
@@ -1699,6 +1683,9 @@ class MainWindow(QMainWindow):
             return
 
     def _kill_target(self, target: AppTarget) -> None:
+        """Ask the app to close and watch it (`_tick_stops`); the launcher stays usable meanwhile."""
+        if target.key in self._stops:
+            return
         processes = self._processes_by_key.get(target.key, [])
         alive = [process for process in processes if process.poll() is None]
         if not alive:
@@ -1707,71 +1694,75 @@ class MainWindow(QMainWindow):
                 card.set_running(False)
             QMessageBox.information(self, "Not running", f"{target.title} does not have a running instance from this hub.")
             return
-
         card = self.cards.get(target.key)
         if card is not None:
             card.set_stopping(True)
+        self._stop_requested.update(alive)
+        self._stops[target.key] = (target, process_stop.AppStop(alive))
+        self._stop_timer.start()
 
-        failed: list[int] = []
-        forced: list[int] = []
-        for process in alive:
-            try:
-                try:
-                    close_sent = _post_close_message_to_process(process.pid)
-                except Exception:
-                    close_sent = False
-                if close_sent:
-                    try:
-                        process.wait(timeout=6.0)
-                    except subprocess.TimeoutExpired:
-                        pass
-                if process.poll() is None:
-                    subprocess.run(
-                        ["taskkill", "/PID", str(process.pid), "/T"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    try:
-                        process.wait(timeout=3.0)
-                    except subprocess.TimeoutExpired:
-                        pass
-                if process.poll() is None:
-                    forced.append(process.pid)
-                    subprocess.run(
-                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
-                    try:
-                        process.wait(timeout=2.0)
-                    except subprocess.TimeoutExpired:
-                        pass
-                if process.poll() is None:
-                    failed.append(process.pid)
-            except Exception:
-                failed.append(process.pid)
-        self._refresh_running_app_statuses()
-        if failed:
-            if card is not None:
-                card.set_running(False)
-            QMessageBox.warning(
-                self,
-                "Kill request",
-                f"Tried to stop {target.title}, but some processes could not be reached: {', '.join(str(pid) for pid in failed)}.",
-            )
+    def _tick_stops(self) -> None:
+        if self._asking_to_force:  # the timer also runs while the question is open
             return
-        if forced:
-            QMessageBox.information(
-                self,
-                "Stopped",
-                f"Stopped running instance(s) of {target.title}. Some processes required a forced stop: {', '.join(str(pid) for pid in forced)}.",
-            )
-        else:
-            QMessageBox.information(self, "Stopped", f"Stopped running instance(s) of {target.title}.")
+        for key, (target, stop) in list(self._stops.items()):
+            state = stop.state()
+            if state == process_stop.OVERDUE:
+                self._asking_to_force = True
+                try:
+                    force = self._confirm_force_stop(target)
+                finally:
+                    self._asking_to_force = False
+                if not stop.alive():
+                    continue  # it closed while the question was open
+                if force:
+                    stop.force()
+                else:
+                    self._leave_running(target, stop)
+            elif state in (process_stop.DONE, process_stop.FAILED):
+                self._finish_stop(target, stop, state)
+        if not self._stops:
+            self._stop_timer.stop()
+
+    def _confirm_force_stop(self, target: AppTarget) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Still running")
+        box.setText(f"{target.title} has not closed after {process_stop.CLOSE_GRACE_S:.0f} seconds.")
+        box.setInformativeText(
+            "It may be waiting for an answer in one of its own windows, still saving, or frozen.\n\n"
+            "Force stop ends it at once: unsaved changes are lost and a running recording is cut off."
+        )
+        force = box.addButton("Force stop", QMessageBox.ButtonRole.DestructiveRole)
+        leave = box.addButton("Leave it running", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(leave)
+        box.setEscapeButton(leave)
+        box.exec()
+        return box.clickedButton() is force
+
+    def _leave_running(self, target: AppTarget, stop: process_stop.AppStop) -> None:
+        """The user keeps the app: an exit of its own from now on is reported as usual."""
+        self._stops.pop(target.key, None)
+        self._stop_requested.difference_update(stop.processes)
+        card = self.cards.get(target.key)
         if card is not None:
-            card.set_running(False)
+            card.set_running(True)
+
+    def _finish_stop(self, target: AppTarget, stop: process_stop.AppStop, state: str) -> None:
+        self._stops.pop(target.key, None)
+        self._refresh_running_app_statuses()  # takes the ended processes off the list, without the crash dialog
+        self._stop_requested.difference_update(stop.processes)
+        if state == process_stop.FAILED:
+            pids = ", ".join(str(process.pid) for process in stop.alive())
+            QMessageBox.warning(self, "Kill request", f"Tried to stop {target.title}, but some processes could not be ended: {pids}.")
+            return
+        codes = stop.exit_codes_after_closing()
+        if stop.forced:
+            text = f"{target.title} was force stopped."
+        elif codes:
+            text = f"{target.title} closed when asked, but ended with exit code {codes[0]} (see Console output)."
+        else:
+            text = f"{target.title} closed."
+        QMessageBox.information(self, "Stopped", text)
 
     def _refresh_running_app_statuses(self) -> None:
         for target in TARGETS:
@@ -1784,7 +1775,10 @@ class MainWindow(QMainWindow):
                 self._processes_by_key.pop(target.key, None)
             card = self.cards.get(target.key)
             if card is not None:
-                card.set_running(bool(alive))
+                if alive and target.key in self._stops:
+                    card.set_stopping(True)
+                else:
+                    card.set_running(bool(alive))
             # After the card already reflects reality - _handle_process_exit's
             # crash dialog is modal (blocks this whole loop until dismissed),
             # so showing it before updating the card left the card reading
@@ -1801,7 +1795,7 @@ class MainWindow(QMainWindow):
         closing the app normally."""
         started_at = self._process_launch_started_at.pop(target.key, None)
         tail = list(self._process_output_tail.pop(target.key, ()))
-        if started_at is None:
+        if started_at is None or process in self._stop_requested:  # the user asked for this end: `_finish_stop` says how it went
             return
         returncode = process.returncode
         if returncode in (0, None):
