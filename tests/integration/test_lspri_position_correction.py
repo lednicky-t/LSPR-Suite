@@ -30,7 +30,9 @@ try:
     from lspr_imaging_app.image_tools.chromatic import ChromaticModule
     from lspr_imaging_app.image_tools.corrections.module import CorrectionsModule
     from lspr_imaging_app.image_tools.corrections.position_table import build_table
-    from lspr_imaging_app.panels.image.position_group import PositionGroup
+    from lspr_imaging_app.analysis import position_effect as pe
+    from lspr_imaging_app.panels.image.position_effect_presenter import report_html
+    from lspr_imaging_app.panels.image.position_group import EFFECT_STOP_TEXT, EFFECT_TEXT, PositionGroup
     from lspr_imaging_app.storage.session import SessionState, load_session, save_session, session_path
     from lspr_imaging_app.undo import undo_manager
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
@@ -91,6 +93,33 @@ class WandTest(unittest.TestCase):
         self.assertEqual(seen, [True])
         group.set_apply_state(True, False, "")  # applied but the check is out of date: can still be switched off
         self.assertTrue(group.apply_button.isEnabled())
+
+
+class EstimateEffectMenuTest(unittest.TestCase):
+    def _texts(self, group: PositionGroup) -> list[str]:
+        menu = group.position_menu()
+        try:
+            return [a.text() for a in menu.actions() if a.text()]
+        finally:
+            menu.deleteLater()
+
+    def test_offered_only_when_it_can_run_and_becomes_its_stop(self) -> None:
+        group = PositionGroup()
+        self.assertNotIn(EFFECT_TEXT, self._texts(group))  # no up-to-date check: left out, not greyed
+        group.set_effect_available(True)
+        self.assertIn(EFFECT_TEXT, self._texts(group))
+        group.set_effect_running(True)
+        texts = self._texts(group)
+        self.assertIn(EFFECT_STOP_TEXT, texts)
+        self.assertNotIn(EFFECT_TEXT, texts)
+
+    def test_report_lists_every_stretch_and_the_verdict(self) -> None:
+        w = pe.Window(10, 49, tuple(range(10, 50)), 0.31)
+        report = pe.EffectReport((pe.WindowEffect(w, 160, 0.182, 0.181, 0.999, 1, 2, 0.079, 0.082),), "peak position", 0.45, 95.0)
+        html = report_html(report)
+        self.assertIn("10-49", html)
+        self.assertIn("182", html)
+        self.assertIn(report.verdict(), html)
 
 
 class ScanReadsCorrectionsTest(unittest.TestCase):
