@@ -332,29 +332,34 @@ class WindowTests(PositionAppBase):
         self.assertEqual(self.ui_state.get(POSITION_WINDOW_VIEW), "steps")
         steps = self.position.view().steps
         rows = self.position.view().report.table.rows
-        self.assertEqual([(s.label, s.cubes, *s.jitter_px, *s.range_px) for s in steps], [tuple(r[:6]) for r in rows])  # the report's numbers
+        self.assertEqual(  # the report's numbers, r included
+            [(s.label, s.cubes, *s.jitter_px, s.jitter_r_px, *s.range_px, s.range_r_px) for s in steps], [tuple(r[:8]) for r in rows])
+        self.assertEqual(self.position.view().report.table.headers[4], "Jitter r (px)")
         view = self.window.step_view
         for quantity, limit in ((RANGE, position_summary.DRIFT_LIMIT_PX), (JITTER, position_summary.JITTER_LIMIT_PX)):
             self.assertEqual(len(view.bars[quantity]), len(steps))
             self.assertEqual([line.value() for line in view.limit_lines[quantity]], [limit])
             self.assertTrue(view.limit_lines[quantity][0].label.textItem.toPlainText().endswith("px"))  # the unit, not only the value
         moved = steps[1]  # cubes 3 - 5, with the jump
-        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], moved.range_px)
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], (*moved.range_px, moved.range_r_px))  # x, y and r
+        self.assertGreaterEqual(moved.range_r_px, max(moved.range_px))  # a distance in the plane is never shorter than along one axis
+        self.assertLessEqual(moved.range_r_px, float(np.hypot(*moved.range_px)) + 1e-9)
+        np.testing.assert_allclose(view.bars[JITTER][1].opts["height"], (*moved.jitter_px, np.hypot(*moved.jitter_px)))
         np.testing.assert_allclose(view.bars[RANGE][1].opts["x0"][0], moved.first_cube + 0.08 * 3)  # a cube covers N .. N+1, as on the plan bar
         over = [pen.width() == 2 for pen in view.bars[RANGE][1].opts["pens"]]
-        self.assertEqual(over, [v > position_summary.DRIFT_LIMIT_PX for v in moved.range_px])
+        self.assertEqual(over, [v > position_summary.DRIFT_LIMIT_PX for v in (*moved.range_px, moved.range_r_px)])
         self.assertIn("3-5", view.bars[RANGE][1].toolTip())
 
         self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
         self.m.geometry.apply_measurement_calibration(250.0, 0.0)
         self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [2.5 * position_summary.DRIFT_LIMIT_PX])
-        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], 2.5 * np.array(moved.range_px))
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], 2.5 * np.array((*moved.range_px, moved.range_r_px)))
         self.assertEqual(view.plots[RANGE].getPlotItem().getAxis("left").labelText, "Range (µm)")
         self.m.cube_display.set_mode("time")
         self.assertEqual(view.plots[JITTER].getPlotItem().getAxis("bottom").labelText, "Time (s)")
         start, last = (self.m.dataset.cube_start_seconds(c) for c in (moved.first_cube, moved.last_cube))
         end = last + made.CUBE_MS / 1000.0  # no cube after the last one: the usual cube length
-        np.testing.assert_allclose(view.bars[RANGE][1].opts["x1"][1], end - 0.08 * (end - start))
+        np.testing.assert_allclose(view.bars[RANGE][1].opts["x1"][-1], end - 0.08 * (end - start))
 
     def _bars(self) -> list:
         return [self.window.step_bar, *(self.window.step_view.step_bars[q] for q in (RANGE, JITTER))]
@@ -432,15 +437,18 @@ class WindowTests(PositionAppBase):
 
         double_click("left")  # no calibration yet: said, nothing changes
         self.assertIn("calibration", self.said[-1])
-        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (px)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y, r (px)")
         before = np.array(self.window.curve_y.getData()[1])
+        before_x = np.array(self.window.curve_x.getData()[1])
+        np.testing.assert_allclose(self.window.curve_r.getData()[1], np.hypot(before_x, before))  # the total shift
         self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
         self.m.geometry.apply_measurement_calibration(250.0, 0.0)  # 2.5 um per px on both axes; calibrating switches the app to um
-        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (µm)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y, r (µm)")
         np.testing.assert_allclose(self.window.curve_y.getData()[1], 2.5 * before)
+        np.testing.assert_allclose(self.window.curve_r.getData()[1], np.hypot(self.window.curve_x.getData()[1], 2.5 * before))
         double_click("left")
         self.assertEqual(self.m.geometry.settings().display_units, "px")
-        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (px)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y, r (px)")
         np.testing.assert_allclose(self.window.curve_y.getData()[1], before)
         double_click("left")
         self.assertEqual(self.m.geometry.settings().display_units, "um")

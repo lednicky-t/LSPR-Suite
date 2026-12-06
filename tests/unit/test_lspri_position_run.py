@@ -195,6 +195,15 @@ class DensityTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_range_r_is_the_largest_distance_between_two_positions(self) -> None:
+        """Not "largest r minus smallest r": moving around the reference at a constant distance is still a move (2026-12-06)."""
+        around = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]])  # r = 1 everywhere
+        self.assertAlmostEqual(position_summary.largest_distance(around), 2.0)
+        self.assertEqual(position_summary.largest_distance(np.zeros((1, 2))), 0.0)
+        points = np.random.default_rng(3).normal(size=(40, 2))
+        brute = max(np.hypot(*(p - q)) for p in points for q in points)
+        self.assertAlmostEqual(position_summary.largest_distance(points), brute)
+
     def test_a_still_run_has_no_events(self) -> None:
         result = _result({c: (0.01 * (c % 2), 0.0) for c in range(8)})
         self.assertEqual(position_summary.find_events(result), [])
