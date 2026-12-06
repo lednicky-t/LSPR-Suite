@@ -1,5 +1,5 @@
 """The data-quality checks (2026-11-07): the thread helper (`BackgroundRun`), `DataChecksModule`, the report window and the Sensorgram's "Checks" button with its
-presenter (the image-motion check has its own file, `test_lspri_motion_window.py`). Real modules and a real scan on the small two-step dataset of
+presenter (the position check has its own file, `test_lspri_position_window.py`). Real modules and a real scan on the small two-step dataset of
 `test_lspri_plan_bar` (6 cubes, steps = cubes 0-2 and 3-5, two ROIs); driven through methods, signals and button clicks, never by screen coordinate.
 
 Pinned: a run happens off the GUI thread and ends in a report; the fitted traces are shared with the store (no ROI is fitted twice); a changed input makes the report out of date
@@ -40,6 +40,7 @@ try:
     from lspr_imaging_app.analysis.trace_store import TraceStore
     from lspr_imaging_app.panels.check_report_window import CheckReportWindow
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
+    from lspr_imaging_app.panels.image.position_group import PositionGroup
     from lspr_imaging_app.panels.sensorgram.checks_group import ChecksControls
     from lspr_imaging_app.panels.sensorgram.checks_presenter import ChecksPresenter
     from lspr_imaging_app.panels.ui_state import UiStateStore
@@ -173,7 +174,7 @@ class ChecksBase(unittest.TestCase):
         scan_trace.metric_trace = self._real_metric_trace
         self.checks.shutdown()
         self.m.data_checks.shutdown()
-        self.m.image_motion.shutdown()
+        self.m.position_check.shutdown()
         self.m.step_table.shutdown()
         self.m.analysis_scan.shutdown()
         self.m.scan_results.shutdown()
@@ -382,9 +383,9 @@ class ChecksScreenTests(ChecksBase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_the_app_wiring_remembers_the_pair_and_builds_the_motion_presenter(self) -> None:
+    def test_the_app_wiring_remembers_the_pair_and_builds_the_position_presenter(self) -> None:
         m = app_rewrite._build_modules()
-        row = AnalysisTab()
+        row = PositionGroup()
         window = QtWidgets.QMainWindow()
         ui_state = UiStateStore({"sensorgram/checks_pair": 2})
         from lspr_imaging_app.panels.sensorgram import SensorgramPanel
@@ -395,16 +396,16 @@ class WiringTests(unittest.TestCase):
         )
         try:
             checks = app_rewrite._wire_data_checks(window, m, panel, ui_state)
-            motion = app_rewrite._wire_image_motion(window, m, row, ui_state, panel)
-            self.assertFalse(hasattr(row, "motion_wavelength"))  # no box since 2026-11-10: the plane on screen is measured
+            position = app_rewrite._wire_position_check(window, m, row, ui_state, panel)
+            self.assertFalse(hasattr(row, "position_wavelength"))  # no box since 2026-11-10: the plane on screen is measured
             m.data_checks.set_pair(3)
             self.assertEqual(ui_state.get("sensorgram/checks_pair"), 3)
-            self.assertEqual({checks.task.task_id, motion.task.task_id}, {"checks.data", "checks.motion"})
+            self.assertEqual({checks.task.task_id, position.task.task_id}, {"checks.data", "checks.position"})
             self.assertFalse(panel.checks_controls.is_available())  # no dataset: nothing to check yet
         finally:
             panel.shutdown()
             m.data_checks.shutdown()
-            m.image_motion.shutdown()
+            m.position_check.shutdown()
             m.scan_results.shutdown()
             m.analysis_scan.shutdown()
             panel.deleteLater()

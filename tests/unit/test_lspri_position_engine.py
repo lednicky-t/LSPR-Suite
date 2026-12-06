@@ -1,4 +1,4 @@
-"""The motion engine (`image_tools/motion`) on synthetic frames with a known shift and rotation: a spot array with texture, noise, an illumination
+"""The position engine (`image_tools/position`) on synthetic frames with a known shift and rotation: a spot array with texture, noise, an illumination
 slope fixed to the camera, and the disturbances it must cope with (a bubble, dirt on the camera, blur, a large jump, an unusable frame)."""
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.image_tools.motion import engine, rigid
-    from lspr_imaging_app.image_tools.motion.rigid import fit_rigid, rigid_matrix
+    from lspr_imaging_app.image_tools.position import engine, rigid
+    from lspr_imaging_app.image_tools.position.rigid import fit_rigid, rigid_matrix
     from lspr_imaging_app.progress import Cancelled
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -68,7 +68,7 @@ class MeasureFrameTests(unittest.TestCase):
         cls.tiles = engine.select_tiles([cls.base])
         cls.reference = engine.prepare_reference(cls.base, cls.tiles)
 
-    def measure(self, image: np.ndarray, reads: list | None = None) -> engine.FrameMotion:
+    def measure(self, image: np.ndarray, reads: list | None = None) -> engine.FramePosition:
         def read(y0: int, y1: int, x0: int, x1: int) -> np.ndarray:
             self.assertTrue(0 <= y0 < y1 <= H and 0 <= x0 < x1 <= W)
             if reads is not None:
@@ -105,7 +105,7 @@ class MeasureFrameTests(unittest.TestCase):
         self.assertAlmostEqual(found.angle_rad, 0.008, delta=0.0003)
         self.assertEqual(found.flags, ())
 
-    def test_a_brightness_change_is_not_motion(self) -> None:
+    def test_a_brightness_change_is_not_position(self) -> None:
         found = self.measure(frame(seed=3, gain=0.6))
         np.testing.assert_allclose(found.shift, (0.0, 0.0), atol=0.03)
         self.assertGreater(found.correlation, 0.9)
@@ -232,18 +232,18 @@ class MeasureRunTests(unittest.TestCase):
     def test_every_frame_is_measured_against_its_own_wavelength(self) -> None:
         self.assertEqual(len(self.run_result.records), 16)
         for record in self.run_result.records:
-            np.testing.assert_allclose(record.motion.shift, self.truth[record.cube_index], atol=0.06,
+            np.testing.assert_allclose(record.position.shift, self.truth[record.cube_index], atol=0.06,
                                        err_msg=f"cube {record.cube_index} at {record.wavelength_nm}")
 
     def test_only_the_blurred_frame_is_flagged(self) -> None:
-        flagged = {(r.cube_index, r.wavelength_nm): r.motion.flags for r in self.run_result.records if r.motion.flags}
+        flagged = {(r.cube_index, r.wavelength_nm): r.position.flags for r in self.run_result.records if r.position.flags}
         self.assertEqual(list(flagged), [(3, 620.0)])
         self.assertIn(engine.BLURRED, flagged[(3, 620.0)])
 
     def test_the_order_of_the_frames_does_not_matter(self) -> None:
         again = engine.measure_run(list(self.planes)[::-1], lambda c, w: self.planes[(c, w)], 0)
         for a, b in zip(self.run_result.records, again.records):
-            np.testing.assert_array_equal(a.motion.matrix, b.motion.matrix)
+            np.testing.assert_array_equal(a.position.matrix, b.position.matrix)
 
     def test_progress_and_cancel(self) -> None:
         seen: list[float] = []

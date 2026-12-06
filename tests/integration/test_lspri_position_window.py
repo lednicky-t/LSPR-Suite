@@ -1,9 +1,10 @@
-"""The motion check in the app (2026-12-05): `ImageMotionModule`, the Analysis tab's "Motion" button and menu, `MotionPresenter` and `MotionWindow`.
-Real modules on a small dataset with a known motion (`tests/_motion_dataset.py`), measured in this process.
+"""The position check in the app (2026-12-05): `PositionCheckModule`, the Corrections tab's "Position" button and menu, `PositionPresenter` and `PositionWindow`.
+Real modules on a small dataset with a known position (`tests/_position_dataset.py`), measured in this process.
 
-Checked: the quick check reads the wavelength on screen, the full check every frame; the result is saved in the session and read back; the window
-shows the shift, the events and the table and goes to a clicked frame; it opens on its own only when something moved; Stop; refusals say why; its
-plots carry the Sensorgram's plan bar and follow its settings and the experiment steps.
+Checked: the check reads every frame (the quick check was retired 2026-12-06); the result is saved in the session and read back (an old quick
+result is kept in the file, not shown); the window shows the position per cube and per step with the limits, the state in its title, and goes to
+a clicked cube; it opens on its own only when something moved; Stop; refusals say why; its plots carry the Sensorgram's plan bar and follow its
+settings and the experiment steps.
 """
 
 from __future__ import annotations
@@ -33,18 +34,16 @@ _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 try:
     from lspr_imaging_app import app_rewrite
-    from lspr_imaging_app.analysis import motion_store, motion_summary
+    from lspr_imaging_app.analysis import position_store, position_summary
     from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation
-    from lspr_imaging_app.panels.image.analysis_tab import MOTION_FULL_TEXT, MOTION_QUICK_TEXT, MOTION_SHOW_TEXT, AnalysisTab
-    from lspr_imaging_app.panels.motion_plot_units import PlotUnits
-    from lspr_imaging_app.panels.motion_problems import NONE_TEXT, PROBLEMS
-    from lspr_imaging_app.panels.motion_step_view import JITTER, RANGE
+    from lspr_imaging_app.panels.image.position_group import POSITION_RUN_TEXT, POSITION_SHOW_TEXT, PositionGroup
+    from lspr_imaging_app.panels.position_step_view import JITTER, RANGE
     from lspr_imaging_app.panels.sensorgram import SensorgramPanel
     from lspr_imaging_app.plan import bar_model as bm
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.storage.ui_state_keys import MOTION_WINDOW_SIZE, MOTION_WINDOW_VIEW
+    from lspr_imaging_app.storage.ui_state_keys import POSITION_WINDOW_SIZE, POSITION_WINDOW_VIEW
     from lspr_imaging_app.undo import undo_manager
-    from tests import _motion_dataset as made
+    from tests import _position_dataset as made
     from tests._qt_fonts import load_system_fonts
     from tests.integration.test_lspri_plan_bar import _pump
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
@@ -54,7 +53,7 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
 load_system_fonts()
 
 
-class MotionAppBase(unittest.TestCase):
+class PositionAppBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._data = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -69,9 +68,9 @@ class MotionAppBase(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.m = app_rewrite._build_modules()
         self.m.session_autosave._suspended = True
-        self.motion = self.m.image_motion
-        self.motion.processes = 1
-        self.row = AnalysisTab()
+        self.position = self.m.position_check
+        self.position.processes = 1
+        self.row = PositionGroup()
         self.window_host = QtWidgets.QMainWindow()
         self.ui_state = UiStateStore({})
         self.sensorgram = SensorgramPanel(
@@ -79,24 +78,24 @@ class MotionAppBase(unittest.TestCase):
             trace_in_process=False, mask=self.m.mask, experiment_plan=self.m.experiment_plan,
         )
         self.bar_controls = self.sensorgram._steps.plan_controls  # the Sensorgram's "Steps" menu
-        self.presenter = app_rewrite._wire_image_motion(self.window_host, self.m, self.row, self.ui_state, self.sensorgram)
+        self.presenter = app_rewrite._wire_position_check(self.window_host, self.m, self.row, self.ui_state, self.sensorgram)
         self.window = self.presenter.window()
         self.said: list[str] = []
         self.row.status_message.connect(self.said.append)
         self.done: list[tuple] = []
-        self.motion.finished.connect(lambda outcome, message: self.done.append((outcome, message)))
+        self.position.finished.connect(lambda outcome, message: self.done.append((outcome, message)))
         self.notices: list[str] = []
-        self.motion.notice.connect(self.notices.append)
+        self.position.notice.connect(self.notices.append)
 
     def tearDown(self) -> None:
         self.window.close()
         self.sensorgram.shutdown()
-        self.motion.shutdown()
+        self.position.shutdown()
         self.m.data_checks.shutdown()
         self.m.step_table.shutdown()
         self.m.analysis_scan.shutdown()
         self.m.scan_results.shutdown()
-        self.window_host.deleteLater()  # the motion window and its plot are its children: destroyed by Qt, here and now (see the plan bar tests)
+        self.window_host.deleteLater()  # the position window and its plot are its children: destroyed by Qt, here and now (see the plan bar tests)
         self.row.deleteLater()
         self.sensorgram.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -109,82 +108,82 @@ class MotionAppBase(unittest.TestCase):
         self.m.selection.set_wavelength(570.0)
 
     def wait(self, runs: int = 1) -> None:
-        self.assertTrue(_pump(lambda: len(self.done) >= runs and not self.motion.is_running(), 60.0), "the motion check never finished")
+        self.assertTrue(_pump(lambda: len(self.done) >= runs and not self.position.is_running(), 60.0), "the position check never finished")
 
-    def check(self, depth: str) -> None:
+    def check(self) -> None:
         before = len(self.done)
-        self.assertTrue(self.motion.run(depth, 570.0), self.notices)
+        self.assertTrue(self.position.run(), self.notices)
         self.wait(before + 1)
         self.assertEqual(self.done[-1][0], "completed", self.done[-1])
 
 
-class ModuleTests(MotionAppBase):
+class ModuleTests(PositionAppBase):
     def test_without_a_dataset_the_button_says_why_and_nothing_starts(self) -> None:
-        self.row.motion_button.click()
+        self.row.position_button.click()
         self.assertIn("Open a dataset", self.said[-1])
         self.assertFalse(self.presenter.task.is_active())
         self.assertFalse(self.window.isVisible())
-        self.assertIsNone(self.motion.reference_cube())
+        self.assertIsNone(self.position.reference_cube())
 
-    def test_the_quick_check_measures_the_wavelength_on_screen_and_finds_the_moved_cube(self) -> None:
+    def test_a_click_measures_every_frame_and_finds_the_moved_cube(self) -> None:
         self.load()
-        self.row.motion_button.click()
-        self.assertTrue(self.row.is_motion_running())  # the button is the Stop meanwhile
+        self.row.position_button.click()
+        self.assertTrue(self.row.is_position_running())  # the button is the Stop meanwhile
         self.assertTrue(self.presenter.task.is_active())
         self.wait()
-        self.assertFalse(self.row.is_motion_running())
+        self.assertFalse(self.row.is_position_running())
         self.assertFalse(self.presenter.task.is_active())
-        view = self.motion.view()
-        self.assertEqual(view.result.depth, motion_store.QUICK)
-        self.assertEqual({r.wavelength_nm for r in view.result.run.records}, {570.0})
-        self.assertEqual([(e.kind, e.first_cube, e.last_cube) for e in view.events], [(motion_summary.BACK, made.JUMP_CUBE, made.JUMP_CUBE)])
+        view = self.position.view()
+        self.assertEqual(view.result.depth, position_store.FULL)
+        self.assertEqual(len(view.result.run.records), len(made.CUBES) * len(made.WAVELENGTHS))
+        self.assertIn((position_summary.BACK, made.JUMP_CUBE, made.JUMP_CUBE), [(e.kind, e.first_cube, e.last_cube) for e in view.events])
         self.assertEqual([row[1] for row in view.report.table.rows], [3, 3])  # per experiment step
-        self.assertIn("570 nm", self.said[-1])
+        self.assertIn("Position check", self.said[-1])
         self.assertTrue(self.window.isVisible())  # something moved: worth a window
 
     def test_the_full_check_also_finds_the_single_moved_frame(self) -> None:
         self.load()
-        self.check(motion_store.FULL)
-        view = self.motion.view()
+        self.check()
+        view = self.position.view()
         self.assertEqual(len(view.result.run.records), len(made.CUBES) * len(made.WAVELENGTHS))
-        frames = [(e.first_cube, e.wavelength_nm) for e in view.events if e.kind == motion_summary.FRAME]
+        frames = [(e.first_cube, e.wavelength_nm) for e in view.events if e.kind == position_summary.FRAME]
         self.assertEqual(frames, [made.FRAME_KEY])
 
     def test_results_are_saved_in_the_session_and_read_back(self) -> None:
         self.load()
-        self.check(motion_store.FULL)
-        self.check(motion_store.QUICK)
-        path = self.motion.file_path()
-        self.assertEqual(path.name, motion_store.FILE_NAME)
+        self.check()
+        path = self.position.file_path()
+        self.assertEqual(path.name, position_store.FILE_NAME)
         self.assertTrue(path.is_file())
-        self.assertEqual(sorted(motion_store.read_results(path)), [motion_store.FULL, motion_store.QUICK])
-        self.motion.clear()
-        self.assertIsNone(self.motion.view())
-        self.motion.load_saved()
-        self.assertTrue(_pump(lambda: self.motion.view() is not None))
-        self.assertEqual(self.motion.depths(), (motion_store.QUICK, motion_store.FULL))
-        self.assertEqual(self.motion.stale_reason(), "")
+        self.assertEqual(sorted(position_store.read_results(path)), [position_store.FULL])
+        self.position.clear()
+        self.assertIsNone(self.position.view())
+        self.position.load_saved()
+        self.assertTrue(_pump(lambda: self.position.view() is not None))
+        self.assertEqual(self.position.stale_reason(), "")
 
     def test_another_session_has_no_result_and_going_back_reads_it_again(self) -> None:
         self.load()
-        self.check(motion_store.QUICK)
+        self.check()
         first = self.m.session_coordinator.active_session_id()
         self.m.session_coordinator.create_new("second")
         _pump(lambda: False, 0.2)
-        self.assertIsNone(self.motion.view())
+        self.assertIsNone(self.position.view())
         self.m.session_coordinator.switch_to(first)
-        self.assertTrue(_pump(lambda: self.motion.view() is not None))
+        self.assertTrue(_pump(lambda: self.position.view() is not None))
 
     def test_a_result_measured_under_another_rotation_is_out_of_date(self) -> None:
         self.load()
-        self.check(motion_store.QUICK)
+        self.check()
         self.presenter.open()
         self.m.geometry.set_rotation(2.0)
-        self.assertIn("rotate, flip or crop", self.motion.stale_reason())
-        self.assertIn("Out of date", self.window.status_text())
+        self.assertIn("rotate, flip or crop", self.position.stale_reason())
+        self.assertIn("out of date", self.window.status_text())
+        self.assertIn("out of date", self.window.windowTitle())
 
-    def test_with_a_chromatic_correction_the_reference_is_its_cube_and_the_checks_run(self) -> None:
-        """Both the button and the window raised on a fitted correction (2026-12-05): no fitted model was ever there in a test."""
+    def test_with_a_chromatic_correction_the_checks_run_against_the_reference_frame_not_the_correction_cube(self) -> None:
+        """Both the button and the window raised on a fitted correction (2026-12-05): no fitted model was ever there in a test. Since 2026-12-06 the
+        reference is the reference frame's cube, whatever cube the correction was fitted on."""
         self.load()
         points = ((60.0, 50.0), (250.0, 60.0), (150.0, 190.0))
         marks = [
@@ -194,134 +193,167 @@ class ModuleTests(MotionAppBase):
         ]
         keys = [(c, w) for c in made.CUBES for w in made.WAVELENGTHS]
         self.m.chromatic.apply_automatic_result(sample_image_count=3, reference_key=(2, 570.0), observations=marks, image_keys=keys)
-        self.assertEqual(self.motion.reference_cube(), (2, "the cube of the chromatic correction"))
+        self.assertEqual(self.position.reference_cube(), (0, "the first cube"))  # no reference frame yet: the correction's cube does not count
+        self.m.reference_frame.set_manual_frame(made.JUMP_CUBE, 570.0)
+        self.assertNotEqual(made.JUMP_CUBE, 2)
+        self.assertEqual(self.position.reference_cube(), (made.JUMP_CUBE, "the cube of the reference frame"))
         self.presenter.open()
-        self.assertIn("cube 2 (the cube of the chromatic correction)", self.window.quick_button.toolTip())
-        self.window.quick_button.click()
+        self.assertIn(f"cube {made.JUMP_CUBE} (the cube of the reference frame)", self.window.run_button.toolTip())
+        self.window.run_button.click()
         self.wait()
         self.assertEqual(self.done[-1][0], "completed", self.done[-1])
-        self.assertEqual(self.motion.view().result.run.reference_cube, 2)
+        self.assertEqual(self.position.view().result.run.reference_cube, made.JUMP_CUBE)
+
+    def test_a_result_is_out_of_date_when_the_reference_frame_moves_to_another_cube(self) -> None:
+        self.load()
+        self.presenter.open()
+        self.check()
+        self.assertEqual(self.position.stale_reason(), "")
+        self.m.reference_frame.set_manual_frame(made.JUMP_CUBE, 570.0)
+        self.assertIn("reference frame is now in cube", self.position.stale_reason())
 
     def test_the_reference_is_else_the_cube_of_the_stored_reference_frame(self) -> None:
         self.load()
-        self.assertEqual(self.motion.reference_cube(), (0, "the first cube"))
+        self.assertEqual(self.position.reference_cube(), (0, "the first cube"))
         self.presenter.open()
         self.m.reference_frame.set_manual_frame(made.JUMP_CUBE, 570.0)
-        self.assertEqual(self.motion.reference_cube(), (made.JUMP_CUBE, "the cube of the reference frame"))
-        self.assertIn(f"cube {made.JUMP_CUBE} (the cube of the reference frame)", self.window.quick_button.toolTip())
-        self.check(motion_store.QUICK)
-        run = self.motion.view().result.run
+        self.assertEqual(self.position.reference_cube(), (made.JUMP_CUBE, "the cube of the reference frame"))
+        self.assertIn(f"cube {made.JUMP_CUBE} (the cube of the reference frame)", self.window.run_button.toolTip())
+        self.check()
+        run = self.position.view().result.run
         self.assertEqual(run.reference_cube, made.JUMP_CUBE)
         first = next(r for r in run.records if r.cube_index == 0)
-        np.testing.assert_allclose(first.motion.shift, (-made.JUMP_SHIFT[0], -made.JUMP_SHIFT[1]), atol=0.08)
+        np.testing.assert_allclose(first.position.shift, (-made.JUMP_SHIFT[0], -made.JUMP_SHIFT[1]), atol=0.08)
 
     def test_stop_cancels_and_keeps_nothing_half_done(self) -> None:
         self.load()
-        self.row.motion_button.click()
-        self.row.motion_button.click()
-        self.assertTrue(_pump(lambda: bool(self.done) and not self.motion.is_running(), 60.0))
+        self.row.position_button.click()
+        self.row.position_button.click()
+        self.assertTrue(_pump(lambda: bool(self.done) and not self.position.is_running(), 60.0))
         self.assertEqual(self.done[-1][0], "cancelled")
-        self.assertIsNone(self.motion.view())
-        self.assertFalse(self.motion.file_path().exists())
+        self.assertIsNone(self.position.view())
+        self.assertFalse(self.position.file_path().exists())
         self.assertIn("stopped", self.said[-1])
 
     def test_a_run_that_ends_after_the_session_was_left_is_not_shown(self) -> None:
         self.load()
-        self.assertTrue(self.motion.run(motion_store.QUICK, 570.0))
-        thread = self.motion._run._threads[-1]
+        self.assertTrue(self.position.run())
+        thread = self.position._run._threads[-1]
         thread.join(60.0)  # finished, but its result has not reached this thread yet
-        self.motion.clear()
+        self.position.clear()
         self.wait()
-        self.assertIsNone(self.motion.view())
+        self.assertIsNone(self.position.view())
         self.assertEqual(self.done[-1][0], "cancelled")
         self.assertFalse(self.presenter.task.is_active())
 
     def test_a_result_that_cannot_be_saved_is_still_shown_and_said(self) -> None:
         self.load()
-        with mock.patch("lspr_imaging_app.selection.image_motion_module.save_result", side_effect=OSError("disk full")):
-            self.check(motion_store.QUICK)
-        self.assertIsNotNone(self.motion.view())
+        with mock.patch("lspr_imaging_app.selection.position_check_module.save_result", side_effect=OSError("disk full")):
+            self.check()
+        self.assertIsNotNone(self.position.view())
         self.assertIn("disk full", self.said[-1])
 
-    def test_a_run_started_before_the_saved_results_were_read_keeps_the_other_depth(self) -> None:
+    def test_an_old_quick_result_stays_in_the_file_but_is_not_shown(self) -> None:
+        """The quick check was retired on 2026-12-06: a quick group an older file holds is kept (raw results are never dropped) and not shown."""
         self.load()
-        self.check(motion_store.FULL)
-        self.motion.clear()
-        self.check(motion_store.QUICK)
-        self.assertEqual(self.motion.depths(), (motion_store.QUICK, motion_store.FULL))
+        self.check()
+        path = self.position.file_path()
+        stored = position_store.read_results(path)[position_store.FULL]
+        path.unlink()
+        position_store.save_result(path, dataclasses.replace(stored, depth=position_store.QUICK))
+        self.position.clear()
+        self.position.load_saved()
+        _pump(lambda: False, 0.5)
+        self.assertIsNone(self.position.view())
+        self.check()
+        self.assertEqual(sorted(position_store.read_results(path)), [position_store.FULL, position_store.QUICK])
+        self.assertEqual(self.position.view().result.depth, position_store.FULL)
 
     def test_a_failure_is_reported(self) -> None:
         self.load()
         (self.root / "cube4_wl570.tif").unlink()
-        self.assertTrue(self.motion.run(motion_store.QUICK, 570.0))
+        self.assertTrue(self.position.run())
         self.wait()
         self.assertEqual(self.done[-1][0], "failed")
-        self.assertIsNotNone(self.motion.failure())
+        self.assertIsNotNone(self.position.failure())
         self.assertIn("failed", self.said[-1])
 
 
-class WindowTests(MotionAppBase):
+class WindowTests(PositionAppBase):
     def setUp(self) -> None:
         super().setUp()
         self.load()
-        self.check(motion_store.FULL)
+        self.check()
         self.presenter.open()
 
-    def test_the_window_shows_the_shift_the_problems_and_the_steps(self) -> None:
+    def test_the_window_shows_the_position_per_cube_marks_only_what_a_correction_cannot_fix_and_has_no_status_lines(self) -> None:
         x, y = self.window.curve_y.getData()
         np.testing.assert_array_equal(x, made.CUBES)
         self.assertAlmostEqual(float(y[made.JUMP_CUBE]), made.JUMP_SHIFT[1], delta=0.08)
-        events = self.motion.view().events
-        table = self.window.problems.table
-        self.assertEqual(table.rowCount(), len(events))
-        row = next(i for i, e in enumerate(events) if e.kind == motion_summary.FRAME)
-        cells = [table.item(row, column).text() for column in range(4)]
-        self.assertEqual(cells[:3], ["One frame out of place", str(made.FRAME_KEY[0]), "600 nm"])
-        self.assertAlmostEqual(float(cells[3]), made.FRAME_SHIFT[0], delta=0.1)
-        back = next(i for i, e in enumerate(events) if e.kind == motion_summary.BACK)
-        self.assertEqual([table.item(back, c).text() for c in (0, 2)], [PROBLEMS[motion_summary.BACK][0], "whole cube"])
-        self.assertIn("Full check", self.window.status_text())
-        self.assertTrue(self.window.show_quick.isHidden())  # only one result: nothing to switch between
+        series = self.position.view().series
+        marked_x = self.window.marks.getData()[0]
+        np.testing.assert_array_equal(marked_x, np.asarray(series.cubes)[np.asarray(series.flagged, dtype=bool)])  # flagged frames only, not the jump
+        self.assertNotIn(float(made.JUMP_CUBE), list(marked_x))
+        self.assertEqual(self.window.status_text(), "")  # a current result: the title is the plain name
+        self.assertEqual(self.window.windowTitle(), "Position check")
+        self.assertFalse(hasattr(self.window, "problems"))
+        self.assertFalse(hasattr(self.window, "status_label"))
+        self.assertEqual([b.text() for b in self.window.view_buttons.values()], ["Per cube", "Per step"])
+        self.assertIn("px", self.window.limit_lines[0].label.textItem.toPlainText())
 
-    def test_a_click_on_an_event_or_in_the_plot_shows_that_frame(self) -> None:
-        events = self.motion.view().events
-        row = next(i for i, e in enumerate(events) if e.kind == motion_summary.FRAME)
-        self.window.problems.table.cellClicked.emit(row, 0)
-        self.assertEqual((self.m.selection.current_cube(), self.m.selection.current_wavelength()), made.FRAME_KEY)
+    def test_the_shift_plot_has_the_drift_limit_on_both_sides_and_in_view(self) -> None:
+        """Two dashed lines at +/- the drift limit, in the plot's length unit (2026-12-06); the plot's range keeps them in view."""
+        limit = position_summary.DRIFT_LIMIT_PX
+        lines = self.window.limit_lines
+        self.assertTrue(all(line.isVisible() for line in lines))
+        np.testing.assert_allclose([line.value() for line in lines], [limit, -limit])
+        view_box = self.window.plot.getPlotItem().vb
+        low, high = view_box.viewRange()[1]
+        self.assertLessEqual(low, -limit)
+        self.assertGreaterEqual(high, limit)
+        self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 100.0)
+        self.m.geometry.apply_measurement_calibration(250.0, 265.0)
+        um = self.m.geometry.settings()
+        mean = (um.microns_per_pixel_x + um.microns_per_pixel_y) / 2.0
+        np.testing.assert_allclose([line.value() for line in lines], [mean * limit, -mean * limit])
+        self.assertIn("µm", lines[0].label.textItem.toPlainText())
+        self.m.geometry.set_display_units("px")
+        np.testing.assert_allclose([line.value() for line in lines], [limit, -limit])
+
+    def test_a_click_in_the_plot_shows_that_cube(self) -> None:
         self.window.go_to_nearest(2.8)
-        self.assertEqual((self.m.selection.current_cube(), self.m.selection.current_wavelength()), (3, made.FRAME_KEY[1]))
+        self.assertEqual(self.m.selection.current_cube(), 3)
         self.assertEqual(self.window.cursor.value(), 3.0)
 
     def test_the_per_step_view_draws_range_and_jitter_with_their_limits(self) -> None:
         self.window.view_buttons["steps"].click()
         self.assertIs(self.window.plot_stack.currentWidget(), self.window.step_view)
-        self.assertEqual(self.ui_state.get(MOTION_WINDOW_VIEW), "steps")
-        steps = self.motion.view().steps
-        rows = self.motion.view().report.table.rows
+        self.assertEqual(self.ui_state.get(POSITION_WINDOW_VIEW), "steps")
+        steps = self.position.view().steps
+        rows = self.position.view().report.table.rows
         self.assertEqual([(s.label, s.cubes, *s.jitter_px, *s.range_px) for s in steps], [tuple(r[:6]) for r in rows])  # the report's numbers
         view = self.window.step_view
-        for quantity, limit in ((RANGE, motion_summary.DRIFT_LIMIT_PX), (JITTER, motion_summary.JITTER_LIMIT_PX)):
+        for quantity, limit in ((RANGE, position_summary.DRIFT_LIMIT_PX), (JITTER, position_summary.JITTER_LIMIT_PX)):
             self.assertEqual(len(view.bars[quantity]), len(steps))
             self.assertEqual([line.value() for line in view.limit_lines[quantity]], [limit])
+            self.assertTrue(view.limit_lines[quantity][0].label.textItem.toPlainText().endswith("px"))  # the unit, not only the value
         moved = steps[1]  # cubes 3 - 5, with the jump
         np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], moved.range_px)
         np.testing.assert_allclose(view.bars[RANGE][1].opts["x0"][0], moved.first_cube + 0.08 * 3)  # a cube covers N .. N+1, as on the plan bar
         over = [pen.width() == 2 for pen in view.bars[RANGE][1].opts["pens"]]
-        self.assertEqual(over, [v > motion_summary.DRIFT_LIMIT_PX for v in moved.range_px])
+        self.assertEqual(over, [v > position_summary.DRIFT_LIMIT_PX for v in moved.range_px])
         self.assertIn("3-5", view.bars[RANGE][1].toolTip())
 
         self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
         self.m.geometry.apply_measurement_calibration(250.0, 0.0)
-        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [2.5 * motion_summary.DRIFT_LIMIT_PX])
+        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [2.5 * position_summary.DRIFT_LIMIT_PX])
         np.testing.assert_allclose(view.bars[RANGE][1].opts["height"], 2.5 * np.array(moved.range_px))
         self.assertEqual(view.plots[RANGE].getPlotItem().getAxis("left").labelText, "Range (µm)")
-        self.assertEqual(self.window.problems.table.horizontalHeaderItem(3).text(), "Moved by (µm)")
         self.m.cube_display.set_mode("time")
         self.assertEqual(view.plots[JITTER].getPlotItem().getAxis("bottom").labelText, "Time (s)")
         start, last = (self.m.dataset.cube_start_seconds(c) for c in (moved.first_cube, moved.last_cube))
         end = last + made.CUBE_MS / 1000.0  # no cube after the last one: the usual cube length
         np.testing.assert_allclose(view.bars[RANGE][1].opts["x1"][1], end - 0.08 * (end - start))
-        self.assertEqual(self.window.problems.table.horizontalHeaderItem(1).text(), "Time (s)")
 
     def _bars(self) -> list:
         return [self.window.step_bar, *(self.window.step_view.step_bars[q] for q in (RANGE, JITTER))]
@@ -362,14 +394,14 @@ class WindowTests(MotionAppBase):
         self.assertEqual(bar.item.toolTip(), "")
 
     def test_an_edited_step_renames_the_bar_and_regroups_the_numbers(self) -> None:
-        series = self.motion.view().series
+        series = self.position.view().series
         view_box = self.window.plot.getPlotItem().vb
         view_box.setYRange(-5.0, 5.0, padding=0)  # the user's zoom
         self.m.experiment_plan.set_label(1, "EG 10 %")
         self.assertEqual(self.window.step_bar.item.steps()[1].text, "EG 10 %")  # at once
-        self.assertTrue(_pump(lambda: self.motion.view().steps[1].label == "2: EG 10 %"))
-        self.assertIs(self.motion.view().series, series)  # nothing measured again
-        self.assertEqual(self.motion.view().report.table.rows[1][0], "2: EG 10 %")
+        self.assertTrue(_pump(lambda: self.position.view().steps[1].label == "2: EG 10 %"))
+        self.assertIs(self.position.view().series, series)  # nothing measured again
+        self.assertEqual(self.position.view().report.table.rows[1][0], "2: EG 10 %")
         self.assertIn("EG 10 %", self.window.step_view.bars[RANGE][1].toolTip())
         np.testing.assert_allclose(view_box.viewRange()[1], [-5.0, 5.0])  # the same shifts: the zoom stays
 
@@ -381,18 +413,12 @@ class WindowTests(MotionAppBase):
         um = self.m.geometry.settings()
         self.assertNotAlmostEqual(um.microns_per_pixel_x, um.microns_per_pixel_y)
         mean = (um.microns_per_pixel_x + um.microns_per_pixel_y) / 2.0
-        np.testing.assert_allclose([line.value() for line in view.limit_lines[RANGE]], [mean * motion_summary.DRIFT_LIMIT_PX])
+        np.testing.assert_allclose([line.value() for line in view.limit_lines[RANGE]], [mean * position_summary.DRIFT_LIMIT_PX])
         self.assertEqual([[pen.width() for pen in bar.opts["pens"]] for bar in view.bars[RANGE]], marked)  # judged in pixels, as before
         self.assertIn("mean of the x and y calibration", view.bars[RANGE][1].toolTip())
         self.m.geometry.set_display_units("px")
-        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [motion_summary.DRIFT_LIMIT_PX])
+        self.assertEqual([line.value() for line in view.limit_lines[RANGE]], [position_summary.DRIFT_LIMIT_PX])
         self.assertNotIn("calibration", view.bars[RANGE][1].toolTip())
-
-    def test_a_result_with_nothing_wrong_says_so(self) -> None:
-        view = self.motion.view()
-        self.window.problems.set_view(dataclasses.replace(view, events=()), PlotUnits())
-        self.assertEqual(self.window.problems.title.text(), NONE_TEXT)
-        self.assertTrue(self.window.problems.table.isHidden())
 
     def test_a_double_click_on_an_axis_label_switches_the_apps_units(self) -> None:
         plot = self.window.plot.getPlotItem()
@@ -405,15 +431,15 @@ class WindowTests(MotionAppBase):
 
         double_click("left")  # no calibration yet: said, nothing changes
         self.assertIn("calibration", self.said[-1])
-        self.assertEqual(plot.getAxis("left").labelText, "Shift (px)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (px)")
         before = np.array(self.window.curve_y.getData()[1])
         self.m.geometry.set_measurement_anchors(0.0, 0.0, 100.0, 0.0)
         self.m.geometry.apply_measurement_calibration(250.0, 0.0)  # 2.5 um per px on both axes; calibrating switches the app to um
-        self.assertEqual(plot.getAxis("left").labelText, "Shift (µm)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (µm)")
         np.testing.assert_allclose(self.window.curve_y.getData()[1], 2.5 * before)
         double_click("left")
         self.assertEqual(self.m.geometry.settings().display_units, "px")
-        self.assertEqual(plot.getAxis("left").labelText, "Shift (px)")
+        self.assertEqual(plot.getAxis("left").labelText, "Position x, y (px)")
         np.testing.assert_allclose(self.window.curve_y.getData()[1], before)
         double_click("left")
         self.assertEqual(self.m.geometry.settings().display_units, "um")
@@ -429,18 +455,9 @@ class WindowTests(MotionAppBase):
         double_click("bottom")
         self.assertEqual(plot.getAxis("bottom").labelText, "Cube (#)")
 
-    def test_both_results_can_be_switched_between(self) -> None:
-        self.check(motion_store.QUICK)
-        self.assertFalse(self.window.show_quick.isHidden())
-        self.assertTrue(self.window.show_quick.isChecked())
-        self.window.show_full.click()
-        self.assertEqual(self.motion.view().result.depth, motion_store.FULL)
-        self.window.show_full.click()  # again: stays shown and checked
-        self.assertTrue(self.window.show_full.isChecked())
-
     def test_copy_and_save_give_the_report(self) -> None:
         self.window.copy_button.click()
-        self.assertIn("Image motion", QGuiApplication.clipboard().text())
+        self.assertIn("Position check", QGuiApplication.clipboard().text())
         target = self.root / "report.json"
         self.window._choose_path = lambda _parent, _name: target
         saved: list[str] = []
@@ -454,28 +471,28 @@ class WindowTests(MotionAppBase):
         self.window.show_view("steps")
         self.window.resize(900, 700)
         self.window.close()
-        self.assertEqual(self.ui_state.get(MOTION_WINDOW_SIZE), [900, 700])
-        self.assertEqual(self.ui_state.get(MOTION_WINDOW_VIEW), "steps")
+        self.assertEqual(self.ui_state.get(POSITION_WINDOW_SIZE), [900, 700])
+        self.assertEqual(self.ui_state.get(POSITION_WINDOW_VIEW), "steps")
 
 
 class MenuTests(unittest.TestCase):
     def test_the_right_click_menu_offers_what_can_be_done_now(self) -> None:
-        tab = AnalysisTab()
+        tab = PositionGroup()
         asked: list[object] = []
-        tab.motion_requested.connect(asked.append)
-        tab.motion_show_requested.connect(lambda: asked.append("show"))
+        tab.position_requested.connect(lambda: asked.append("run"))
+        tab.position_show_requested.connect(lambda: asked.append("show"))
         try:
-            menu = tab.motion_menu()
+            menu = tab.position_menu()
             actions = [a for a in menu.actions() if not a.isSeparator()]
-            self.assertEqual([a.text() for a in actions], [MOTION_QUICK_TEXT, MOTION_FULL_TEXT, MOTION_SHOW_TEXT])
+            self.assertEqual([a.text() for a in actions], [POSITION_RUN_TEXT, POSITION_SHOW_TEXT])
             self.assertTrue(all(not a.icon().isNull() for a in actions))
             for action in actions:
                 action.trigger()
-            self.assertEqual(asked, [motion_store.QUICK, motion_store.FULL, "show"])
+            self.assertEqual(asked, ["run", "show"])
             menu.deleteLater()
-            tab.set_motion_running(True)
-            running = tab.motion_menu()
-            self.assertEqual([a.text() for a in running.actions() if not a.isSeparator()], [MOTION_SHOW_TEXT])
+            tab.set_position_running(True)
+            running = tab.position_menu()
+            self.assertEqual([a.text() for a in running.actions() if not a.isSeparator()], [POSITION_SHOW_TEXT])
             running.deleteLater()
         finally:
             tab.deleteLater()

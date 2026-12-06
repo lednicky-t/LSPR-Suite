@@ -1,5 +1,5 @@
-"""The motion check of a dataset on disk (`analysis/motion_scan.py`), its result file (`analysis/motion_store.py`) and what a result says
-(`analysis/motion_summary.py`). The numbers must not depend on the number of worker processes or on how a frame was read (whole, or only the
+"""The position check of a dataset on disk (`analysis/position_check.py`), its result file (`analysis/position_store.py`) and what a result says
+(`analysis/position_summary.py`). The numbers must not depend on the number of worker processes or on how a frame was read (whole, or only the
 OME-Zarr chunks under the patches)."""
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ if str(APP_SRC) not in sys.path:
 try:
     import lspr_imaging_app.dataset.io as dio
     from lspr_imaging_app import plane_reader
-    from lspr_imaging_app.analysis import motion_scan, motion_store, motion_summary
+    from lspr_imaging_app.analysis import position_check, position_store, position_summary
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
-    from lspr_imaging_app.image_tools.motion import engine
-    from lspr_imaging_app.image_tools.motion.rigid import rigid_matrix
+    from lspr_imaging_app.image_tools.position import engine
+    from lspr_imaging_app.image_tools.position.rigid import rigid_matrix
     from lspr_imaging_app.progress import Cancelled
-    from tests import _motion_dataset as made
+    from tests import _position_dataset as made
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
@@ -36,25 +36,25 @@ import numpy as np  # noqa: E402
 
 
 # Four small patches: on an image this small the app's twelve would cover most of its chunks, and then the whole plane is read.
-FEW_PATCHES = engine.MotionParams(tile_px=48, grid=(2, 2))
+FEW_PATCHES = engine.PositionParams(tile_px=48, grid=(2, 2))
 
 
-def _request(dataset, geometry: GeometrySettings | None = None, frames=None, params=engine.DEFAULTS) -> motion_scan.MotionRequest:
+def _request(dataset, geometry: GeometrySettings | None = None, frames=None, params=engine.DEFAULTS) -> position_check.PositionCheckRequest:
     paths = {(r.key.spectral_cube_index, r.key.wavelength_nm): str(r.path) for r in dataset.records}
-    return motion_scan.MotionRequest(paths, tuple(paths if frames is None else frames), 0, geometry or GeometrySettings(), params)
+    return position_check.PositionCheckRequest(paths, tuple(paths if frames is None else frames), 0, geometry or GeometrySettings(), params)
 
 
-def _assert_same(test: unittest.TestCase, a: engine.MotionRun, b: engine.MotionRun) -> None:
+def _assert_same(test: unittest.TestCase, a: engine.PositionRun, b: engine.PositionRun) -> None:
     test.assertEqual(a.tiles, b.tiles)
-    test.assertEqual([(r.cube_index, r.wavelength_nm, r.motion.flags) for r in a.records],
-                     [(r.cube_index, r.wavelength_nm, r.motion.flags) for r in b.records])
+    test.assertEqual([(r.cube_index, r.wavelength_nm, r.position.flags) for r in a.records],
+                     [(r.cube_index, r.wavelength_nm, r.position.flags) for r in b.records])
     for x, y in zip(a.records, b.records):
-        np.testing.assert_array_equal(x.motion.matrix, y.motion.matrix)
-        np.testing.assert_array_equal(x.motion.tile_shifts, y.motion.tile_shifts)
-        test.assertEqual(x.motion.sharpness, y.motion.sharpness)
+        np.testing.assert_array_equal(x.position.matrix, y.position.matrix)
+        np.testing.assert_array_equal(x.position.tile_shifts, y.position.tile_shifts)
+        test.assertEqual(x.position.sharpness, y.position.sharpness)
 
 
-class RunMotionTests(unittest.TestCase):
+class RunPositionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -64,22 +64,22 @@ class RunMotionTests(unittest.TestCase):
         cls.dataset = made.write_dataset(source)
         export = dio.export_ome_zarr_dataset(cls.dataset, cls.root / "made.ome.zarr", chunk_shape=(16, 16), adaptive_workers_enabled=False)
         cls.zarr = dio.load_ome_zarr_dataset(export)
-        cls.serial = motion_scan.run_motion(_request(cls.dataset), processes=1)
+        cls.serial = position_check.run_position_check(_request(cls.dataset), processes=1)
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls._tmp.cleanup()
 
-    def test_the_known_motion_is_measured(self) -> None:
+    def test_the_known_position_is_measured(self) -> None:
         self.assertEqual(len(self.serial.records), len(made.CUBES) * len(made.WAVELENGTHS))
         self.assertEqual(self.serial.shape, (made.H, made.W))
         for record in self.serial.records:
-            np.testing.assert_allclose(record.motion.shift, made.truth(record.cube_index, record.wavelength_nm), atol=0.08,
+            np.testing.assert_allclose(record.position.shift, made.truth(record.cube_index, record.wavelength_nm), atol=0.08,
                                        err_msg=f"cube {record.cube_index} at {record.wavelength_nm}")
 
     def test_two_worker_processes_give_the_same_numbers(self) -> None:
-        with mock.patch.object(motion_scan, "IN_PROCESS_FRAMES", 0), mock.patch.object(motion_scan, "_FRAMES_PER_TASK", 2):
-            pooled = motion_scan.run_motion(_request(self.dataset), processes=2)
+        with mock.patch.object(position_check, "IN_PROCESS_FRAMES", 0), mock.patch.object(position_check, "_FRAMES_PER_TASK", 2):
+            pooled = position_check.run_position_check(_request(self.dataset), processes=2)
         _assert_same(self, self.serial, pooled)
 
     def test_reading_only_the_chunks_under_the_patches_gives_the_same_numbers(self) -> None:
@@ -92,81 +92,81 @@ class RunMotionTests(unittest.TestCase):
             return values
 
         with mock.patch.object(plane_reader, "read_plane_pixels", counted):
-            partial = motion_scan.run_motion(_request(self.zarr, params=FEW_PATCHES), processes=1)
+            partial = position_check.run_position_check(_request(self.zarr, params=FEW_PATCHES), processes=1)
         self.assertEqual(sum(reads), len(made.CUBES) * len(made.WAVELENGTHS))  # every frame measured was read in chunks
         with mock.patch.object(plane_reader, "ome_zarr_plane_grid", lambda _path: None):
-            whole = motion_scan.run_motion(_request(self.zarr, params=FEW_PATCHES), processes=1)
+            whole = position_check.run_position_check(_request(self.zarr, params=FEW_PATCHES), processes=1)
         _assert_same(self, whole, partial)
-        _assert_same(self, motion_scan.run_motion(_request(self.dataset, params=FEW_PATCHES), processes=1), partial)  # the export holds the same images
+        _assert_same(self, position_check.run_position_check(_request(self.dataset, params=FEW_PATCHES), processes=1), partial)  # the export holds the same images
 
     def test_a_spatial_transform_reads_whole_planes_and_measures_in_processed_coordinates(self) -> None:
         with mock.patch.object(plane_reader, "read_plane_pixels", side_effect=AssertionError("no chunk reads with a transform")):
-            flipped = motion_scan.run_motion(_request(self.zarr, GeometrySettings(flip_horizontal=True)), processes=1)
+            flipped = position_check.run_position_check(_request(self.zarr, GeometrySettings(flip_horizontal=True)), processes=1)
         jumped = next(r for r in flipped.records if r.cube_index == made.JUMP_CUBE and r.wavelength_nm == 570.0)
-        np.testing.assert_allclose(jumped.motion.shift, (-made.JUMP_SHIFT[0], made.JUMP_SHIFT[1]), atol=0.08)
+        np.testing.assert_allclose(jumped.position.shift, (-made.JUMP_SHIFT[0], made.JUMP_SHIFT[1]), atol=0.08)
 
     def test_a_rotated_image_with_unmeasured_corners_is_measured(self) -> None:
         # (small patches: on an image this small the app's own cannot stay clear of the empty corners; real frames of 1440 x 1080 keep all twelve)
-        turned = motion_scan.run_motion(_request(self.dataset, GeometrySettings(rotation_angle_deg=4.0), params=FEW_PATCHES), processes=1)
+        turned = position_check.run_position_check(_request(self.dataset, GeometrySettings(rotation_angle_deg=4.0), params=FEW_PATCHES), processes=1)
         jumped = next(r for r in turned.records if r.cube_index == made.JUMP_CUBE and r.wavelength_nm == 570.0)
-        self.assertEqual(jumped.motion.flags, ())
-        self.assertAlmostEqual(float(np.hypot(*jumped.motion.shift)), float(np.hypot(*made.JUMP_SHIFT)), delta=0.08)  # turned, not stretched
-        self.assertTrue(all(r.motion.measured for r in turned.records))
+        self.assertEqual(jumped.position.flags, ())
+        self.assertAlmostEqual(float(np.hypot(*jumped.position.shift)), float(np.hypot(*made.JUMP_SHIFT)), delta=0.08)  # turned, not stretched
+        self.assertTrue(all(r.position.measured for r in turned.records))
 
     def test_a_quick_check_uses_the_same_patches_and_gives_the_same_numbers_for_its_frames(self) -> None:
         frames = [(cube, 570.0) for cube in made.CUBES]
-        quick = motion_scan.run_motion(_request(self.dataset, frames=frames), processes=1)
+        quick = position_check.run_position_check(_request(self.dataset, frames=frames), processes=1)
         self.assertEqual(quick.tiles, self.serial.tiles)
         full = {r.cube_index: r for r in self.serial.records if r.wavelength_nm == 570.0}
         for record in quick.records:
-            np.testing.assert_array_equal(record.motion.matrix, full[record.cube_index].motion.matrix)
+            np.testing.assert_array_equal(record.position.matrix, full[record.cube_index].position.matrix)
 
     def test_a_wavelength_the_reference_cube_lacks_is_listed_as_not_measured(self) -> None:
         request = _request(self.dataset)
         paths = {key: path for key, path in request.paths.items() if key != (0, 600.0)}
-        run = motion_scan.run_motion(replace(request, paths=paths, frames=tuple(paths)), processes=1)
+        run = position_check.run_position_check(replace(request, paths=paths, frames=tuple(paths)), processes=1)
         missing = [r for r in run.records if r.wavelength_nm == 600.0]
         self.assertEqual(len(missing), len(made.CUBES) - 1)
-        self.assertTrue(all(r.motion.flags == (engine.NOT_MEASURED,) for r in missing))
+        self.assertTrue(all(r.position.flags == (engine.NOT_MEASURED,) for r in missing))
 
     def test_progress_runs_to_the_end_and_cancel_stops(self) -> None:
         seen: list[float] = []
-        motion_scan.run_motion(_request(self.dataset), processes=1, progress=lambda fraction, _message: seen.append(fraction))
+        position_check.run_position_check(_request(self.dataset), processes=1, progress=lambda fraction, _message: seen.append(fraction))
         self.assertEqual(seen, sorted(seen))
         self.assertEqual(seen[-1], 1.0)
         with self.assertRaises(Cancelled):
-            motion_scan.run_motion(_request(self.dataset), processes=1, cancelled=lambda: len(seen) > 0)
+            position_check.run_position_check(_request(self.dataset), processes=1, cancelled=lambda: len(seen) > 0)
 
     def test_a_missing_image_is_an_error_not_a_skipped_frame(self) -> None:
         request = _request(self.dataset)
         paths = dict(request.paths)
         paths[(4, 570.0)] = str(self.root / "not_there.tif")
         with self.assertRaises((OSError, ValueError)):
-            motion_scan.run_motion(replace(request, paths=paths), processes=1)
+            position_check.run_position_check(replace(request, paths=paths), processes=1)
 
 
-def _record(cube: int, wavelength: float, shift=(0.0, 0.0), angle: float = 0.0, flags: tuple[str, ...] = ()) -> engine.MotionRecord:
-    motion = replace(engine.unmeasured(2), shift=shift, angle_rad=angle, scale=1.0, n_used=2, spread_px=0.01, correlation=0.99, sharpness=1.0,
+def _record(cube: int, wavelength: float, shift=(0.0, 0.0), angle: float = 0.0, flags: tuple[str, ...] = ()) -> engine.PositionRecord:
+    position = replace(engine.unmeasured(2), shift=shift, angle_rad=angle, scale=1.0, n_used=2, spread_px=0.01, correlation=0.99, sharpness=1.0,
                      tile_shifts=np.zeros((2, 2)), tile_used=np.ones(2, bool), matrix=rigid_matrix(shift, angle, (499.5, 399.5)), flags=flags)
-    return engine.MotionRecord(cube, wavelength, motion)
+    return engine.PositionRecord(cube, wavelength, position)
 
 
-def _result(shifts: dict[int, tuple[float, float]], depth: str = motion_store.FULL, frames: dict | None = None) -> motion_store.MotionResult:
+def _result(shifts: dict[int, tuple[float, float]], depth: str = position_store.FULL, frames: dict | None = None) -> position_store.PositionResult:
     """A result over three wavelengths: cube -> shift, with ``frames`` ((cube, wavelength) -> record keyword arguments) overriding single frames."""
     records = []
     for wavelength in (550.0, 585.0, 620.0):
         for cube, shift in shifts.items():
             records.append(_record(cube, wavelength, **{"shift": shift, **(frames or {}).get((cube, wavelength), {})}))
-    run = engine.MotionRun(0, (engine.Tile(10, 20, 96), engine.Tile(300, 200, 96)), tuple(records), (800, 1000))
-    return motion_store.new_result(depth, run, GeometrySettings())
+    run = engine.PositionRun(0, (engine.Tile(10, 20, 96), engine.Tile(300, 200, 96)), tuple(records), (800, 1000))
+    return position_store.new_result(depth, run, GeometrySettings())
 
 
 class SummaryTests(unittest.TestCase):
     def test_a_still_run_has_no_events(self) -> None:
         result = _result({c: (0.01 * (c % 2), 0.0) for c in range(8)})
-        self.assertEqual(motion_summary.find_events(result), [])
-        report = motion_summary.build_report(result, steps=(("1: water", range(8)),))
-        self.assertIn("No image motion over the limits", report.summary)
+        self.assertEqual(position_summary.find_events(result), [])
+        report = position_summary.build_report(result, steps=(("1: water", range(8)),))
+        self.assertIn("Position check: nothing over the limits", report.summary)
         self.assertEqual(report.table.rows[0][-1], "ok")
 
     def test_a_jump_a_displacement_that_returns_a_single_frame_and_a_flag(self) -> None:
@@ -175,10 +175,10 @@ class SummaryTests(unittest.TestCase):
         for c in range(10, 20):
             shifts[c] = (0.0, 0.7)  # and for good
         frames = {(15, 620.0): {"shift": (0.5, 0.7)}, (17, 550.0): {"flags": (engine.BLURRED,)}, (18, 550.0): {"flags": (engine.BLURRED,)}}
-        events = motion_summary.find_events(_result(shifts, frames=frames))
+        events = position_summary.find_events(_result(shifts, frames=frames))
         found = [(e.kind, e.first_cube, e.last_cube, e.wavelength_nm) for e in events]
         self.assertEqual(found, [
-            (motion_summary.BACK, 3, 4, None), (motion_summary.JUMP, 10, 10, None), (motion_summary.FRAME, 15, 15, 620.0),
+            (position_summary.BACK, 3, 4, None), (position_summary.JUMP, 10, 10, None), (position_summary.FRAME, 15, 15, 620.0),
             (engine.BLURRED, 17, 18, 550.0),
         ])
         self.assertAlmostEqual(events[0].size_px, 2.0)
@@ -186,57 +186,57 @@ class SummaryTests(unittest.TestCase):
 
     def test_a_rotation_counts_for_what_it_does_at_the_corners(self) -> None:
         result = _result({c: (0.0, 0.0) for c in range(6)}, frames={(c, w): {"angle": 0.002} for c in (3, 4, 5) for w in (550.0, 585.0, 620.0)})
-        events = motion_summary.find_events(result)
-        self.assertEqual([(e.kind, e.first_cube) for e in events], [(motion_summary.JUMP, 3)])
+        events = position_summary.find_events(result)
+        self.assertEqual([(e.kind, e.first_cube) for e in events], [(position_summary.JUMP, 3)])
         self.assertAlmostEqual(events[0].size_px, 0.002 * np.hypot(499.5, 399.5), delta=0.01)
 
 
 class StoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.path = Path(self._tmp.name) / "analysis" / motion_store.FILE_NAME
+        self.path = Path(self._tmp.name) / "analysis" / position_store.FILE_NAME
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
     def test_a_result_comes_back_as_it_was_saved(self) -> None:
         saved = _result({c: (0.1 * c, -0.2) for c in range(4)}, frames={(2, 620.0): {"flags": (engine.BLURRED, engine.POOR_MATCH)}})
-        saved.run.records[0].motion.tile_shifts[1] = (0.25, -0.5)
-        motion_store.save_result(self.path, saved, dataset_label="made")
-        back = motion_store.read_results(self.path)[motion_store.FULL]
+        saved.run.records[0].position.tile_shifts[1] = (0.25, -0.5)
+        position_store.save_result(self.path, saved, dataset_label="made")
+        back = position_store.read_results(self.path)[position_store.FULL]
         self.assertEqual((back.depth, back.geometry, back.created_at_utc, back.algorithm_version, back.params_json),
                          (saved.depth, saved.geometry, saved.created_at_utc, saved.algorithm_version, saved.params_json))
         self.assertEqual((back.run.reference_cube, back.run.tiles, back.run.shape), (saved.run.reference_cube, saved.run.tiles, saved.run.shape))
         _assert_same(self, saved.run, back.run)
         with h5py.File(self.path, "r") as f:
-            self.assertEqual(f.attrs["schema_name"], "lspri_motion")
+            self.assertEqual(f.attrs["schema_name"], "lspri_position")
             self.assertEqual(f.attrs["dataset"], "made")
 
     def test_the_quick_and_the_full_check_are_kept_side_by_side(self) -> None:
-        motion_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (1.0, 0.0)}, motion_store.FULL))
-        motion_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (2.0, 0.0)}, motion_store.QUICK))
-        motion_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (3.0, 0.0)}, motion_store.QUICK))
-        results = motion_store.read_results(self.path)
-        self.assertEqual(results[motion_store.FULL].run.records[1].motion.shift, (1.0, 0.0))
-        self.assertEqual(results[motion_store.QUICK].run.records[1].motion.shift, (3.0, 0.0))
-        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), [motion_store.FILE_NAME])
+        position_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (1.0, 0.0)}, position_store.FULL))
+        position_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (2.0, 0.0)}, position_store.QUICK))
+        position_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (3.0, 0.0)}, position_store.QUICK))
+        results = position_store.read_results(self.path)
+        self.assertEqual(results[position_store.FULL].run.records[1].position.shift, (1.0, 0.0))
+        self.assertEqual(results[position_store.QUICK].run.records[1].position.shift, (3.0, 0.0))
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), [position_store.FILE_NAME])
 
     def test_a_file_that_cannot_be_read_is_kept_aside_not_overwritten(self) -> None:
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(b"not an HDF5 file")
-        with self.assertRaises(motion_store.MotionFileError):
-            motion_store.read_results(self.path)
-        motion_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (0.0, 0.0)}))
-        self.assertEqual((self.path.parent / motion_store.BACKUP_NAME).read_bytes(), b"not an HDF5 file")
-        self.assertIn(motion_store.FULL, motion_store.read_results(self.path))
+        with self.assertRaises(position_store.PositionFileError):
+            position_store.read_results(self.path)
+        position_store.save_result(self.path, _result({0: (0.0, 0.0), 1: (0.0, 0.0)}))
+        self.assertEqual((self.path.parent / position_store.BACKUP_NAME).read_bytes(), b"not an HDF5 file")
+        self.assertIn(position_store.FULL, position_store.read_results(self.path))
 
     def test_no_file_is_no_result(self) -> None:
-        self.assertEqual(motion_store.read_results(self.path), {})
+        self.assertEqual(position_store.read_results(self.path), {})
 
     def test_the_geometry_key_changes_with_what_changes_the_processed_image(self) -> None:
-        plain = motion_store.geometry_key(GeometrySettings())
-        self.assertNotEqual(plain, motion_store.geometry_key(GeometrySettings(rotation_angle_deg=1.0)))
-        self.assertNotEqual(plain, motion_store.geometry_key(GeometrySettings(flip_vertical=True)))
+        plain = position_store.geometry_key(GeometrySettings())
+        self.assertNotEqual(plain, position_store.geometry_key(GeometrySettings(rotation_angle_deg=1.0)))
+        self.assertNotEqual(plain, position_store.geometry_key(GeometrySettings(flip_vertical=True)))
 
 
 if __name__ == "__main__":

@@ -180,7 +180,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertIn("Time:", self.panel._tool_info.toolTip())
         ribbon.set_category("ROIs")
         self.assertNotIn("Time:", self.panel._tool_info.toolTip())
-        ribbon.set_category("Chromatic")
+        ribbon.set_category("Corrections")
         self.assertIn("Chromatic", self.panel._tool_info.toolTip())
         self.assertFalse(hasattr(self.panel._background_tab, "_info_button"))
 

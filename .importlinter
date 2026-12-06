@@ -95,9 +95,9 @@ source_modules =
     lspr_imaging_app.analysis.frame_reduce
     lspr_imaging_app.analysis.gaussian_compiled
     lspr_imaging_app.analysis.gaussian_fit
-    lspr_imaging_app.analysis.motion_scan
-    lspr_imaging_app.analysis.motion_store
-    lspr_imaging_app.analysis.motion_summary
+    lspr_imaging_app.analysis.position_check
+    lspr_imaging_app.analysis.position_store
+    lspr_imaging_app.analysis.position_summary
     lspr_imaging_app.analysis.metric_range
     lspr_imaging_app.analysis.order_quality
     lspr_imaging_app.analysis.provenance
@@ -151,9 +151,9 @@ source_modules =
     lspr_imaging_app.image_tools.mask.transient_detection
     lspr_imaging_app.image_tools.mask.transient_gaps
     lspr_imaging_app.image_tools.mask.transient_masks
-    lspr_imaging_app.image_tools.motion.engine
-    lspr_imaging_app.image_tools.motion.rigid
-    lspr_imaging_app.image_tools.motion.tile
+    lspr_imaging_app.image_tools.position.engine
+    lspr_imaging_app.image_tools.position.rigid
+    lspr_imaging_app.image_tools.position.tile
     lspr_imaging_app.image_tools.preprocess
     lspr_imaging_app.image_tools.selection_wand
     lspr_imaging_app.image_tools.brush_stroke

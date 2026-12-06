@@ -1,4 +1,4 @@
-"""A small image dataset with known motion, for the image-motion check's tests: dots of different sizes on texture, 320 x 240 px, six cubes at
+"""A small image dataset with known position, for the position check's tests: dots of different sizes on texture, 320 x 240 px, six cubes at
 three wavelengths. The sample is still, except that **cube 3 is moved** by `JUMP_SHIFT` (and is back in cube 4) and **one frame, cube 5 at 600 nm,
 is moved** by `FRAME_SHIFT`. Imports the app: call `ensure_repo_paths` and put the LSPRi source on the path first."""
 
@@ -38,7 +38,7 @@ SCENE = _scene()
 
 
 def truth(cube: int, wavelength: float) -> tuple[float, float]:
-    """The motion of a frame against cube 0 at its wavelength."""
+    """The position of a frame against cube 0 at its wavelength."""
     if cube == JUMP_CUBE:
         return JUMP_SHIFT
     return FRAME_SHIFT if (cube, wavelength) == FRAME_KEY else (0.0, 0.0)

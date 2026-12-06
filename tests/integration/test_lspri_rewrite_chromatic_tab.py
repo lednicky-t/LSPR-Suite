@@ -1,4 +1,4 @@
-"""End-to-end tests for the Image panel's "Chromatic" (Chromatic Corrections) tab.
+"""End-to-end tests for the Image panel's "Corrections" (formerly Chromatic) tab.
 
 A real `QApplication` built in-process, never `.exec()`; real widgets; real
 TIFF files (synthetic dark-disk sweep with a known chromatic transform, see
@@ -127,11 +127,18 @@ class ChromaticTabTest(unittest.TestCase):
 
     def test_tab_is_in_the_ribbon_and_idle_without_a_dataset(self) -> None:
         ribbon = self.panel._tool_ribbon
-        self.assertIn("Chromatic", ribbon._category_names)
-        button = ribbon._tab_buttons[ribbon._category_names.index("Chromatic")]
-        self.assertEqual(button.toolTip(), "Chromatic Corrections")  # short label, full name in the tooltip
+        self.assertIn("Corrections", ribbon._category_names)
+        button = ribbon._tab_buttons[ribbon._category_names.index("Corrections")]
+        self.assertIn("Image corrections", button.toolTip())  # short label, full name in the tooltip
         self.assertFalse(self.tab.run_button().isEnabled())
         self.assertIn("Load a dataset", self.tab.status_text())
+
+    def test_the_position_check_sits_in_this_tab_and_not_in_the_analysis_tab(self) -> None:
+        """One Corrections tab holds both: the chromatic groups (by wavelength) and the position group (by time) (2026-12-06)."""
+        group = self.panel.position_group
+        self.assertTrue(self.tab.isAncestorOf(group))
+        self.assertFalse(self.panel.analysis_tab.isAncestorOf(group))
+        self.assertFalse(hasattr(self.panel.analysis_tab, "position_button"))
 
     def test_default_and_detailed_switch_set_the_values(self) -> None:
         pop = self.tab.popover()
@@ -315,7 +322,7 @@ class ChromaticTabTest(unittest.TestCase):
     def test_the_tab_is_green_exactly_while_the_correction_is_applied(self) -> None:
         self._load()
         ribbon = self.panel._tool_ribbon
-        button = ribbon._tab_buttons[ribbon._category_names.index("Chromatic")]
+        button = ribbon._tab_buttons[ribbon._category_names.index("Corrections")]
         self.assertNotIn("34, 197, 94", button.styleSheet())  # not applied yet
         self.tab.popover()._count.setValue(12)
         self._run_and_wait()
