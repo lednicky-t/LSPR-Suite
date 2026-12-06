@@ -41,7 +41,7 @@ try:
     from lspr_imaging_app.panels.sensorgram import SensorgramPanel
     from lspr_imaging_app.plan import bar_model as bm
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.storage.ui_state_keys import POSITION_WINDOW_SIZE, POSITION_WINDOW_VIEW
+    from lspr_imaging_app.storage.ui_state_keys import POSITION_EVERY, POSITION_SECONDS_PER_FRAME, POSITION_WINDOW_SIZE, POSITION_WINDOW_VIEW
     from lspr_imaging_app.undo import undo_manager
     from tests import _position_dataset as made
     from tests._qt_fonts import load_system_fonts
@@ -79,6 +79,7 @@ class PositionAppBase(unittest.TestCase):
         )
         self.bar_controls = self.sensorgram._steps.plan_controls  # the Sensorgram's "Steps" menu
         self.presenter = app_rewrite._wire_position_check(self.window_host, self.m, self.row, self.ui_state, self.sensorgram)
+        self.row.set_density(1)  # most tests here check the engine on every frame; the density has its own tests (DensityTests)
         self.window = self.presenter.window()
         self.said: list[str] = []
         self.row.status_message.connect(self.said.append)
@@ -112,7 +113,7 @@ class PositionAppBase(unittest.TestCase):
 
     def check(self) -> None:
         before = len(self.done)
-        self.assertTrue(self.position.run(), self.notices)
+        self.assertTrue(self.position.run(1), self.notices)
         self.wait(before + 1)
         self.assertEqual(self.done[-1][0], "completed", self.done[-1])
 
@@ -475,6 +476,79 @@ class WindowTests(PositionAppBase):
         self.assertEqual(self.ui_state.get(POSITION_WINDOW_VIEW), "steps")
 
 
+class DensityTests(PositionAppBase):
+    """One frame in every N, in recording order (2026-12-06). The test dataset has no frame times: recording order is cube, then wavelength."""
+
+    def _spin(self, menu):
+        return menu.findChild(QtWidgets.QSpinBox, "position_density")
+
+    def test_the_default_is_one_in_five_held_to_one_frame_per_cube(self) -> None:
+        row = PositionGroup()
+        try:
+            self.assertEqual(row.density(), 5)
+            self.assertIn("one frame in every 5", row.position_button.toolTip())
+        finally:
+            row.deleteLater()
+        self.load()
+        self.assertEqual(self.position.max_every(), len(made.WAVELENGTHS))
+        sampling = self.position.sampling(5)
+        self.assertEqual(sampling.every, len(made.WAVELENGTHS))  # held: every cube keeps one frame
+        self.assertEqual({c for c, _w in sampling.frames}, set(made.CUBES))
+
+    def test_a_click_measures_one_frame_in_every_n_staggered_across_cubes(self) -> None:
+        self.load()
+        self.row.set_density(2)
+        started: list[str] = []
+        self.position.started.connect(started.append)
+        self.row.position_button.click()
+        self.assertEqual(started, ["position check, one frame in 2"])
+        self.wait()
+        self.assertEqual(self.done[-1][0], "completed", self.done[-1])
+        ordered = [(c, float(w)) for c in made.CUBES for w in made.WAVELENGTHS]
+        measured = sorted((r.cube_index, float(r.wavelength_nm)) for r in self.position.view().result.run.records)
+        self.assertEqual(measured, sorted(ordered[::2]))
+        self.assertEqual({c for c, _w in measured}, set(made.CUBES))  # 3 wavelengths, every 2nd frame: no cube left out
+        self.assertEqual(self.position.stale_reason(), "")
+
+    def test_the_menu_shows_what_n_measures_and_remembers_the_choice(self) -> None:
+        self.load()
+        self.position.seconds_per_frame = 2.0
+        menu = self.row.position_menu()
+        try:
+            spin = self._spin(menu)
+            info = menu.findChild(QtWidgets.QLabel, "position_density_info")
+            self.assertEqual((spin.minimum(), spin.maximum(), spin.value()), (1, len(made.WAVELENGTHS), 1))
+            total = len(made.CUBES) * len(made.WAVELENGTHS)
+            self.assertEqual(info.text(), f"{total} of {total} frames, one every 0.1 s, about {2.0 * total:.0f} s")  # the test frames are 0.1 s apart
+            spin.setValue(3)
+            self.assertIn(f"{len(made.CUBES)} of {total} frames", info.text())
+            self.assertEqual(self.row.density(), 3)
+            self.assertEqual(self.ui_state.get(POSITION_EVERY.key), 3)
+            self.assertIn("one frame in every 3", self.row.position_button.toolTip())
+        finally:
+            menu.deleteLater()
+
+    def test_without_a_dataset_the_menu_says_so(self) -> None:
+        menu = self.row.position_menu()
+        try:
+            self.assertIn("Open a dataset", menu.findChild(QtWidgets.QLabel, "position_density_info").text())
+        finally:
+            menu.deleteLater()
+
+    def test_the_density_and_the_speed_are_restored_at_launch(self) -> None:
+        state = UiStateStore({POSITION_EVERY.key: 4, POSITION_SECONDS_PER_FRAME.key: 0.5})
+        row, host = PositionGroup(), QtWidgets.QMainWindow()
+        try:
+            presenter = app_rewrite._wire_position_check(host, self.m, row, state, self.sensorgram)
+            self.assertEqual(row.density(), 4)
+            self.assertEqual(self.position.seconds_per_frame, 0.5)
+            presenter.window().close()
+        finally:
+            host.deleteLater()
+            row.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 class MenuTests(unittest.TestCase):
     def test_the_right_click_menu_offers_what_can_be_done_now(self) -> None:
         tab = PositionGroup()
@@ -483,7 +557,8 @@ class MenuTests(unittest.TestCase):
         tab.position_show_requested.connect(lambda: asked.append("show"))
         try:
             menu = tab.position_menu()
-            actions = [a for a in menu.actions() if not a.isSeparator()]
+            self.assertIsInstance(menu.actions()[0], QtWidgets.QWidgetAction)  # the density
+            actions = [a for a in menu.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
             self.assertEqual([a.text() for a in actions], [POSITION_RUN_TEXT, POSITION_SHOW_TEXT])
             self.assertTrue(all(not a.icon().isNull() for a in actions))
             for action in actions:

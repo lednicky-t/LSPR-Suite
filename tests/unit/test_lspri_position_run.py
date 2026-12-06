@@ -161,6 +161,39 @@ def _result(shifts: dict[int, tuple[float, float]], depth: str = position_store.
     return position_store.new_result(depth, run, GeometrySettings())
 
 
+class DensityTests(unittest.TestCase):
+    """Which frames one frame in every N measures (2026-12-06): recording order, staggered across cubes, every cube kept."""
+
+    FRAMES = [(c, w) for c in (0, 1, 2) for w in (540.0, 570.0, 600.0)]
+
+    def test_recording_order_follows_the_frame_times_when_every_frame_has_one(self) -> None:
+        times = {(c, w): 1000 * (3 * c + k) for c in (0, 1, 2) for k, w in enumerate((600.0, 570.0, 540.0))}  # recorded red to blue
+        ordered = position_check.recording_order(self.FRAMES, times)
+        self.assertEqual(ordered[:3], ((0, 600.0), (0, 570.0), (0, 540.0)))
+        self.assertEqual(position_check.recording_order(self.FRAMES, {}), tuple(sorted(self.FRAMES)))
+        partly = dict(list(times.items())[:4])
+        self.assertEqual(position_check.recording_order(self.FRAMES, partly), tuple(sorted(self.FRAMES)))  # not all timed: cube, wavelength
+
+    def test_every_n_staggers_across_cubes_and_reports_the_gap(self) -> None:
+        times = {f: 2000 * k for k, f in enumerate(sorted(self.FRAMES))}
+        ordered = position_check.recording_order(self.FRAMES, times)
+        sampling = position_check.sample_frames(ordered, 2, times)
+        self.assertEqual(sampling.frames, ((0, 540.0), (0, 600.0), (1, 570.0), (2, 540.0), (2, 600.0)))
+        self.assertEqual((sampling.every, sampling.total), (2, 9))
+        self.assertAlmostEqual(sampling.gap_s, 4.0)
+        self.assertIsNone(position_check.sample_frames(ordered, 2, {}).gap_s)
+        self.assertEqual(position_check.sample_frames(ordered, 1, times).frames, ordered)
+        self.assertEqual(position_check.sample_frames(ordered, 0, times).every, 1)
+
+    def test_max_every_is_the_fewest_frames_of_a_cube(self) -> None:
+        self.assertEqual(position_check.max_every(self.FRAMES), 3)
+        self.assertEqual(position_check.max_every(self.FRAMES + [(3, 540.0)]), 1)
+        self.assertEqual(position_check.max_every([]), 1)
+        for every in (1, 2, 3):
+            chosen = position_check.sample_frames(tuple(sorted(self.FRAMES)), every, {}).frames
+            self.assertEqual({c for c, _w in chosen}, {0, 1, 2})
+
+
 class SummaryTests(unittest.TestCase):
     def test_a_still_run_has_no_events(self) -> None:
         result = _result({c: (0.01 * (c % 2), 0.0) for c in range(8)})
