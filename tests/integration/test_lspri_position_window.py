@@ -36,12 +36,12 @@ try:
     from lspr_imaging_app import app_rewrite
     from lspr_imaging_app.analysis import position_store, position_summary
     from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation
-    from lspr_imaging_app.panels.image.position_group import POSITION_RUN_TEXT, POSITION_SHOW_TEXT, PositionGroup
+    from lspr_imaging_app.panels.image.position_group import GRID_TEXT, POSITION_RUN_TEXT, POSITION_SHOW_TEXT, PositionGroup
     from lspr_imaging_app.panels.position_step_view import JITTER, RANGE
     from lspr_imaging_app.panels.sensorgram import SensorgramPanel
     from lspr_imaging_app.plan import bar_model as bm
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.storage.ui_state_keys import POSITION_EVERY, POSITION_SECONDS_PER_FRAME, POSITION_WINDOW_SIZE, POSITION_WINDOW_VIEW
+    from lspr_imaging_app.storage.ui_state_keys import POSITION_EVERY, POSITION_GRID, POSITION_SECONDS_PER_FRAME, POSITION_WINDOW_SIZE, POSITION_WINDOW_VIEW
     from lspr_imaging_app.undo import undo_manager
     from tests import _position_dataset as made
     from tests._qt_fonts import load_system_fonts
@@ -557,6 +557,54 @@ class DensityTests(PositionAppBase):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+class GridTests(PositionAppBase):
+    """The correction grid (2026-12-07): offered in the menu, remembered, and an applied correction is rebuilt on it (undoable)."""
+
+    def _choices(self, menu) -> list:
+        grid = next(a.menu() for a in menu.actions() if a.text() == GRID_TEXT)
+        return grid.actions()
+
+    def test_the_menu_offers_three_steps_and_remembers_the_choice(self) -> None:
+        menu = self.row.position_menu()
+        try:
+            choices = self._choices(menu)
+            self.assertEqual([a.isChecked() for a in choices], [False, True, False])  # 0.02 / 0.05 (default) / 0.1
+            choices[2].trigger()
+        finally:
+            menu.deleteLater()
+        self.assertEqual(self.row.grid(), 0.1)
+        self.assertEqual(self.ui_state.get(POSITION_GRID.key), 0.1)
+        self.row.set_grid(0.07)  # a saved value that is not offered: the nearest step
+        self.assertEqual(self.row.grid(), 0.05)
+
+    def test_an_applied_correction_follows_the_grid_and_undo_brings_the_old_one_back(self) -> None:
+        self.load()
+        self.row.position_button.click()
+        self.wait()
+        self.assertEqual(self.done[-1][0], "completed", self.done[-1])
+        self.row.apply_button.click()
+        self.assertTrue(self.m.corrections.position_active())
+        self.assertEqual(self.m.corrections.position_table().q_px, 0.05)
+        menu = self.row.position_menu()
+        try:
+            self._choices(menu)[0].trigger()
+        finally:
+            menu.deleteLater()
+        self.assertEqual(self.m.corrections.position_table().q_px, 0.02)
+        undo_manager.undo()
+        self.assertEqual(self.m.corrections.position_table().q_px, 0.05)
+
+    def test_switched_off_the_grid_is_only_remembered(self) -> None:
+        self.load()
+        self.row.position_button.click()
+        self.wait()
+        self.row.set_grid(0.1)
+        self.row.grid_changed.emit(0.1)
+        self.assertIsNone(self.m.corrections.position_table())  # nothing applied: nothing built
+        self.row.apply_button.click()
+        self.assertEqual(self.m.corrections.position_table().q_px, 0.1)  # the wand builds on the chosen grid
+
+
 class MenuTests(unittest.TestCase):
     def test_the_right_click_menu_offers_what_can_be_done_now(self) -> None:
         tab = PositionGroup()
@@ -567,7 +615,7 @@ class MenuTests(unittest.TestCase):
             menu = tab.position_menu()
             self.assertIsInstance(menu.actions()[0], QtWidgets.QWidgetAction)  # the density
             actions = [a for a in menu.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
-            self.assertEqual([a.text() for a in actions], [POSITION_RUN_TEXT, POSITION_SHOW_TEXT])
+            self.assertEqual([a.text() for a in actions], [POSITION_RUN_TEXT, GRID_TEXT, POSITION_SHOW_TEXT])
             self.assertTrue(all(not a.icon().isNull() for a in actions))
             for action in actions:
                 action.trigger()

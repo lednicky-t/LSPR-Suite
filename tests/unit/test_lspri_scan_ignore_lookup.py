@@ -138,6 +138,28 @@ class WorkerCacheTests(unittest.TestCase):
         self.worker.mask_lookup(self.layout, self._frame(_mask(), b"key%d" % (scan.IGNORE_LOOKUPS_KEPT + 4)))  # the newest is still there
         self.assertEqual(self.worker.ignore_lookup_hits, 1)
 
+    def test_entries_never_keep_their_layout_alive(self):
+        """2026-12-07: a lookup or read plan used to hold its layout (~9 MB), keeping up to 128 layouts per worker alive beside the LayoutCache;
+        now a layout's entries go when the layout is freed, and a dropped worker is not kept alive by them either."""
+        import gc
+        import weakref
+
+        rs = fr.build_roi_set(base._roi_grid(14.0), base.BORDER)
+        layout = fr.build_layout(rs, base.CHROMATIC, (base.HEIGHT, base.WIDTH), fr.EXCLUDE_ALL_SAMPLE_ROIS)
+        gone = weakref.ref(layout)
+        self.worker.mask_lookup(layout, self._frame(_mask(), b"a"))
+        self.worker.mask_lookup(self.layout, self._frame(_mask(), b"a"))
+        self.worker._read_plans[(self.worker._watch(layout), "grid")] = None  # a read plan of the same layout
+        self.assertEqual((len(self.worker._ignore_lookups), len(self.worker._read_plans)), (2, 1))
+        del layout
+        gc.collect()
+        self.assertIsNone(gone())  # nothing in the worker held it
+        self.assertEqual((len(self.worker._ignore_lookups), len(self.worker._read_plans)), (1, 0))  # its entries went with it; the other stays
+        worker = weakref.ref(self.worker)
+        self.worker = None
+        gc.collect()
+        self.assertIsNone(worker())  # the finalizer of self.layout (still alive) does not keep the worker
+
 
 if __name__ == "__main__":
     unittest.main()
