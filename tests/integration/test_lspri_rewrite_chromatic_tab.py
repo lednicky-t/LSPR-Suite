@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QCoreApplication, QEvent
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -139,6 +139,18 @@ class ChromaticTabTest(unittest.TestCase):
         self.assertTrue(self.tab.isAncestorOf(group))
         self.assertFalse(self.panel.analysis_tab.isAncestorOf(group))
         self.assertFalse(hasattr(self.panel.analysis_tab, "position_button"))
+
+    def test_one_chromatic_group_and_settings_on_run_right_click(self) -> None:
+        """2026-12-15: one group, view toggles first, then Run, Clear, wand; no gear button, the settings are Run's right-click menu."""
+        tab = self.tab
+        row = [tab.show_button(), tab.scope_button(), tab.run_button(), tab.clear_button(), tab.apply_button()]
+        parent = row[0].parentWidget()
+        self.assertTrue(all(button.parentWidget() is parent for button in row))
+        xs = [parent.layout().indexOf(button) for button in row]
+        self.assertEqual(xs, sorted(xs))
+        self.assertEqual(tab.run_button().contextMenuPolicy(), Qt.ContextMenuPolicy.CustomContextMenu)
+        self.assertTrue(tab.settings_menu().isAncestorOf(tab.popover()))
+        self.assertFalse(hasattr(tab, "_gear_button"))
 
     def test_default_and_detailed_switch_set_the_values(self) -> None:
         pop = self.tab.popover()
