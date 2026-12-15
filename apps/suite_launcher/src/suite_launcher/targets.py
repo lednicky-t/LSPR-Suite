@@ -231,6 +231,18 @@ TARGETS = [
         python_candidates=_candidate_paths(
             *_venv_python(SUITE_ROOT / "apps" / "LSPRi" / "eva"),
             *_venv_python(LSPRIMAGING_ROOT),
+            # The suite's own .venv (the bundled Python in the portable build). Without it,
+            # resolve_python() fell back to sys.executable, which in the portable build is
+            # "LSPR Suite Launcher.exe" itself, not Python (docs/update_audit_2026-12-15.md).
+            *_venv_python(SUITE_ROOT),
+        ),
+        # The shared packages from this bundle / checkout, like the acquisition apps. The app's
+        # own src is not listed: the script's folder (src/) already comes first on sys.path, so
+        # LSPR_LEGACY_IMAGING_ROOT still runs that checkout's code.
+        extra_paths=(
+            SUITE_ROOT / "packages" / "lspr_ui" / "src",
+            SUITE_ROOT / "packages" / "lspr_core" / "src",
+            SUITE_ROOT / "packages" / "lspr_io" / "src",
         ),
         note="Datasets, ROIs, masks, scans, Spectra and Sensorgram. Results export is not built yet. Set LSPR_LEGACY_IMAGING_ROOT to run another checkout.",
         github_repo="lednicky-t/LSPRimaging-Evaluation",

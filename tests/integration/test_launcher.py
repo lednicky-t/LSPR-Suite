@@ -60,6 +60,18 @@ class LauncherRegistryTests(unittest.TestCase):
                 f"{key} extra_paths is missing packages/lspr_acq_shell/src: {target.extra_paths}",
             )
 
+    def test_lspri_eva_runs_on_the_suite_python_with_the_shared_packages(self) -> None:
+        # Found 2026-12-15 (apps/suite_launcher/docs/update_audit_2026-12-15.md): LSPRi eva only looked for
+        # apps/LSPRi/eva/.venv, which the portable bundle never has, so resolve_python() fell back to
+        # sys.executable - "LSPR Suite Launcher.exe" itself in the portable build - and it had no
+        # PYTHONPATH for lspr_ui / lspr_core / lspr_io.
+        from suite_launcher.targets import SUITE_ROOT
+
+        target = next(target for target in TARGETS if target.key == "lspri_eva")
+        self.assertIn(SUITE_ROOT / ".venv" / "python.exe", target.python_candidates)
+        for package in ("lspr_ui", "lspr_core", "lspr_io"):
+            self.assertIn(SUITE_ROOT / "packages" / package / "src", target.extra_paths)
+
     def test_launch_profile_helpers(self) -> None:
         self.assertEqual(normalize_launch_profile(" control_editor "), LAUNCH_PROFILE_CONTROL_EDITOR)
         self.assertEqual(normalize_launch_profile("unknown"), "full")

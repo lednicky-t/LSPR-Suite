@@ -181,6 +181,25 @@ if ($LASTEXITCODE -ne 0) {
     Write-Warning "Could not install AMFTools into the bundled Python runtime - M-Switch support will be unavailable in this build. Continuing without it."
 }
 
+# The editable installs above wrote this build machine's absolute paths into
+# site-packages (__editable__.*.pth), which do not exist on a user's PC: an app
+# started without the launcher's PYTHONPATH (LSPRi eva, any Start-menu
+# shortcut) then fails with "No module named 'lspr_ui'". Point them at the
+# copies inside the bundle instead, relative to site-packages, then prove it:
+# -I makes Python ignore PYTHONPATH, so only the .pth links are tested.
+$bundleSitePackages = Join-Path $bundlePythonDir "Lib\site-packages"
+$linkScript = Join-Path $scriptDir "portable_package_links.py"
+& $bundlePython $linkScript relativize $bundleSitePackages $suiteRoot $bundleRoot
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not make the bundled package links portable."
+}
+& $bundlePython -I $linkScript check $bundleRoot `
+    suite_launcher lspr_ui lspr_core lspr_io lspr_acq_shell `
+    lspr_app lspr_single_evaluation lspri_acq_app lspr_imaging_app
+if ($LASTEXITCODE -ne 0) {
+    throw "The bundled Python does not find the Suite's packages inside the bundle."
+}
+
 # The bundle redistributes everything installed above (PyQt6 under the GPL, numpy, ..., AMFTools under its own licence): the licence texts
 # travel with it, next to the Suite's own LICENSE and NOTICE (see NOTICE.md, "Third-party software").
 & $bundlePython (Join-Path $scriptDir "collect_third_party_licenses.py") (Join-Path $bundleRoot "THIRD_PARTY_LICENSES")
@@ -189,5 +208,26 @@ if ($LASTEXITCODE -ne 0) {
 }
 Copy-Item (Join-Path $suiteRoot "LICENSE") (Join-Path $bundleRoot "LICENSE") -Force
 Copy-Item (Join-Path $suiteRoot "NOTICE.md") (Join-Path $bundleRoot "NOTICE.md") -Force
+
+# Precompiled .pyc files that survive unzipping. By default a .pyc records its
+# source file's timestamp, and Python's zipfile (used by Updater.exe) does not
+# keep file times, so after every update Python recompiled ~1,800 files on the
+# first start of an app. checked-hash .pyc files are matched by a hash of the
+# source instead (an edited .py is still noticed and recompiled); the cost is
+# hashing each source file on import, measured ~0.5-0.8 s per LSPRi eva start
+# (docs/update_audit_2026-12-15.md, "Slow first launch"). -f is required:
+# without it compileall skips the stdlib modules its own process has just
+# imported, which stay timestamp-based. Keep this the last step that runs the
+# bundled Python, so nothing afterwards writes timestamp .pyc files again.
+Push-Location $bundleRoot
+try {
+    & $bundlePython -m compileall -q -f -j 0 --invalidation-mode checked-hash ".venv\Lib" "apps" "packages"
+    $compileExit = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+if ($compileExit -ne 0) {
+    throw "compileall could not compile every Python file in the bundle (see the lines above)."
+}
 
 Write-Host "Portable launcher bundle created at $bundleRoot"
