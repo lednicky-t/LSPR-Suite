@@ -120,6 +120,42 @@ class RedrawCountsTest(unittest.TestCase):
         self.assertEqual(result.total_pixels, 0)
         self.assertEqual(float(result.all_counts.sum()), 0.0)
 
+    def test_roi_counts_equal_what_the_gui_thread_used_to_count(self) -> None:
+        """The ROI curves moved to the worker (2026-12-16). The panel used to count them on the GUI thread as
+        `population_counts(image[mask])` on the (selection-narrowed) frame: the same numbers, bin for bin."""
+        sample, reference = np.zeros((90, 120), bool), np.zeros((90, 120), bool)
+        sample[:30, :40] = True  # overlaps the NaN corner and lies partly outside the area selection
+        reference[50:80, 60:110] = True
+        masks = {"sample": sample, "reference": reference, "sel_sample": sample, "sel_reference": None}
+        for name, region in (("whole frame", None), ("area selection", _region())):
+            with self.subTest(name):
+                result = compute.redraw_counts(_frame(), region, None, self.edges, roi_masks=masks)
+                for curve in ("sample", "reference", "sel_sample"):
+                    old = compute.population_counts(result.image[masks[curve]], self.edges)
+                    np.testing.assert_array_equal(result.roi_counts[curve], old)
+                self.assertIsNone(result.roi_counts["sel_reference"])
+        self.assertEqual(compute.redraw_counts(_frame(), None, None, self.edges).roi_counts, {})
+
+
+class FiniteMinMaxTest(unittest.TestCase):
+    """`finite_min_max`: the Highlight range's seed and Reset (2026-12-16: no copy of the finite pixels)."""
+
+    def test_skips_nan(self) -> None:
+        frame = _frame()
+        finite = frame[np.isfinite(frame)]
+        self.assertEqual(compute.finite_min_max(frame), (float(finite.min()), float(finite.max())))
+
+    def test_skips_infinite_values_too(self) -> None:
+        frame = _frame()
+        frame[50, 50], frame[51, 51] = np.inf, -np.inf
+        finite = frame[np.isfinite(frame)]
+        self.assertEqual(compute.finite_min_max(frame), (float(finite.min()), float(finite.max())))
+
+    def test_none_without_finite_pixels(self) -> None:
+        self.assertIsNone(compute.finite_min_max(np.full((4, 5), np.nan, np.float32)))
+        self.assertIsNone(compute.finite_min_max(np.full((4, 5), np.inf, np.float32)))
+        self.assertIsNone(compute.finite_min_max(np.zeros((0, 5), np.float32)))
+
 
 if __name__ == "__main__":
     unittest.main()

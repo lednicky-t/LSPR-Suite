@@ -755,10 +755,10 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         calls = []
         original = compute.redraw_counts
 
-        def blocked(image, region, ignore_mask, edges, extra_regions=None):
+        def blocked(image, region, ignore_mask, edges, extra_regions=None, roi_masks=None):
             calls.append((threading.current_thread(), edges.size))
             release.wait(10.0)
-            return original(image, region, ignore_mask, edges, extra_regions)
+            return original(image, region, ignore_mask, edges, extra_regions, roi_masks=roi_masks)
 
         return release, calls, blocked
 
@@ -843,6 +843,82 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         finally:
             release.set()
         self.assertGreater(self._plot_x_size(), before)
+
+    # -- ROI curves off the GUI thread, never stale; Y mode rescales (2026-12-16) -----------
+    # (docs/histogram_perf_audit_2026-12-16.md)
+
+    def _wait_for_sample_curve(self) -> None:
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            _, sample = self.panel._plot._sample_curve.getData()
+            if sample is not None and float(np.sum(sample)) > 0.0:
+                return
+            _pump(0.05)
+        self.fail("the Sample ROI curve was never drawn")
+
+    def test_the_roi_curves_are_counted_on_the_worker_not_the_gui_thread(self) -> None:
+        self._load()
+        roi_id = self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        self.selection.set_roi_selection({roi_id})  # the selected-ROI curves too
+        self._wait_for_sample_curve()
+        threads = []
+        original = compute.counts_of_finite
+        original_population = compute.population_counts
+
+        def counting(values, edges):
+            threads.append(threading.current_thread())
+            return original(values, edges)
+
+        def population(values, edges):
+            threads.append(threading.current_thread())
+            return original_population(values, edges)
+
+        with mock.patch.object(compute, "counts_of_finite", counting), mock.patch.object(compute, "population_counts", population):
+            self.panel._redraw_now()
+            _pump(0.4)
+        self.assertGreaterEqual(len(threads), 3, "the frame, the Sample ROI curve and the selected-sample curve were counted")
+        self.assertTrue(all(thread is not threading.main_thread() for thread in threads))
+        _, sample = self.panel._plot._selected_sample_curve.getData()
+        self.assertGreater(float(np.max(sample)), 0.0)
+
+    def test_roi_curves_whose_masks_are_still_being_built_draw_empty_not_the_last_frames(self) -> None:
+        """Until 2026-12-16 the previous frame's ROI curves stayed drawn over the new frame's All-pixels curve while
+        the new frame's masks were built in the background."""
+        self._load()
+        self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        self._wait_for_sample_curve()
+        with mock.patch.object(self.panel._roi_masks, "request", return_value=("still building", None)):
+            self.panel._redraw_now()
+            _pump(0.4)
+        _, sample = self.panel._plot._sample_curve.getData()
+        self.assertEqual(float(np.sum(sample)), 0.0)
+        _, all_pixels = self.panel._plot._all_pixels_curve.getData()
+        self.assertAlmostEqual(float(np.sum(all_pixels)), 100.0, places=3)  # the rest of the redraw was drawn
+
+    def test_a_y_mode_change_rescales_the_drawn_counts_without_counting_again(self) -> None:
+        self._load()
+        self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        self._wait_for_sample_curve()
+        _, sample_percent = self.panel._plot._sample_curve.getData()
+        self.panel._show_settings_dialog()
+        with mock.patch.object(compute, "redraw_counts", wraps=compute.redraw_counts) as counting:
+            self.panel._settings_dialog.axis_mode_combo.setCurrentIndex(1)  # Counts
+            # Drawn at once, before any event is processed: no worker round trip.
+            _, y = self.panel._plot._all_pixels_curve.getData()
+            self.assertAlmostEqual(float(np.sum(y)), float(_IMAGE_SHAPE[0] * _IMAGE_SHAPE[1]), places=3)
+            _pump(0.3)
+        self.assertEqual(counting.call_count, 0)
+        _, sample_counts = self.panel._plot._sample_curve.getData()
+        pixels = _IMAGE_SHAPE[0] * _IMAGE_SHAPE[1]
+        np.testing.assert_allclose(sample_counts, sample_percent / 100.0 * pixels, rtol=1e-9)
+
+    def test_reset_range_uses_the_frames_finite_min_and_max(self) -> None:
+        self._load()
+        image = self.panel._image
+        self.highlight_range.set_range(1.0, 2.0)
+        self.panel._reset_highlight_range()
+        finite = image[np.isfinite(image)]
+        self.assertEqual(self.highlight_range.current_range(), (float(finite.min()), float(finite.max())))
 
     def test_closing_waits_for_a_running_worker(self) -> None:
         self._load()

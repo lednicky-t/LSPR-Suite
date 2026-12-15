@@ -117,6 +117,44 @@ class RoiMaskProviderTest(unittest.TestCase):
             self.provider.request(rois, _SHAPE, identity_affine_matrix(), Border.from_ring_diameters(12.0, 30.0, 40.0))
         self.assertEqual(union.call_count, 4)
 
+    def test_several_wavelengths_stay_cached(self) -> None:
+        """With the chromatic correction on, each wavelength has its own affine: stepping back to one already seen
+        must not build its union again (2026-12-16; the cache held one entry, so every step rebuilt it)."""
+        rois = _rois(5)
+        with mock.patch.object(roi_masks, "union_roi_masks", wraps=union_roi_masks) as union:
+            _, first = self._request(rois)
+            self._request(rois, _AFFINE)
+            _, again = self._request(rois)
+        self.assertEqual(union.call_count, 2)
+        self.assertIs(again, first)
+
+    def test_the_cache_drops_the_least_recently_used_beyond_its_budget(self) -> None:
+        rois = _rois(5)
+        one_union = 2 * _SHAPE[0] * _SHAPE[1]  # two bool planes
+        affines = [np.array([[1.0, 0.0, float(dx)], [0.0, 1.0, 0.0]]) for dx in range(4)]
+        with mock.patch.object(roi_masks, "CACHE_BYTES", 2 * one_union):
+            keys = [self._request(rois, affine)[0] for affine in affines[:3]]  # the first drops out
+            self.assertIsNone(self.provider.cached(keys[0]))
+            self.assertIsNotNone(self.provider.cached(keys[1]))  # used now: the most recent
+            self._request(rois, affines[3])  # so the third drops out, not the second
+            self.assertIsNotNone(self.provider.cached(keys[1]))
+            self.assertIsNone(self.provider.cached(keys[2]))
+        with mock.patch.object(roi_masks, "CACHE_BYTES", 1):  # even a tiny budget keeps the newest
+            key, _ = self._request(rois, affines[0])
+            self.assertIsNotNone(self.provider.cached(key))
+
+    def test_a_newer_request_lets_the_running_build_finish_and_keeps_it(self) -> None:
+        """Play with many ROIs: cancelling the running build for each new frame meant no build ever finished.
+        Now the running one finishes and is cached; only the newest queued request is announced."""
+        rois_a, rois_b = _rois(150, seed=1), _rois(150, seed=2)
+        with mock.patch.object(roi_masks, "SYNC_ROI_LIMIT", 10):
+            key_a, _ = self._request(rois_a)
+            key_b, _ = self._request(rois_b, _AFFINE)
+            self.assertTrue(_wait_until(lambda: bool(self.ready)))
+        self.assertEqual(self.ready, [key_b])
+        for g, w in zip(self.provider.cached(key_a), self._expected(rois_a), strict=True):
+            np.testing.assert_array_equal(g, w)
+
     def test_invalidate_forces_a_rebuild(self) -> None:
         rois = _rois(5)
         with mock.patch.object(roi_masks, "union_roi_masks", wraps=union_roi_masks) as union:
