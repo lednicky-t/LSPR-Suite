@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PyQt6 import QtWidgets
 
@@ -36,6 +37,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.dataset import DatasetModule
+    from lspr_imaging_app.dataset import packages as packages_module
     from lspr_imaging_app.dataset.io import load_dataset
     from lspr_imaging_app.dataset.packages import (
         build_dataset_package,
@@ -227,6 +229,46 @@ class SessionPackageTest(unittest.TestCase):
         with self.assertRaises(PackageError):
             read_session_package(self.root)  # no package.json at all
 
+    def test_paths_leading_outside_the_package_are_refused(self) -> None:
+        """A damaged or hand-edited file list must never make an import read or write outside the package / the new session
+        (audit 2026-12-15, P1: ``session/../../x`` passed ``relative_to`` and landed beside the dataset)."""
+        folder = self._build()
+        manifest = json.loads((folder / MANIFEST_NAME).read_text(encoding="utf-8"))
+        good = manifest["files"][0]
+        bad_entries = [
+            {**good, "path": "session/../../evil.txt"},
+            {**good, "path": "session\\..\\..\\evil.txt"},
+            {**good, "path": "C:/evil.txt"},
+            {**good, "path": "/evil.txt"},
+            {**good, "path": "session/scan.h5:stream"},
+            {**good, "path": "dataset_metadata/evil.txt", "role": "session"},  # a session file must sit under session/
+            {**good, "size_bytes": "lots"},  # P3: a readable PackageError, not a bare ValueError
+        ]
+        for entry in bad_entries:
+            with self.subTest(entry=entry):
+                (folder / MANIFEST_NAME).write_text(json.dumps({**manifest, "files": [*manifest["files"], entry]}), encoding="utf-8")
+                with self.assertRaises(PackageError):
+                    read_session_package(folder)
+        self.assertFalse(any(self.root.rglob("evil.txt")))
+
+    def test_a_file_written_during_the_copy_is_refused(self) -> None:
+        """A scan or the autosave writing a session file while it is copied must not give a package that mixes old and new
+        contents under a checksum that matches them (audit 2026-12-15, P2). The write here keeps the size, the hard case."""
+        target = self.session_dir / "analysis" / "position.h5"  # the first file copied (sorted)
+        writes = [0]
+
+        def progress(_fraction: float, _message: str) -> None:
+            if writes[0] == 0:  # after the first block of the first file, before its re-check
+                writes[0] += 1
+                data = bytearray(target.read_bytes())
+                data[-1] ^= 0xFF
+                target.write_bytes(bytes(data))
+
+        with self.assertRaises(PackageError) as caught:
+            self._build(progress=progress)
+        self.assertIn("written to while it was copied", str(caught.exception))
+        self.assertEqual(list(self.out.iterdir()), [])  # nothing left behind, no .partial
+
 
 class DatasetIdentityAndPackageTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -275,6 +317,30 @@ class DatasetIdentityAndPackageTest(unittest.TestCase):
         manifest = read_manifest(result.folder, "lspri_dataset_package", "1.0")
         self.assertEqual(manifest["open_folder"], ".")
         self.assertEqual(manifest["total_bytes"], sum(entry["size_bytes"] for entry in manifest["files"]))
+
+    def test_session_files_are_copied_first_and_rechecked(self) -> None:
+        """The files the app writes (sessions, <home>/analysis) go first, while the autosave still holds off, and a write during
+        their copy is refused (audit 2026-12-15, P2); the images are only read."""
+        dataset = _dataset(self.root / "run")
+        record = session_index.create_session(dataset.home, label="s")
+        _write_session(session_index.session_dir_for(dataset.home, record.session_id))
+        (self.root / "out").mkdir()
+        calls: list[tuple[Path, bool]] = []
+        real_copy = packages_module.copy_with_hash
+
+        def recording_copy(source, target, cancelled=None, on_bytes=None, *, recheck=False):
+            calls.append((Path(source), recheck))
+            return real_copy(source, target, cancelled, on_bytes, recheck=recheck)
+
+        with mock.patch.object(packages_module, "copy_with_hash", recording_copy):
+            result = build_dataset_package(dataset, self.root / "out", identity={}, sessions=[])
+        home = dataset.home.resolve()
+        written_by_app = [(home / "sessions") in path.parents or (home / "analysis") in path.parents for path, _ in calls]
+        self.assertEqual([recheck for _path, recheck in calls], written_by_app)  # re-checked exactly the files the app writes
+        self.assertEqual(written_by_app, sorted(written_by_app, reverse=True))  # and those first
+        self.assertTrue(any(written_by_app) and not all(written_by_app))
+        paths = [entry["path"] for entry in read_manifest(result.folder, "lspri_dataset_package", "1.0")["files"]]
+        self.assertEqual(paths, sorted(paths))  # package.json still lists the files by path
 
     def test_a_destination_inside_the_dataset_is_refused(self) -> None:
         dataset = _dataset(self.root / "run")
