@@ -594,6 +594,20 @@ class GridTests(PositionAppBase):
         undo_manager.undo()
         self.assertEqual(self.m.corrections.position_table().q_px, 0.05)
 
+    def test_the_wand_is_one_undo_step(self) -> None:
+        """Audit 2026-12-16 B8: the table and the switch were two steps; the second Ctrl+Z seemed to do nothing."""
+        self.load()
+        self.row.position_button.click()
+        self.wait()
+        self.row.apply_button.click()
+        self.assertTrue(self.m.corrections.position_active())
+        self.assertEqual(undo_manager.undo_label, "Position correction on/off")
+        undo_manager.undo()
+        self.assertFalse(self.m.corrections.position_enabled())
+        self.assertIsNone(self.m.corrections.position_table())
+        undo_manager.redo()
+        self.assertTrue(self.m.corrections.position_active())
+
     def test_switched_off_the_grid_is_only_remembered(self) -> None:
         self.load()
         self.row.position_button.click()

@@ -500,5 +500,155 @@ class ChromaticTabTest(unittest.TestCase):
         self.assertIn("only one cube", self.tab.status_text())
 
 
+    # -- Corrections tab audit 2026-12-16 (`docs/corrections_tab_audit_2026-12-16.md`) -------------------------------------------
+
+    def _finished(self) -> list[tuple]:
+        seen: list[tuple] = []
+        self.panel._chromatic_auto.task_finished.connect(lambda *args: seen.append(args))
+        return seen
+
+    def test_b1_a_run_that_cannot_start_says_why_on_the_status_bar(self) -> None:
+        self._load()
+        said: list[str] = []
+        self.panel.tool_status_changed.connect(said.append)
+        self.tab._resolve_reference = lambda: None  # Find reference still searching
+        self.tab.run_button().click()
+        self.assertFalse(self.panel._chromatic_auto.is_running())
+        self.assertEqual(len(said), 1)
+        self.assertIn("Choose a reference frame first", said[0])
+
+    def test_b2_the_stability_check_skips_an_incomplete_last_cube_and_the_correction_is_installed(self) -> None:
+        records = []
+        for cube in (0, 1, 2):
+            for wavelength in synth.WAVELENGTHS:
+                if cube == 2 and wavelength > 560:
+                    continue  # the acquisition was stopped in the middle of cube 2
+                path = self.root / f"c{cube}_w{int(wavelength)}.tif"
+                tifffile.imwrite(str(path), synth.make_frame(wavelength, seed=cube))
+                records.append(ImageRecord(key=ImageKey(wavelength_nm=wavelength, spectral_cube_index=cube), path=path))
+        self.dataset.load_dataset(ImageDataset(folder=self.root, records=records, source_format="image_stack"))
+        _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
+        summaries: list = []
+        self.panel._chromatic_auto.completed.connect(summaries.append)
+        self.tab.popover()._check.setChecked(True)
+        self._run_and_wait()
+        self.assertTrue(self.chromatic.has_fitted_models, self.tab.status_text())
+        self.assertEqual([row.cube_index for row in summaries[-1].stability.rows], [0, 1])  # the last complete cube is the last probe
+
+    def test_b2_a_probe_cube_without_an_image_is_a_row_with_the_reason_not_a_failed_run(self) -> None:
+        from lspr_imaging_app.image_tools.chromatic import auto_landmarks as al
+        from lspr_imaging_app.image_tools.chromatic.stability import run_stability_check
+        from lspr_imaging_app.image_tools.chromatic.wavelength_interpolation import sampled_wavelengths
+
+        wavelengths = synth.WAVELENGTHS
+        params = al.AutoLandmarkParams(
+            reference_wavelength_nm=synth.REFERENCE_NM, all_wavelengths_nm=wavelengths,
+            sample_wavelengths_nm=tuple(sampled_wavelengths(list(wavelengths), 5)), landmark_count=12,
+        )
+        baseline = al.detect_and_track(params, lambda w: synth.make_frame(w))
+
+        def load(cube: int, wavelength: float):
+            if cube == 2 and wavelength > 560:
+                raise KeyError(f"No record found for spectral_cube_index={cube}, wavelength={wavelength}")
+            return synth.make_frame(wavelength, seed=cube)
+
+        result = run_stability_check(params, 0, baseline, (1, 2), load)
+        failed = {row.cube_index: row.error for row in result.failed}
+        self.assertEqual(list(failed), [2])
+        self.assertIn("incomplete cube", failed[2])
+        self.assertEqual([row.cube_index for row in result.compared], [1])
+
+    def test_b3_a_result_that_arrives_during_a_drag_waits_for_it_and_is_its_own_undo_step(self) -> None:
+        self._load()
+        finished = self._finished()
+        self.tab.run_button().click()
+        undo_manager.begin_batch("Move ROIs")
+        self.assertTrue(_pump_until(lambda: self.panel._chromatic_auto._thread is None))
+        _APP.processEvents()
+        self.assertTrue(self.panel._chromatic_auto.is_running())  # held: Run is still its Stop
+        self.assertFalse(self.chromatic.has_fitted_models)
+        self.assertEqual(finished, [])
+        undo_manager.end_batch()  # the drag moved nothing: no step of its own
+        _APP.processEvents()
+        self.assertTrue(self.chromatic.has_fitted_models)
+        self.assertFalse(self.panel._chromatic_auto.is_running())
+        self.assertEqual([f[1] for f in finished], ["completed"])
+        self.assertEqual(undo_manager.undo_label, "Automatic chromatic correction")
+
+    def test_b3_stop_while_a_result_is_held_drops_it(self) -> None:
+        self._load()
+        finished = self._finished()
+        self.tab.run_button().click()
+        undo_manager.begin_batch("Move ROIs")
+        try:
+            self.assertTrue(_pump_until(lambda: self.panel._chromatic_auto._thread is None))
+            _APP.processEvents()
+            self.tab.run_button().click()  # Stop
+            self.assertFalse(self.panel._chromatic_auto.is_running())
+        finally:
+            undo_manager.end_batch()
+        _APP.processEvents()
+        self.assertFalse(self.chromatic.has_fitted_models)
+        self.assertEqual([f[1] for f in finished], ["cancelled"])
+
+    def test_b4_a_flip_during_the_run_ends_it_with_the_reason_and_installs_nothing(self) -> None:
+        self._load()
+        finished = self._finished()
+        self.tab.run_button().click()
+        self.geometry.set_flip(True, False)
+        self.assertTrue(_pump_until(lambda: not self.panel._chromatic_auto.is_running()))
+        _APP.processEvents()
+        self.assertFalse(self.chromatic.has_fitted_models)
+        self.assertEqual(finished[-1][1], "failed")
+        self.assertIn("rotated, flipped or cropped during the run", finished[-1][2])
+
+    def test_b5_another_dataset_opened_during_the_run_ends_it_with_the_reason(self) -> None:
+        self._load()
+        finished = self._finished()
+        self.tab.run_button().click()
+        other = Path(tempfile.mkdtemp(dir=self.root))
+        self.dataset.load_dataset(_write_dataset(other))
+        self.assertTrue(_pump_until(lambda: not self.panel._chromatic_auto.is_running()))
+        _APP.processEvents()
+        self.assertFalse(self.chromatic.has_fitted_models)
+        self.assertEqual(finished[-1][1], "failed")
+        self.assertIn("Another dataset was opened", finished[-1][2])
+
+    def test_b6_a_frame_ignored_at_run_time_still_gets_its_correction(self) -> None:
+        self._load()
+        far = max(synth.WAVELENGTHS)
+        self.tab._is_spectral = lambda cube, wavelength: not (cube == 1 or wavelength == far)  # cube 1 and the last wavelength ignored
+        self._run_and_wait()
+        fitted = self.chromatic.fitted_affine_for((0, far - 10.0))
+        self.assertGreater(abs(fitted[0, 2]), 0.1)  # a real correction where the landmarks were followed
+        self.assertTrue(np.array_equal(self.chromatic.fitted_affine_for((1, far - 10.0)), fitted))  # the ignored cube: the same one
+        # the ignored end wavelength: the nearest followed wavelength's correction (held, not extrapolated), not the identity
+        self.assertTrue(np.array_equal(self.chromatic.fitted_affine_for((0, far)), fitted))
+
+    def test_b7_clear_also_drops_a_correction_without_landmarks_in_one_undo_step(self) -> None:
+        self._load()
+        self._run_and_wait()
+        self.chromatic.restore_state(self.chromatic.settings(), self.chromatic.model_table(), ())
+        _APP.processEvents()
+        self.tab.clear_button().click()
+        _APP.processEvents()
+        self.assertFalse(self.chromatic.has_fitted_models)
+        self.assertFalse(self.tab.apply_button().isEnabled())
+        self.assertEqual(undo_manager.undo_label, "Clear chromatic correction")
+        undo_manager.undo()
+        self.assertTrue(self.chromatic.has_fitted_models)
+
+    def test_b9_the_wavelength_hint_counts_as_run_does(self) -> None:
+        self._load()
+        pop = self.tab.popover()
+        pop._stride.setValue(1)
+        self.tab._refresh_spread_hint()
+        total = len(synth.WAVELENGTHS)
+        self.assertEqual(pop._spread_hint.text(), f"{total} of {total} wavelengths")
+        self.tab._is_spectral = lambda _cube, wavelength: wavelength != synth.WAVELENGTHS[0]
+        self.tab._refresh_spread_hint()
+        self.assertEqual(pop._spread_hint.text(), f"{total - 1} of {total - 1} wavelengths")
+
+
 if __name__ == "__main__":
     unittest.main()

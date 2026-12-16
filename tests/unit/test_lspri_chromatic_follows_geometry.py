@@ -23,7 +23,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation, ChromaticTransformModel
+    from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation, ChromaticTransformModel, GridBoundsDefinition
     from lspr_imaging_app.image_tools.chromatic.module import ChromaticModule
     from lspr_imaging_app.image_tools.corrections.module import CorrectionsModule
     from lspr_imaging_app.image_tools.corrections.position_table import PositionTable
@@ -126,7 +126,10 @@ class ChromaticFollowsGeometryTest(unittest.TestCase):
         self.assertEqual(moved[2], (RAW[1] - 1 - 900.0, 700.0))
 
     def test_the_search_area_follows_a_flip(self) -> None:
-        self.chromatic.set_grid_bounds(10, 20, 300, 200)
+        # a session's stored search area (the command that set it was removed 2026-12-16; the field is still in session files)
+        settings = self.chromatic.settings()
+        settings = replace(settings, chromatic_grid_bounds=GridBoundsDefinition(x=10, y=20, width=300, height=200, enabled=True))
+        self.chromatic.restore_state(settings, self.chromatic.model_table(), self.chromatic.landmarks())
         self.geometry.set_flip(True, False)
         grid = self.chromatic.settings().chromatic_grid_bounds
         self.assertEqual((grid.x, grid.y, grid.width, grid.height), (RAW[1] - 10 - 300, 20, 300, 200))

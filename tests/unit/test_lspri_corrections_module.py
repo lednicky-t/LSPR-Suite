@@ -188,5 +188,62 @@ class CorrectionsModuleTests(unittest.TestCase):
         self.assertEqual(t.distinct_matrices(), 3)  # cubes 2 and 3 share one
 
 
+
+class RebaseOnChromaticRunTests(unittest.TestCase):
+    """D1(a) of `docs/corrections_tab_audit_2026-12-16.md`: a chromatic Run on another cube re-bases the applied position table on it."""
+
+    def setUp(self) -> None:
+        undo_manager.clear()
+
+    def test_rebased_table_holds_the_new_cube_still_and_equals_the_exact_composition(self) -> None:
+        from lspr_imaging_app.image_tools.chromatic.affine import compose_affine_matrices, invert_affine_matrix
+
+        t = build_table([0, 1, 2, 3], np.array([[0.0, 0.0], [0.4, -0.2], [0.7, 0.1], [1.1, 0.3]]), np.array([0.0, 1e-3, -5e-4, 2e-4]),
+                        dataset_cubes=[0, 1, 2, 3], shape=SHAPE, reference_cube=0, q_px=0.05)
+        r = t.rebased(2)
+        self.assertEqual((r.base_cube, r.reference_cube), (2, 0))
+        np.testing.assert_array_equal(r.matrix(2), np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]))
+        for cube in (0, 1, 3):
+            expected = compose_affine_matrices(t.matrix(cube), invert_affine_matrix(t.matrix(2)))
+            np.testing.assert_allclose(r.matrix(cube), expected, atol=1e-12)
+        self.assertIs(t.rebased(0), t)  # already the base
+        self.assertIs(t.rebased(9), t)  # not a cube of the table: nothing can be held still
+
+    def _fit_on(self, chromatic: ChromaticModule, cube: int) -> None:
+        from lspr_imaging_app.image_tools.chromatic.model import ChromaticLandmarkObservation
+
+        points = ((20.0, 15.0), (180.0, 20.0), (100.0, 90.0))
+        marks = [ChromaticLandmarkObservation(i, cube, w, x + 0.01 * (w - 500.0), y) for w in (500.0, 550.0, 600.0)
+                 for i, (x, y) in enumerate(points, 1)]
+        keys = [(c, w) for c in range(4) for w in (500.0, 550.0, 600.0)]
+        chromatic.apply_automatic_result(sample_image_count=3, reference_key=(cube, 550.0), observations=marks, image_keys=keys)
+
+    def test_a_run_on_another_cube_rebases_in_the_same_undo_step(self) -> None:
+        chromatic = ChromaticModule()
+        module = CorrectionsModule(chromatic)
+        self._fit_on(chromatic, 0)
+        module.restore_state(_table(), enabled=True)
+        undo_manager.clear()
+        self._fit_on(chromatic, 2)
+        self.assertEqual(module.position_table().base_cube, 2)
+        np.testing.assert_array_equal(module.position_table().matrix(2), np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]))
+        self.assertEqual(undo_manager.undo_label, "Automatic chromatic correction")
+        undo_manager.undo()  # the Run and the re-base go back together
+        self.assertEqual(module.position_table().base_cube, 0)
+        self.assertEqual(chromatic.settings().reference_spectral_cube_index, 0)
+        self.assertFalse(undo_manager.can_undo)
+        undo_manager.redo()
+        self.assertEqual(module.position_table().base_cube, 2)
+
+    def test_a_run_on_the_same_cube_or_a_session_load_leaves_the_table(self) -> None:
+        chromatic = ChromaticModule()
+        module = CorrectionsModule(chromatic)
+        module.restore_state(_table(), enabled=True)
+        table = module.position_table()
+        self._fit_on(chromatic, 0)
+        self.assertIs(module.position_table(), table)
+        chromatic.restore_state(replace(chromatic.settings(), reference_spectral_cube_index=2), chromatic.model_table(), ())
+        self.assertIs(module.position_table(), table)  # a session's own table is restored with it, not re-based
+
 if __name__ == "__main__":
     unittest.main()
