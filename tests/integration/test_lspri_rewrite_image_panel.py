@@ -227,8 +227,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         tint = self.panel._highlight_tint
         tint.visible = True
         shown = []
-        original = tint.paint
-        tint.paint = lambda mask: (shown.append(int(mask.sum())), original(mask))[1]
+        original = tint.show_layer  # every highlight picture goes through it (built here or on the worker, tint_overlays.py)
+        tint.show_layer = lambda layer: (shown.append(int(np.count_nonzero(layer[..., 3]))), original(layer))[1]
 
         for name, rng in (("covers all", (low - 1, high + 1)), ("exactly all", (low, high)), ("above the data", (high + 10, high + 20)), ("below the data", (low - 20, low - 10))):
             self.highlight_range.set_range(*rng)
@@ -1624,7 +1624,9 @@ class RewriteImagePanelTest(unittest.TestCase):
     # -- overlay layer cache (overlay_cache.py): the same wavelength shows the same overlay in every cube ---------------
 
     def _step_overlay(self, cube: int, wavelength: float) -> None:
-        """What the slideshow does per frame for the overlay: select the frame, run the per-frame redraw, paint once."""
+        """What the slideshow does per frame for the overlay: select the frame, run the per-frame redraw, paint once. The view is
+        held still (no picture is kept for `SETTLE_MS` after a pan / zoom, and loading the dataset just set the view range)."""
+        self.panel._roi_overlay.layers._view_settled()
         self.selection.set_cube(cube)
         self.selection.set_wavelength(wavelength)
         self.panel._draw_roi_overlay(only_if_changed=True)
@@ -1654,6 +1656,24 @@ class RewriteImagePanelTest(unittest.TestCase):
                     self._step_overlay(1, wavelength) if wavelength != 550.0 else self._step_overlay(0, wavelength)
                 self.assertEqual(draw.call_count, made, "a cached overlay state was drawn again")
         self.assertGreater(layers.hits, 0)
+
+    def test_a_forced_overlay_redraw_is_cached_again_once_it_holds(self) -> None:
+        """2026-12-16 (`docs/image_panel_perf_audit_2026-12-16.md` finding 1): after a ROI click or edit the overlay was painted directly
+        at every repaint (marching ants, cursor readout) until two frame steps; now it is cached once it has held for `SETTLE_MS`."""
+        from PyQt6.QtTest import QTest
+
+        from lspr_imaging_app.panels.image.overlay_cache import SETTLE_MS
+
+        self._load()
+        self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        layers = self.panel._roi_overlay.layers
+        self.panel._draw_roi_overlay()  # what a ROI click, edit or style change runs
+        self.assertTrue(layers.settle_pending)
+        self.panel._view.grab()
+        self.assertEqual(layers.cached_states, 0, "not before it has held")
+        QTest.qWait(SETTLE_MS + 150)
+        self.panel._view.grab()
+        self.assertEqual(layers.cached_states, 1)
 
     def test_a_roi_timeline_does_not_make_every_cube_a_new_overlay_state(self) -> None:
         """testing12: three ROIs with ONE persistent change (cube 79 of 314) made the overlay cache treat every cube as a

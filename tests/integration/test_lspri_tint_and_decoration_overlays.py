@@ -7,7 +7,9 @@ The panel-level behaviour (the overlays appearing on screen, the settings round 
 from __future__ import annotations
 
 import sys
+import time
 import unittest
+from unittest import mock
 
 import numpy as np
 import pyqtgraph as pg
@@ -28,6 +30,7 @@ try:
     from lspr_imaging_app.dataset import DatasetModule
     from lspr_imaging_app.image_tools import ChromaticModule, GeometryModule
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
+    from lspr_imaging_app.panels.image import tint_overlays as tint_overlays_module
     from lspr_imaging_app.panels.image.decoration_overlays import DecorationOverlays, _same_lines
     from lspr_imaging_app.panels.image.overlay_tint import OverlayTint
     from lspr_imaging_app.panels.image.scale_bar_overlay import ScaleBarItem
@@ -122,6 +125,97 @@ class TintOverlaysTests(unittest.TestCase):
         self.tints.clear()
         self.assertIsNone(self.tints.mask_state)
         self.assertFalse(self.highlight_tint.item.isVisible())
+
+
+class HighlightBuiltInBackgroundTests(unittest.TestCase):
+    """A highlight-range change on a large frame builds the tint on a worker (highlight_tint_worker.py, 2026-12-16). The
+    threshold is lowered to 0 pixels here so the small test frame takes that path."""
+
+    def setUp(self) -> None:
+        TintOverlaysTests.setUp(self)  # type: ignore[arg-type]
+        patcher = mock.patch.object(tint_overlays_module, "ASYNC_MIN_PIXELS", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tints.shutdown)
+
+    def settle(self) -> None:
+        worker = self.tints._highlight_worker
+        deadline = time.monotonic() + 5.0
+        while worker.is_busy() and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.001)
+        _APP.processEvents()  # the last result is posted to this thread just before the worker ends
+        self.assertFalse(worker.is_busy())
+
+    def synchronous_picture(self) -> np.ndarray | None:
+        self.tints.update_highlight()
+        return None if not self.highlight_tint.item.isVisible() else self.highlight_tint.item.image.copy()
+
+    def background_picture(self) -> np.ndarray | None:
+        self.highlight_tint.item.hide()
+        self.tints._highlight_painted = None  # build it again
+        self.tints.on_highlight_range_changed(self.range.value)
+        self.settle()
+        return None if not self.highlight_tint.item.isVisible() else self.highlight_tint.item.image.copy()
+
+    def test_the_worker_gives_the_same_bytes_as_the_synchronous_build(self) -> None:
+        image = np.arange(400, dtype=np.float32).reshape(20, 20)
+        image[3, 4] = np.nan
+        for data_range in ((0.0, 399.0), None):  # min / max known, and not known (then "all in range" is checked on the mask)
+            for value in ((10.0, 50.0), (0.0, 1.0), (500.0, 600.0), (0.0, 399.0), (-1.0, 1000.0)):
+                with self.subTest(data_range=data_range, range=value):
+                    self.image, self.data_range, self.range.value = image, data_range, value
+                    self.tints._highlight_painted = None
+                    expected = self.synchronous_picture()
+                    got = self.background_picture()
+                    if expected is None:
+                        self.assertIsNone(got)
+                    else:
+                        self.assertIsNotNone(got)
+                        self.assertEqual(got.tobytes(), expected.tobytes())
+
+    def test_the_old_tint_stays_until_the_new_one_is_ready(self) -> None:
+        self.tints.update_highlight()
+        before = self.highlight_tint.item.image.copy()
+        self.range.value = (10.0, 12.0)
+        self.tints.on_highlight_range_changed(self.range.value)
+        self.assertTrue(self.highlight_tint.item.isVisible())  # not hidden while the worker builds
+        self.assertEqual(self.highlight_tint.item.image.tobytes(), before.tobytes())  # not yet replaced on this thread
+        self.settle()
+        alpha = self.highlight_tint.item.image[..., 3].ravel()
+        self.assertEqual(np.flatnonzero(alpha).tolist(), [10, 11, 12])
+
+    def test_a_drag_ends_on_the_tint_of_its_last_range(self) -> None:
+        self.image = np.arange(10_000, dtype=np.float32).reshape(100, 100)
+        self.data_range = (0.0, 9999.0)
+        for lower in range(0, 2000, 100):
+            self.range.value = (float(lower), float(lower + 500))
+            self.tints.on_highlight_range_changed(self.range.value)
+        self.settle()
+        alpha = self.highlight_tint.item.image[..., 3].ravel()
+        np.testing.assert_array_equal(np.flatnonzero(alpha), np.arange(1900, 2401))
+
+    def test_a_change_made_meanwhile_wins_over_a_build_still_running(self) -> None:
+        self.range.value = (10.0, 12.0)
+        self.tints.on_highlight_range_changed(self.range.value)
+        self.tints.on_highlight_visibility_changed(False)  # synchronous: hides now
+        self.settle()
+        self.assertFalse(self.highlight_tint.item.isVisible())  # the finished build did not bring it back
+        self.tints.on_highlight_range_changed(self.range.value)
+        self.tints.clear()
+        self.settle()
+        self.assertFalse(self.highlight_tint.item.isVisible())
+
+    def test_small_frames_and_other_changes_stay_synchronous(self) -> None:
+        self.tints.on_highlight_color_changed(QColor("#0000ff"))  # not a range change: built here even at threshold 0
+        self.assertFalse(self.tints._highlight_worker.is_busy())
+        self.assertTrue(self.highlight_tint.item.isVisible())
+        with mock.patch.object(tint_overlays_module, "ASYNC_MIN_PIXELS", 17):  # the 16-pixel frame is below it
+            self.range.value = (10.0, 12.0)
+            self.tints.on_highlight_range_changed(self.range.value)
+            self.assertFalse(self.tints._highlight_worker.is_busy())
+            alpha = self.highlight_tint.item.image[..., 3].ravel()
+            self.assertEqual(np.flatnonzero(alpha).tolist(), [10, 11, 12])
 
 
 class DecorationOverlaysTests(unittest.TestCase):

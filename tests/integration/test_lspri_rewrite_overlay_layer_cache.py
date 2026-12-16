@@ -76,6 +76,12 @@ class _Case(unittest.TestCase):
         self.overlay.layers.set_refresher(lambda: self.draw(self.current_state))
         self.plot.show()
         _APP.processEvents()
+        self.view_settles()
+
+    def view_settles(self) -> None:
+        """The view has held still (as `SETTLE_MS` after the last pan / zoom would give): pictures may be kept again. Called by hand
+        instead of waiting, after setUp's `setRange` and after a test's own pan or zoom."""
+        self.overlay.layers._view_settled()
 
     def tearDown(self) -> None:
         self.plot.close()
@@ -419,6 +425,127 @@ class HiddenPartsTests(_Case):
         self.draw(1)
         self.assertEqual(self.overlay.sample_circles.circle_count(), len(self.rois))
         self.assertGreater(len(self.overlay.reference_curve.getData()[0]), 0)
+
+
+class SettleTests(_Case):
+    """At rest (2026-12-16, `docs/image_panel_perf_audit_2026-12-16.md` finding 1): a forced re-draw is cached again once it has held for
+    `SETTLE_MS`, instead of staying painted directly until two frame steps."""
+
+    def forced_redraw(self, state: int = 3) -> None:
+        """What the panel does on a ROI click or edit: invalidate, draw the items, ask for the cache once it holds."""
+        self.current_state = state
+        self.overlay.layers.invalidate()
+        self.draw(state)
+        self.overlay.layers.settle_later(("epoch",), ("state", state))
+
+    def wait_settle(self) -> None:
+        from PyQt6.QtTest import QTest
+
+        from lspr_imaging_app.panels.image.overlay_cache import SETTLE_MS
+
+        QTest.qWait(SETTLE_MS + 150)
+
+    def test_a_forced_redraw_is_cached_once_it_has_held(self) -> None:
+        self.forced_redraw()
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 0, "nothing is kept before the overlay has held")
+        self.wait_settle()
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+        self.assertTrue(self.show_state(3), "the same overlay at the next frame step is a hit")
+
+    def test_the_settled_picture_looks_like_direct_painting(self) -> None:
+        self.overlay.group_labels.visible = False  # (their cached look is the accepted, looser difference: see AppearanceTests)
+        self.overlay.group_label_item.set_settings(self.overlay.group_labels)
+        self.overlay.layers.enabled = False
+        self.draw(3)
+        self.wait_settle()  # the same wait as below first: pyqtgraph finishes its own layout (axes) while events run, which moves the image
+        direct = self.paint()
+        self.overlay.layers.enabled = True
+        self.forced_redraw(3)
+        self.wait_settle()
+        self.paint()  # makes and keeps the picture
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+        from_cache = self.paint()
+        difference = np.abs(from_cache.astype(np.int16) - direct.astype(np.int16))
+        self.assertLessEqual(int(difference.max()), MAX_PIXEL_DIFFERENCE)
+        self.assertLessEqual(float((difference.max(axis=2) > 0).mean()), MAX_DIFFERING_SHARE)
+
+    def test_another_edit_before_it_settles_keeps_nothing(self) -> None:
+        self.forced_redraw()
+        self.overlay.layers.invalidate()  # e.g. a style change that is not followed by a re-draw
+        self.wait_settle()
+        self.paint()
+        self.assertFalse(self.overlay.layers.settle_pending)
+        self.assertEqual(self.overlay.layers.cached_states, 0)
+
+    def test_a_drag_restarts_the_wait_at_every_step(self) -> None:
+        from PyQt6.QtTest import QTest
+
+        from lspr_imaging_app.panels.image.overlay_cache import SETTLE_MS
+
+        for state in range(4):  # one forced re-draw per mouse step, quicker than the settle time
+            self.forced_redraw(state)
+            QTest.qWait(SETTLE_MS // 3)
+            self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 0, "nothing kept while the drag goes on")
+        self.wait_settle()
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1, "the last step, once the drag stopped")
+
+    def test_a_frame_step_takes_over(self) -> None:
+        self.forced_redraw(3)
+        self.show_state(4)  # a frame step announces its own state
+        self.assertFalse(self.overlay.layers.settle_pending)
+
+    def test_items_that_hold_another_state_are_not_kept(self) -> None:
+        self.forced_redraw(3)
+        self.overlay.layers.mark_drawn(("state", 9))  # the items were re-drawn for something else meanwhile
+        self.wait_settle()
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 0)
+
+    def test_a_label_change_in_place_drops_the_picture_and_keeps_caching(self) -> None:
+        self.forced_redraw(3)
+        self.wait_settle()
+        before = self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+        self.overlay.set_label_muted(frozenset(range(len(self.rois))))  # the Reorder preview hides the real labels
+        self.assertEqual(self.overlay.layers.cached_states, 0, "the picture with the labels in it is dropped")
+        muted = self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1, "and a new one is made at the next paint")
+        self.assertFalse(np.array_equal(before, muted), "the labels are gone from the screen")
+        self.overlay.set_label_muted(frozenset(range(len(self.rois))))  # the same again: nothing to drop
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+        self.overlay.set_label_placement("left")
+        self.assertEqual(self.overlay.layers.cached_states, 0)
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+
+    def test_nothing_is_kept_while_the_view_moves_and_it_is_kept_once_it_holds(self) -> None:
+        """Audit finding 4: a picture is keyed by the exact view, so one made during a pan is good for one step only; making it was an
+        offscreen render of both layers per pan step."""
+        vb = self.plot.getPlotItem().vb
+        for _ in range(2):  # frame steps at one state: the picture is kept
+            self.show_state(1)
+            self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+        for step in range(3):  # a pan: three steps
+            vb.setRange(xRange=(5.0 * (step + 1), 520 + 5.0 * (step + 1)), yRange=(0, 220), padding=0)
+            self.assertTrue(self.overlay.layers.view_moving)
+            self.show_state(1)
+            self.paint()
+            self.assertEqual(self.overlay.layers.cached_states, 0, f"a picture was kept at pan step {step}")
+        self.wait_settle()  # the real timer, not `view_settles`
+        self.assertFalse(self.overlay.layers.view_moving)
+        self.paint()
+        self.assertEqual(self.overlay.layers.cached_states, 1, "kept at the first paint after the view held")
+        self.assertTrue(self.show_state(1))
+
+    def test_budget_zero_never_settles(self) -> None:
+        self.overlay.layers.set_budget_bytes(0)
+        self.forced_redraw()
+        self.assertFalse(self.overlay.layers.settle_pending)
 
 
 if __name__ == "__main__":

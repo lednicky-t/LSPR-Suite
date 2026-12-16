@@ -167,6 +167,10 @@ class PanelOptionTests(unittest.TestCase):
         for _drain in range(10):  # the auto-range update that follows is queued, not immediate
             _APP.processEvents()
             time.sleep(0.01)
+        # No picture is kept for `SETTLE_MS` after the view range changed: the load set it, and this panel is never shown, so its first
+        # paint delivers a pending resize that changes it again. Paint once, then hold the view still.
+        self.panel._view.grab()
+        self.panel._roi_overlay.layers._view_settled()
         roi_id = self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
         shifts = {w: np.array([[1.0, 0.0, 1.5 * i], [0.0, 1.0, -i]]) for i, w in enumerate((500.0, 550.0, 600.0))}
         selection = self.panel._selection

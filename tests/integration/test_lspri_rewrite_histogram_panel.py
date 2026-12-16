@@ -107,7 +107,8 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         )
         self.panel = HistogramPanel(
             self.image_panel, self.geometry, self.mask, self.chromatic, self.roi_toolbox, self.highlight_range,
-            selection=self.selection,
+            selection=self.selection, value_step=self.dataset.value_step,  # as the app wires it (float data here: step 1)
+            **self._panel_options(),
         )
         # Real auto-ranging only happens once pyqtgraph actually paints the
         # widget - an earlier manual check missed this (resize() alone was
@@ -117,6 +118,9 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         # that gap from recurring silently.
         self.panel.resize(500, 300)
         self.panel.show()
+
+    def _panel_options(self) -> dict:
+        return {}
 
     def tearDown(self) -> None:
         self.panel._stop_worker()  # the Histogram's own worker thread, like the render thread just below
@@ -1002,6 +1006,97 @@ class RewriteHistogramPanelTest(unittest.TestCase):
             self.panel.close()  # must wait for the worker instead of leaving it to emit into a dead widget
             self.assertFalse(self.panel._worker.is_running())
 
+
+
+
+def _write_12_bit_dataset(root: Path) -> ImageDataset:
+    """A frame as a 12-bit camera writes it into a 16-bit file: every value is a multiple of 16."""
+    rng = np.random.default_rng(11)
+    frame = (np.clip(np.rint(rng.normal(20000.0, 490.0, size=_IMAGE_SHAPE) / 16.0), 0, 4095) * 16).astype(np.uint16)
+    path = root / "c0_w500.tif"
+    tifffile.imwrite(str(path), frame)
+    record = ImageRecord(key=ImageKey(wavelength_nm=500.0, spectral_cube_index=0), path=path)
+    return ImageDataset(folder=root, records=[record], source_format="image_stack")
+
+
+class CameraValueStepTest(RewriteHistogramPanelTest):
+    """12-bit data in 16-bit numbers: the bins follow the camera step (option 1 of 2026-12-16,
+    `docs/histogram_value_step_2026-12-16.md`). Runs only its own tests (`__test__`-style guard below)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.dataset_model = _write_12_bit_dataset(self.root)
+        self.saved: list[int] = []
+        self.panel.display_settings_changed.connect(lambda _m, _l, width, _w: self.saved.append(width))
+
+    def _panel_options(self) -> dict:
+        return {"initial_bin_width": 10.0}  # a saved width that is not a multiple of 16
+
+    def _wait_for_step(self) -> None:
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline and self.panel._value_step == 1:
+            _pump(0.05)
+        _pump(0.3)
+
+    def test_the_rounding_rule(self) -> None:
+        cases = {(8, 16): 16, (10, 16): 16, (20, 16): 16, (24, 16): 32, (100, 16): 96, (512, 16): 512, (10, 1): 10, (3, 0): 3}
+        for (width, step), expected in cases.items():
+            self.assertEqual(compute.snap_bin_width(width, step), expected, (width, step))
+
+    def test_the_dataset_reports_its_step(self) -> None:
+        self.assertEqual(self.dataset.value_step(), 1)  # nothing loaded
+        float_root = self.root / "float"
+        float_root.mkdir()
+        self.dataset.load_dataset(_write_dataset(float_root))
+        self.assertEqual(self.dataset.value_step(), 1)  # float data has no step
+        self.dataset.load_dataset(self.dataset_model)
+        self.assertEqual(self.dataset.value_step(), 16)
+
+    def test_a_saved_width_is_rounded_to_the_step_once_the_data_is_known_and_no_bin_is_empty(self) -> None:
+        self.panel._show_settings_dialog()
+        dialog = self.panel._settings_dialog
+        self.assertFalse(dialog._form.isRowVisible(dialog.step_label))  # no step known yet
+        self._load()
+        self._wait_for_step()
+        self.assertEqual(self.panel._value_step, 16)
+        self.assertEqual(self.panel._bin_width, 16.0)
+        self.assertEqual(dialog.bin_spin.value(), 16)
+        self.assertEqual(dialog.bin_spin.minimum(), 16)
+        self.assertTrue(dialog._form.isRowVisible(dialog.step_label))
+        self.assertIn("12-bit", dialog.step_label.text())
+        self.assertEqual(self.saved[-1], 16)  # remembered like a width the user set
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline and (self.panel._last_drawn is None or self.panel._last_drawn[0].bin_width != 16.0):
+            _pump(0.05)
+        job, drawn = self.panel._last_drawn  # the counts themselves (the curve on screen merges bins to fit its width)
+        edges, counts = job.edges, drawn.all_counts
+        self.assertEqual(float(edges[1] - edges[0]), 16.0)
+        filled = np.flatnonzero(counts)
+        inner = counts[filled[0]: filled[-1] + 1]
+        self.assertEqual(int(np.count_nonzero(inner[len(inner) // 4: 3 * len(inner) // 4] == 0)), 0)  # no gaps in the core
+
+    def test_typed_and_stepped_widths_stay_on_the_step(self) -> None:
+        self._load()
+        self._wait_for_step()
+        self.panel._show_settings_dialog()
+        spin = self.panel._settings_dialog.bin_spin
+        for typed, expected in ((20, 16), (24, 32), (100, 96), (512, 512)):
+            spin.setValue(typed)
+            self.assertEqual(spin.value(), expected, typed)
+            self.assertEqual(self.panel._bin_width, float(expected), typed)
+        for start in (16, 48, 96, 256, 512):
+            spin.setValue(start)
+            spin.stepBy(1)
+            self.assertEqual(spin.value() % 16, 0, start)
+            self.assertGreater(spin.value(), start)
+            spin.stepBy(-1)
+            self.assertEqual(spin.value() % 16, 0, start)
+
+
+# The 12-bit class inherits setUp / tearDown / helpers only: none of the general tests run twice.
+for _name in [n for n in dir(RewriteHistogramPanelTest) if n.startswith("test_")]:
+    if _name not in CameraValueStepTest.__dict__:
+        setattr(CameraValueStepTest, _name, None)
 
 if __name__ == "__main__":
     unittest.main()
