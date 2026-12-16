@@ -140,6 +140,54 @@ class MaskCandidatesTest(unittest.TestCase):
         self.assertEqual(self.results, [None])
         self.assertIsNone(self.candidates.cached(("relative", 3)))
 
+    def test_a_request_after_invalidate_never_joins_the_stale_computation_of_the_same_key(self) -> None:
+        """2026-12-16 (audit S1): it joined it and got None ("no pixels could be computed") with nothing in the log."""
+        gate = threading.Event()
+        computed: list[str] = []
+
+        def slow() -> np.ndarray:
+            computed.append("old")
+            gate.wait(10.0)
+            return np.ones((2, 2), dtype=bool)
+
+        def fresh() -> np.ndarray:
+            computed.append("new")
+            return np.zeros((2, 2), dtype=bool)
+
+        self.candidates.request(("relative", 5), slow, lambda r: self._record(("old", r)))
+        self.candidates.invalidate()  # the dataset was reloaded while it ran
+        self.candidates.request(("relative", 5), fresh, lambda r: self._record(("new", r)))
+        self.assertTrue(_pump_until(lambda: any(tag == "new" for tag, _ in self.results), 5.0))
+        new = next(r for tag, r in self.results if tag == "new")
+        np.testing.assert_array_equal(new, np.zeros((2, 2), dtype=bool))  # its own answer, not None
+        gate.set()
+        self.assertTrue(_pump_until(lambda: len(self.results) == 2, 5.0))
+        self.assertIsNone(next(r for tag, r in self.results if tag == "old"))  # the stale one is still dropped
+        np.testing.assert_array_equal(self.candidates.cached(("relative", 5)), np.zeros((2, 2), dtype=bool))
+
+    def test_a_preview_for_the_waiting_key_waits_too(self) -> None:
+        """2026-12-16 (audit S2): asking again for the waiting preview started it next to the running one."""
+        gate = threading.Event()
+        started: list[str] = []
+
+        def first() -> np.ndarray:
+            started.append("a")
+            gate.wait(10.0)
+            return np.zeros((2, 2), dtype=bool)
+
+        def second() -> np.ndarray:
+            started.append("b")
+            return np.zeros((2, 2), dtype=bool)
+
+        self.candidates.request(("relative", "a"), first, lambda r: self._record("a"), preview=True)
+        self.candidates.request(("relative", "b"), second, lambda r: self._record("b1"), preview=True)
+        self.candidates.request(("relative", "b"), second, lambda r: self._record("b2"), preview=True)  # the same waiting key again
+        _pump(0.2)
+        self.assertEqual(started, ["a"])  # one preview at a time
+        gate.set()
+        self.assertTrue(_pump_until(lambda: "b2" in self.results, 5.0))
+        self.assertEqual(started, ["a", "b"])
+
     def test_previews_do_not_stack_and_only_the_newest_waiting_one_runs(self) -> None:
         gate = threading.Event()
         started: list[str] = []

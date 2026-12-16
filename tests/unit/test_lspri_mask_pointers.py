@@ -37,6 +37,7 @@ try:
     )
     from lspr_imaging_app.image_tools.mask.mask_pointers import MaskPointersModule
     from lspr_imaging_app.image_tools.mask.transient_scan import ScanParams, ScanResult
+    from lspr_imaging_app.undo import undo_manager
     from lspr_imaging_app.storage.session import SessionState, load_session, save_session, session_path
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -156,6 +157,34 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual((self.module.records(), self.module.info(), self.reasons), ((), None, ["cleared"]))
         self.module.clear()
         self.assertEqual(self.reasons, ["cleared"])
+
+    def test_clearing_is_one_undo_step_that_brings_back_the_dismissals(self) -> None:
+        """2026-12-16 (audit D3): Clear lost the user's review (the dismissals) with no way back."""
+        undo_manager.clear()
+        self.addCleanup(undo_manager.clear)
+        self.module.dismiss([2])
+        before = self.module.records()
+        info = self.module.info()
+        self.module.clear()
+        self.assertEqual(self.module.records(), ())
+        undo_manager.undo()
+        self.assertEqual(self.module.records(), before)  # the same pointers, dismissal included
+        self.assertIs(self.module.info(), info)
+        self.assertEqual(self.reasons[-2:], ["cleared", "clear_undone"])
+        undo_manager.redo()
+        self.assertEqual((self.module.records(), self.module.info()), ((), None))
+
+    def test_the_undo_of_a_clear_never_overwrites_a_newer_scan(self) -> None:
+        undo_manager.clear()
+        self.addCleanup(undo_manager.clear)
+        skipped: list[str] = []
+        self.module.undo_skipped.connect(skipped.append)
+        self.module.clear()
+        self.module.set_scan_result(_result([_event(9, 700.0)]))  # not undoable: a new token
+        undo_manager.undo()
+        self.assertEqual([r.event.frame for r in self.module.records()], [(9, 700.0)])  # the new scan stays
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("not undone", skipped[0])
 
     def test_restoring_a_saved_state_replaces_the_list(self) -> None:
         state = self.module.state()
