@@ -81,7 +81,7 @@ class KeyTableTest(unittest.TestCase):
         """Opening the app with no saved state must look exactly as before."""
         expected = {
             "histogram/y_mode": "percent", "histogram/log_y": False, "histogram/bin_width_px": 512.0,
-            "histogram/line_width_px": 1.5, "chromatic/landmark_count": 15, "chromatic/stride": 3,
+            "chromatic/landmark_count": 15, "chromatic/stride": 3,
             "chromatic/border_percent": 5.0, "chromatic/max_step_px": 5.0, "chromatic/feature_diameter_px": None,
             "chromatic/show_landmarks": True, "chromatic/all_wavelengths": False, "image/ribbon_category": None,
             "image/show_background": False, "image/mask_overlay_visible": True, "image/mask_overlay_color": None,

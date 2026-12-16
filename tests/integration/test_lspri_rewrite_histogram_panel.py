@@ -402,11 +402,14 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         self.panel._plot.y_axis_double_clicked.emit()
         self.assertEqual(self.panel._settings_dialog.axis_mode_combo.currentIndex(), 1)
 
-    def test_line_width_setting_applies_to_the_curves(self) -> None:
+    def test_the_settings_dialog_has_no_line_width_and_curves_keep_the_default(self) -> None:
+        """Removed 2026-12-16 (maintainer): every curve's width comes from its own legend menu; one without is drawn at the default."""
+        from lspr_imaging_app.panels.histogram.plot import DEFAULT_LINE_WIDTH
+
         self._load()
         self.panel._show_settings_dialog()
-        self.panel._settings_dialog.line_width_spin.setValue(4.0)
-        self.assertEqual(self.panel._plot._all_pixels_curve.opts["pen"].widthF(), 4.0)
+        self.assertFalse(hasattr(self.panel._settings_dialog, "line_width_spin"))
+        self.assertEqual(self.panel._plot._all_pixels_curve.opts["pen"].widthF(), DEFAULT_LINE_WIDTH)
 
     # -- highlight range: shared-state symmetry ------------------------------
 
@@ -710,29 +713,25 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         for the full round trip through `build_main_window`."""
         panel = HistogramPanel(
             self.image_panel, self.geometry, self.mask, self.chromatic, self.roi_toolbox, self.highlight_range,
-            initial_y_mode="counts", initial_log_y=True, initial_bin_width=64, initial_line_width=3.0,
+            initial_y_mode="counts", initial_log_y=True, initial_bin_width=64,
         )
         self.assertEqual(panel._y_mode, "counts")
         self.assertTrue(panel._log_y)
         self.assertEqual(panel._bin_width, 64.0)
-        self.assertEqual(panel._line_width, 3.0)
-        self.assertEqual(panel._plot._all_pixels_curve.opts["pen"].widthF(), 3.0)
 
     def test_changing_a_dialog_control_emits_display_settings_changed(self) -> None:
         self._load()
-        received: list[tuple[str, bool, int, float]] = []
+        received: list[tuple[str, bool, int]] = []
         self.panel.display_settings_changed.connect(lambda *args: received.append(args))
         self.panel._show_settings_dialog()
         self.panel._settings_dialog.axis_mode_combo.setCurrentIndex(1)  # Counts, not Percent
         self.panel._settings_dialog.scale_combo.setCurrentIndex(1)  # Log
         self.panel._settings_dialog.bin_spin.setValue(32)
-        self.panel._settings_dialog.line_width_spin.setValue(4.0)
-        self.assertEqual(len(received), 4)
-        y_mode, log_y, bin_width, line_width = received[-1]
+        self.assertEqual(len(received), 3)
+        y_mode, log_y, bin_width = received[-1]
         self.assertEqual(y_mode, "counts")
         self.assertTrue(log_y)
         self.assertEqual(bin_width, 32)
-        self.assertEqual(line_width, 4.0)
 
     def test_cursor_overlay_toggle_and_value_readout(self) -> None:
         self._load()
@@ -1027,7 +1026,7 @@ class CameraValueStepTest(RewriteHistogramPanelTest):
         super().setUp()
         self.dataset_model = _write_12_bit_dataset(self.root)
         self.saved: list[int] = []
-        self.panel.display_settings_changed.connect(lambda _m, _l, width, _w: self.saved.append(width))
+        self.panel.display_settings_changed.connect(lambda _m, _l, width: self.saved.append(width))
 
     def _panel_options(self) -> dict:
         return {"initial_bin_width": 10.0}  # a saved width that is not a multiple of 16

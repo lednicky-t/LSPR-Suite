@@ -474,14 +474,14 @@ class MaskRowsTest(unittest.TestCase):
         header, entries = self.right_click(self.cube_strip, 3, _CUBES, None)
         self.assertIsNone(header)
 
-    def test_make_individual_is_greyed_when_that_wavelength_already_has_an_individual_mask(self) -> None:
+    def test_make_individual_is_left_out_when_that_wavelength_already_has_an_individual_mask(self) -> None:
+        """A context menu offers only what can be done now: the entry is left out, not greyed (2026-12-16, mask tab audit)."""
         self.mask.set_mask_change((3, 550.0), "persistent", _blob(1))
         self.mask.set_mask_change((3, 550.0), "individual", _blob(2))
         _pump(0.3)
         _header, entries = self.right_click(self.cube_strip, 3, _CUBES, None)
-        make_individual = next(entry for entry in entries if entry.key == mask_rows.MAKE_INDIVIDUAL)
-        self.assertFalse(make_individual.enabled)
-        self.assertIn("already has an individual mask", make_individual.tooltip)
+        self.assertNotIn(mask_rows.MAKE_INDIVIDUAL, [entry.key for entry in entries])
+        self.assertIn(mask_rows.DELETE_PERSISTENT, [entry.key for entry in entries])
 
     def test_delete_persistent_says_so_and_undo_brings_the_mask_back(self) -> None:
         self.draw_marks()

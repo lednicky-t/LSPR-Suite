@@ -498,7 +498,8 @@ class SelectionWandPanelTest(unittest.TestCase):
 
 
 class MaskEditsAreUndoableTest(unittest.TestCase):
-    """`MaskModule.apply_candidate` / `apply_morphology` / `paint_brush`: one undo step each (no Qt panel needed)."""
+    """`MaskModule.apply_candidate` and `load_mask`: one undo step each (no Qt panel needed; `apply_morphology` / `paint_brush`
+    were removed 2026-12-16, nothing called them)."""
 
     def setUp(self) -> None:
         undo_manager.clear()
@@ -514,17 +515,18 @@ class MaskEditsAreUndoableTest(unittest.TestCase):
         source = self.mask.resolve_mask_source(self.frame)
         return None if source is None else source[1]
 
-    def test_apply_candidate_morphology_and_paint_each_undo_one_step(self) -> None:
+    def test_apply_candidate_and_load_each_undo_one_step(self) -> None:
         candidate = np.zeros((20, 20), dtype=bool)
         candidate[0, 0] = True
         self.mask.apply_candidate(self.base, candidate, target_frame=self.frame, scope="persistent")
         after_add = self._now().copy()
-        self.mask.apply_morphology(after_add, "dilate", 1, target_frame=self.frame, scope="persistent")
-        after_dilate = self._now().copy()
-        self.mask.paint_brush(after_dilate, (15.0, 15.0), 3.0, target_frame=self.frame, scope="persistent", value=True)
-        self.assertGreater(int(self._now().sum()), int(after_dilate.sum()))
+        self.mask.apply_candidate(after_add, self.base, target_frame=self.frame, scope="persistent", subtract=True)
+        after_subtract = self._now().copy()
+        loaded = np.eye(20, dtype=bool)
+        self.mask.load_mask(self.frame, "persistent", loaded)
+        np.testing.assert_array_equal(self._now(), loaded)
         undo_manager.undo()
-        np.testing.assert_array_equal(self._now(), after_dilate)
+        np.testing.assert_array_equal(self._now(), after_subtract)
         undo_manager.undo()
         np.testing.assert_array_equal(self._now(), after_add)
         undo_manager.undo()

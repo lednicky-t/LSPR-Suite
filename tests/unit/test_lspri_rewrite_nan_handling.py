@@ -34,7 +34,6 @@ try:
     from lspr_imaging_app.image_tools.background.model import BackgroundSettings
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
     from lspr_imaging_app.image_tools.mask.raster_tools import (
-        create_histogram_mask,
         create_local_contrast_mask,
         create_relative_contrast_mask,
     )
@@ -154,7 +153,6 @@ class TestMaskCreationTools(unittest.TestCase):
         image = _particles_on_dark()
         image[:20, :20] = np.nan
         for name, mask in (
-            ("histogram", create_histogram_mask(image, min_value=150.0, max_value=None)),
             ("relative", create_relative_contrast_mask(image, sigma_px=8.0, threshold_fraction=0.2)),
             ("local", create_local_contrast_mask(image, sigma_px=8.0, z_threshold=2.0)),
         ):

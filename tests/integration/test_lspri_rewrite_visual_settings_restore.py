@@ -87,7 +87,7 @@ class VisualSettingsRestoreTests(unittest.TestCase):
                     "histogram/y_mode": "counts",
                     "histogram/log_y": True,
                     "histogram/bin_width_px": 128.0,
-                    "histogram/line_width_px": 2.5,
+                    "histogram/line_width_px": 2.5,  # removed 2026-12-16: an old saved value is ignored, not an error
                 }
             )
         )
@@ -95,7 +95,6 @@ class VisualSettingsRestoreTests(unittest.TestCase):
         self.assertEqual(panel._y_mode, "counts")
         self.assertTrue(panel._log_y)
         self.assertEqual(panel._bin_width, 128.0)
-        self.assertEqual(panel._line_width, 2.5)
 
     def test_changing_a_histogram_setting_persists_it(self) -> None:
         saved: list[AppSettings] = []
