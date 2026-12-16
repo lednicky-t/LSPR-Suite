@@ -234,6 +234,7 @@ class RenderThreadMaskUseTests(unittest.TestCase):
         loader = SimpleNamespace(  # what `_render_inner` calls on `self`
             _load_plane_after_read_ahead=lambda cube, wavelength: plane,
             _frame_caches=lambda request, raw_shape: {},  # the Play caches are not what this test is about
+            _reuse_if_unchanged=lambda request, processed: (processed, False),  # nor the same-pixels reuse (2026-12-16)
         )
         for flatten, exclude, expected_calls in ((False, True, 0), (True, False, 0), (True, True, 1)):
             with self.subTest(flatten=flatten, exclude=exclude):

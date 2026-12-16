@@ -762,6 +762,12 @@ class RewriteHistogramPanelTest(unittest.TestCase):
 
         return release, calls, blocked
 
+    def _force_redraw(self) -> None:
+        """A redraw that really counts, even when nothing it reads changed (a redraw with the inputs of the last one is
+        skipped since 2026-12-16: `panel._same_inputs`)."""
+        self.panel._last_submitted = None
+        self.panel._redraw_now()
+
     def _plot_x_size(self) -> int:
         x, _ = self.panel._plot._all_pixels_curve.getData()
         return 0 if x is None else len(x)
@@ -782,7 +788,7 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         try:
             with mock.patch.object(compute, "redraw_counts", blocked):
                 started = time.perf_counter()
-                self.panel._redraw_now()  # the compute stand-in is stuck until `release`
+                self._force_redraw()  # the compute stand-in is stuck until `release`
                 waited = time.perf_counter() - started
                 self.assertLess(waited, 0.5, "the GUI thread must not wait for the worker")
                 _pump(0.2)
@@ -797,11 +803,11 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         release, calls, blocked = self._blocked_compute()
         try:
             with mock.patch.object(compute, "redraw_counts", blocked):
-                self.panel._redraw_now()  # job 1: running (stuck)
+                self._force_redraw()  # job 1: running (stuck)
                 _pump(0.2)
                 for width in (128.0, 64.0):  # jobs 2 and 3 arrive while job 1 runs: 3 replaces 2
                     self.panel._bin_width = width
-                    self.panel._redraw_now()
+                    self._force_redraw()
                 release.set()
                 _pump(0.6)
         finally:
@@ -815,7 +821,7 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         release, _calls, blocked = self._blocked_compute()
         try:
             with mock.patch.object(compute, "redraw_counts", blocked):
-                self.panel._redraw_now()
+                self._force_redraw()
                 _pump(0.2)
                 self.dataset.clear_dataset()
                 _pump(0.2)
@@ -832,7 +838,7 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         try:
             with mock.patch.object(compute, "redraw_counts", blocked):
                 self.panel._bin_width = 64.0  # a visible change: many more bins than the 512 default
-                self.panel._redraw_now()
+                self._force_redraw()
                 _pump(0.2)
                 self.panel.set_panel_visible(False)
                 release.set()
@@ -874,7 +880,7 @@ class RewriteHistogramPanelTest(unittest.TestCase):
             return original_population(values, edges)
 
         with mock.patch.object(compute, "counts_of_finite", counting), mock.patch.object(compute, "population_counts", population):
-            self.panel._redraw_now()
+            self._force_redraw()
             _pump(0.4)
         self.assertGreaterEqual(len(threads), 3, "the frame, the Sample ROI curve and the selected-sample curve were counted")
         self.assertTrue(all(thread is not threading.main_thread() for thread in threads))
@@ -888,7 +894,7 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
         self._wait_for_sample_curve()
         with mock.patch.object(self.panel._roi_masks, "request", return_value=("still building", None)):
-            self.panel._redraw_now()
+            self._force_redraw()
             _pump(0.4)
         _, sample = self.panel._plot._sample_curve.getData()
         self.assertEqual(float(np.sum(sample)), 0.0)
@@ -920,11 +926,76 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         finite = image[np.isfinite(image)]
         self.assertEqual(self.highlight_range.current_range(), (float(finite.min()), float(finite.max())))
 
+    # -- unchanged pixels are not recounted / repainted; many bins are drawn thinned (2026-12-16) ----
+
+    def test_a_display_range_edit_recounts_and_repaints_nothing(self) -> None:
+        """A Display-range edit re-renders the frame with the same pixels: the render thread hands back the same array,
+        so the Histogram does not count it again and the highlight tint is not painted again."""
+        self._load()
+        self.highlight_range.set_range(120.0, 160.0)  # part of the frame (100..200): the tint is painted
+        _pump(0.3)
+        image = self.panel._image
+        tints = self.image_panel._tints
+        with mock.patch.object(compute, "redraw_counts", wraps=compute.redraw_counts) as counting, \
+                mock.patch.object(tints._highlight_tint, "paint", wraps=tints._highlight_tint.paint) as painting:
+            self.image_panel._on_display_range_edited(True, 0.0, 300.0)
+            _pump(0.6)
+        self.assertIs(self.panel._image, image, "the same pixels came back as the same array")
+        self.assertEqual(counting.call_count, 0)
+        self.assertEqual(painting.call_count, 0)
+        self.assertTrue(tints._highlight_tint.item.isVisible())
+
+    def test_a_changed_input_with_the_same_pixels_still_recounts(self) -> None:
+        """Same pixels, new ignore mask: the Ignore-mask curve must follow (the skip compares every input, not only the frame)."""
+        self._load()
+        image = self.panel._image
+        raw_mask = np.zeros(_IMAGE_SHAPE, dtype=bool)
+        raw_mask[10:20, 10:20] = True
+        self.mask.set_mask_change((0, 500.0), "persistent", raw_mask)
+        _pump()
+        self.assertIs(self.panel._image, image)
+        _, y = self.panel._plot._ignore_mask_curve.getData()
+        self.assertGreater(float(np.sum(y)), 0.0)
+
+    def test_the_title_is_set_only_when_it_changes(self) -> None:
+        plot = self.panel._plot
+        with mock.patch.object(plot._plot_item, "setTitle", wraps=plot._plot_item.setTitle) as set_title:
+            plot.set_excluded_text("12 px no data, 1.0%")
+            plot.set_excluded_text("12 px no data, 1.0%")
+            plot.set_excluded_text("13 px no data, 1.1%")
+            plot.set_excluded_text(None)
+            plot.set_excluded_text(None)
+        self.assertEqual(set_title.call_count, 3)
+
+    def test_bin_width_1_is_drawn_thinned_but_exported_and_read_exactly(self) -> None:
+        self._load()
+        self.panel._show_settings_dialog()
+        self.panel._settings_dialog.bin_spin.setValue(1)
+        deadline = time.monotonic() + 10.0
+        plot = self.panel._plot
+        def exact_bins() -> int:
+            values = plot._exact_data(plot._all_pixels_curve)[1]
+            return 0 if values is None else len(values)
+
+        while time.monotonic() < deadline and exact_bins() != 65535:
+            _pump(0.05)
+        edges, values = plot._exact_data(plot._all_pixels_curve)
+        self.assertEqual(len(values), 65535)
+        _, drawn = plot._all_pixels_curve.getData()
+        self.assertLess(len(drawn), len(values) / 10)
+        self.assertEqual(float(np.max(drawn)), float(np.max(values)))
+        rows = [row for row in plot._export_data().tables["histogram"].rows if row[0] == "All pixels"]
+        self.assertEqual(len(rows), len(values))  # one row per exact bin, not per drawn step
+        np.testing.assert_array_equal([float(row[3]) for row in rows], values)
+        busiest = int(np.argmax(values))
+        x, y, _text = plot._cursor_value_at(float(edges[busiest]) + 0.5, 0.0)
+        self.assertEqual(y, float(values[busiest]))
+
     def test_closing_waits_for_a_running_worker(self) -> None:
         self._load()
         release, _calls, blocked = self._blocked_compute()
         with mock.patch.object(compute, "redraw_counts", blocked):
-            self.panel._redraw_now()
+            self._force_redraw()
             _pump(0.2)
             self.assertTrue(self.panel._worker.is_running())
             threading.Timer(0.3, release.set).start()
