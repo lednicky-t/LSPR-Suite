@@ -271,21 +271,22 @@ class RoiGeometrySyncUndoBatchTest(unittest.TestCase):
         self.assertEqual(len(undo_manager._undo_stack), undo_depth_before + 1)  # ONE entry, not two
         rotated_angle = self.geometry.settings().rotation_angle_deg
         self.assertNotEqual(rotated_angle, 0.0)
-        roi_after_rotate = self.roi_toolbox.roi_by_id(roi_id)
-        self.assertNotEqual((roi_after_rotate.center_x, roi_after_rotate.center_y), (20.0, 30.0))
+        # Copied, not the ROI object: `roi_by_id` returns the live object, so comparing it after redo with itself proved nothing
+        # (it hid a redo that moved the ROI twice, 2026-12-16 audit B1).
+        roi = self.roi_toolbox.roi_by_id(roi_id)
+        after_rotate = (roi.center_x, roi.center_y)
+        self.assertNotEqual(after_rotate, (20.0, 30.0))
 
         undo_manager.undo()
         self.assertEqual(self.geometry.settings().rotation_angle_deg, 0.0)
-        roi_after_undo = self.roi_toolbox.roi_by_id(roi_id)
-        self.assertEqual((roi_after_undo.center_x, roi_after_undo.center_y), (20.0, 30.0))
+        roi = self.roi_toolbox.roi_by_id(roi_id)
+        self.assertEqual((roi.center_x, roi.center_y), (20.0, 30.0))
+        self.assertEqual(len(undo_manager._undo_stack), undo_depth_before)  # no stray "Reposition ROI" step
 
         undo_manager.redo()
         self.assertEqual(self.geometry.settings().rotation_angle_deg, rotated_angle)
-        roi_after_redo = self.roi_toolbox.roi_by_id(roi_id)
-        self.assertEqual(
-            (roi_after_redo.center_x, roi_after_redo.center_y),
-            (roi_after_rotate.center_x, roi_after_rotate.center_y),
-        )
+        roi = self.roi_toolbox.roi_by_id(roi_id)
+        self.assertEqual((roi.center_x, roi.center_y), after_rotate)
 
     def test_arrow_key_step_also_batches_the_roi_remap(self) -> None:
         roi_id = self.roi_toolbox.add_roi(20.0, 30.0, sample_diameter_px=10.0)
