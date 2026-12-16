@@ -24,6 +24,7 @@ Plan: `docs/roi_shapes_and_linking_plan_2026-11-18.md` (supersedes `roi_system_r
 - The user's word is **rim** (labels, tips, messages, undo labels); code and saved keys keep `Border` / `border`.
 - **Every blob of a pixel map has its own rim** (`rasterize._mask_band`: union of per-blob bands, minus other blobs' pixels; a many-blob map with a rim adds `|blob-rims` to its hash).
 - `RoiToolbox.rims_to_references(ids, image_shape)` turns a sample's rim into a linked pixel-map reference (frozen at the reference wavelength, taken on the cube on screen via `cube=`); the sample becomes **rim-less** (`turn_rim_off` on every cube, offset / thickness kept for `add_rim`). `add_rim` gives a reference or rim-less sample a rim. Both are in the right-click ROI menu.
+- **New ROI ids are `RoiToolbox._next_roi_id()`** (highest id + 1, asked when the command runs); never a stored counter (one that undo / redo did not rewind gave a used id and replaced that ROI, audit B1 2026-12-16). Pinned by `tests/unit/test_lspri_roi_ids_undo_redo.py` (random undo / redo walk over every ROI command).
 - Links live on the sample (`AreaRoi.reference_roi_ids`); rules in `domain/roi_links.py`; every command that renumbers or removes ROIs carries them (`RoiToolbox._survivor_links`). A linked reference never moves with its sample.
 
 ## Pixel-index vs view coordinates

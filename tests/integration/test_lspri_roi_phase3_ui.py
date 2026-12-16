@@ -44,7 +44,6 @@ try:
     )
     from lspr_imaging_app.panels.image import ImagePanel
     from lspr_imaging_app.panels.image import roi_context_menu as menu_module
-    from lspr_imaging_app.panels.image.rectangle_size_dialog import RectangleSizeDialog
     from lspr_imaging_app.panels.image.roi_context_menu import (
         ADD_RECTANGLE,
         ADD_RIM,
@@ -581,17 +580,6 @@ class Phase3UiTest(unittest.TestCase):
         self.assertEqual(self.selection.selected_roi_ids(), frozenset({1, 2}), "only the pixel selection is dropped")
         undo_manager.undo()
         self.assertTrue(self.panel._area_selection.has_selection())
-
-    # -- the size dialog (no menu entry opens it since 2026-11-19: the table's W / H / angle columns and the handles do the job) ------
-
-    def test_the_dialog_reports_only_what_was_changed(self) -> None:
-        dialog = RectangleSizeDialog(self.panel, Rectangle(20.0, 10.0, 5.0), 3)
-        self.assertEqual(dialog.changed(), {})
-        dialog.angle_box.setValue(45.0)
-        dialog.width_box.setValue(24.5)
-        self.assertEqual(dialog.changed(), {"width_px": 24.5, "angle_deg": 45.0})
-        self.assertIn("3 rectangles", dialog.windowTitle())
-        dialog.close()
 
 
 class ContextMenuTest(unittest.TestCase):

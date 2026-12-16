@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
 
 import numpy as np
 
-from lspr_imaging_app.roi.shape_guess import guess_shape
+from lspr_imaging_app.domain.roi_shapes import MaskShape
+from lspr_imaging_app.roi.mask_regions import mask_regions
+from lspr_imaging_app.roi.shape_guess import guess_region_shape, guess_shape
 
 
 def _blob(kind: str) -> np.ndarray:
@@ -42,6 +45,28 @@ class GuessShapeTest(unittest.TestCase):
 
     def test_the_threshold_decides(self) -> None:
         self.assertEqual(guess_shape(_blob("pacman"), min_overlap=0.5).kind, "circle")
+
+
+class GuessRegionShapeTest(unittest.TestCase):
+    """`guess_region_shape` fits a blob in its own box (ROIs tab audit P1, 2026-12-16) and gives the full-plane answer, in plane coordinates."""
+
+    def test_same_answer_as_on_the_whole_plane_for_every_kind(self) -> None:
+        for kind in ("disk", "rectangle", "turned", "pacman"):
+            with self.subTest(kind=kind):
+                plane = np.zeros((300, 400), dtype=bool)
+                plane[150:230, 210:290] = _blob(kind)  # far from the corner, so the box offset matters
+                ((region, _cx, _cy),) = mask_regions(plane, together=False)
+                whole, boxed = guess_shape(plane), guess_region_shape(region)
+                self.assertEqual(boxed.kind, whole.kind)
+                self.assertAlmostEqual(boxed.center_x, whole.center_x, places=9)
+                self.assertAlmostEqual(boxed.center_y, whole.center_y, places=9)
+                self.assertAlmostEqual(boxed.overlap, whole.overlap, places=12)
+                if isinstance(whole.shape, MaskShape):
+                    self.assertEqual(boxed.shape, whole.shape)  # same corner, same pixels
+                else:
+                    self.assertIs(type(boxed.shape), type(whole.shape))
+                    for a, b in zip(dataclasses.astuple(boxed.shape), dataclasses.astuple(whole.shape)):
+                        self.assertAlmostEqual(a, b, places=9)
 
 
 if __name__ == "__main__":

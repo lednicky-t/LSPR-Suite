@@ -201,6 +201,26 @@ class ControllerTest(unittest.TestCase):
         self.assertIn("area selection", self.controller.panel.guide.text())
         self.assertTrue(self.controller.panel.apply_button.isEnabled())
 
+    def test_a_slider_move_reuses_the_area_guide_and_a_new_selection_fits_again(self) -> None:
+        """ROIs tab audit P1 (2026-12-16): the blobs of an area guide are fitted once per selection, not at every slider step."""
+        from lspr_imaging_app.panels.image import array_find
+
+        fits = []
+        original = array_find.guess_region_shape
+        array_find.guess_region_shape = lambda region: fits.append(1) or original(region)
+        self.addCleanup(setattr, array_find, "guess_region_shape", original)
+        x, y = CENTRES[(0, 0)]
+        self.area.set_rectangle(x - 12, y - 12, x + 12, y + 12, shape=IMAGE.shape)
+        self.controller.open()
+        _wait(self.controller)
+        self.assertEqual(len(fits), 1)
+        self.controller.panel.strictness.setValue(80)
+        _wait(self.controller)
+        self.assertEqual(len(fits), 1)  # same guide, not fitted again
+        self.area.set_rectangle(x - 14, y - 14, x + 14, y + 14, shape=IMAGE.shape)
+        _wait(self.controller)
+        self.assertEqual(len(fits), 2)
+
     def test_a_seed_that_is_in_an_array_is_refused_with_a_reason(self) -> None:
         self.selection.set_roi_selection({self.seed})
         self.controller.open()
