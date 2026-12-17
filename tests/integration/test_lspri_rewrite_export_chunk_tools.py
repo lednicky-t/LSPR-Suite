@@ -407,7 +407,7 @@ class ExportChunkToolsTests(unittest.TestCase):
 
     def test_stored_dtype_comes_from_the_files_not_the_float32_display_plane(self) -> None:
         self.assertEqual(self.section._image_dtype, np.uint16)
-        self.assertIn("_u16", self.section._build_export_folder_name(Path(self._tmp.name)))
+        self.assertIn("_u16", self.section._build_export_folder_name(Path(self._tmp.name), *self.section.export_axes()))
 
     def test_saved_square_size_restores_as_width_and_height(self) -> None:
         from lspr_imaging_app.panels.ui_state import UiStateStore

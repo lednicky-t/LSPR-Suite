@@ -365,6 +365,47 @@ class PointerTests(unittest.TestCase):
         self.assertEqual(state.info, info)
 
 
+class PositionCorrectionCarryTests(unittest.TestCase):
+    """The position correction rotates each cube about the centre of its table's shape (processed space). Carried, a point must land on the
+    same image feature: ``M'(p - o) = M(p) - o`` (audit B3, `docs/ome_zarr_tab_audit_2026-12-17.md`); copying the table kept the old centre."""
+
+    def _block(self, transform):
+        from lspr_imaging_app.image_tools.corrections.position_table import build_table
+        cubes = np.arange(4)
+        table = build_table(cubes, np.array([[0.0, 0.0], [0.4, -0.3], [0.8, 0.1], [-0.2, 0.6]]), np.array([0.0, 0.001, 0.002, -0.0015]),
+                            dataset_cubes=tuple(int(c) for c in cubes), shape=transform.processed_shape, reference_cube=0, q_px=0.05)
+        return table, {"enabled": True, "table": table.to_json()}
+
+    def test_a_point_lands_on_the_same_feature_in_the_stored_grid(self) -> None:
+        from lspr_imaging_app.image_tools.corrections.position_table import PositionTable
+        transform = _rotated()
+        table, block = self._block(transform)
+        carried, cubes = carry.carry_position_correction(block, transform)
+        self.assertEqual(cubes, 4)
+        self.assertIs(carried["enabled"], True)
+        moved = PositionTable.from_json(carried["table"])
+        self.assertEqual(moved.shape, transform.stored_shape)
+        o = np.array(transform.origin, dtype=np.float64)
+        for cube in range(4):
+            for x, y in ((0.0, 0.0), (369.0, 269.0), (120.5, 33.0)):
+                expected = table.matrix(cube) @ np.array([x, y, 1.0]) - o
+                got = moved.matrix(cube) @ np.array([x - o[0], y - o[1], 1.0])
+                np.testing.assert_allclose(got, expected, atol=1e-9)
+
+    def test_carry_session_moves_it_and_reports_it(self) -> None:
+        transform = _rotated()
+        _table, block = self._block(transform)
+        result = carry.carry_session(SessionState(position_correction=block), transform)
+        self.assertNotEqual(result.state.position_correction["table"], block["table"])
+        self.assertEqual(result.report.position_correction_cubes, 4)
+        self.assertIn("position correction of 4 cubes", result.report.summary())
+
+    def test_no_block_or_no_table_is_kept_as_it_is(self) -> None:
+        transform = _rotated()
+        self.assertEqual(carry.carry_position_correction(None, transform), (None, 0))
+        self.assertEqual(carry.carry_position_correction({"enabled": True, "table": None}, transform), ({"enabled": True, "table": None}, 0))
+
+
 class ProvenanceTests(unittest.TestCase):
     def test_the_origin_file_round_trips(self) -> None:
         transform = _rotated()

@@ -184,7 +184,7 @@ class RangeExportTests(unittest.TestCase):
         self.roles.set_cube_ignored(2, True)
         self.roles.set_wavelength_ignored(550.0, True)
         self.assertEqual(tab.export_axes(), everything)  # off
-        self.assertIsNone(tab._exported_part())
+        self.assertIsNone(tab._exported_part(*tab.export_axes()))
         tab._skip_excluded_button.setChecked(True)
         self.assertEqual(tab.export_axes(), ([0, 1, 3, 4, 5], [0.0, 500.0, 600.0, 650.0]))
         self.assertIn("1 cube and 1 wavelength are left out", tab._skip_excluded_button.toolTip())
@@ -194,7 +194,7 @@ class RangeExportTests(unittest.TestCase):
         self.selection.clear_ranges()
         self.roles.clear_all_ignores()
         self.assertEqual(tab.export_axes(), everything)
-        self.assertIsNone(tab._exported_part())
+        self.assertIsNone(tab._exported_part(*tab.export_axes()))
 
     def test_the_export_button_passes_the_part_to_the_export_and_writes_no_empty_images(self) -> None:
         tab = ExportTab(self.dataset, selection=self.selection, frame_roles=self.roles)
@@ -318,7 +318,7 @@ class ExportedPartTests(unittest.TestCase):
         tab = ExportTab(m.dataset, selection=m.selection, frame_roles=m.frame_roles)
         self.addCleanup(tab.deleteLater)
         tab._skip_excluded_button.setChecked(True)
-        m2, row2, finished2 = self._export_with_session(root, m, **tab._exported_part())
+        m2, row2, finished2 = self._export_with_session(root, m, **tab._exported_part(*tab.export_axes()))
         self.assertEqual(list(m2.dataset.spectral_cubes()), [0, 1, 3, 4, 5])
         self.assertEqual(list(m2.dataset.wavelengths()), [0.0, 500.0, 600.0, 650.0])
         part = self._scan(m2, row2, finished2)
