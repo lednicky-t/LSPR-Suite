@@ -15,6 +15,7 @@ well defined and never while an analysis runs, and the remembered state
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -217,6 +218,24 @@ class AppearanceTest(_PanelCase):
         timer.stop()
         self.selection.set_cube(2)
         self.assertTrue(timer.isActive(), "with a timeline the rows differ per cube")
+
+    def test_cube_steps_never_hold_the_rebuild_off_but_edits_still_wait_for_quiet(self) -> None:
+        """2026-12-17: with per-cube ROI positions, Play steps cubes faster than the 100 ms timer; restarting it on every
+        step meant no rebuild until Play stopped. A cube step leaves a running timer alone; edits still restart it."""
+        self.toolbox.move_roi(1, 12.0, 5.0, cube=2, scope="persistent")
+        self.panel.refresh_now()
+        timer = self.panel._redraw_timer
+        timer.stop()
+        self.selection.set_cube(1)
+        self.assertTrue(timer.isActive())
+        remaining = timer.remainingTime()
+        time.sleep(0.03)
+        self.selection.set_cube(2)  # the next Play step
+        self.assertLess(timer.remainingTime(), remaining, "a cube step must not restart the timer")
+        time.sleep(0.03)
+        before = timer.remainingTime()
+        self.panel._schedule_refresh()  # an edit: waits for quiet, as before
+        self.assertGreater(timer.remainingTime(), before)
 
     def test_no_rois_shows_the_hint_and_adding_one_shows_the_table(self) -> None:
         empty = RoiTablePanel(RoiToolbox(), SelectionModule(), self.geometry)

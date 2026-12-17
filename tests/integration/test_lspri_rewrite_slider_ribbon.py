@@ -440,27 +440,21 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertEqual(circles.width, SAMPLE_WIDTH)
         show.stop()
 
-    def test_the_play_only_options_announce_themselves_to_the_other_panels(self) -> None:
-        playing_events, calm_events = [], []
+    def test_play_announces_itself_to_the_other_panels(self) -> None:
+        playing_events = []
         self.panel.playback_changed.connect(playing_events.append)
-        self.panel.calm_histogram_changed.connect(calm_events.append)
-        settings_panel = self.panel._slider_ribbon._settings_panel
         show = self.panel._slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         show.play()
         show.stop()
-        self.assertEqual((playing_events, calm_events), ([True, False], []))  # option off: the histogram is left alone
-        settings_panel._calm_histogram.click()
-        self.assertEqual(calm_events, [])  # on, but not playing yet
-        show.play()
-        self.assertEqual(calm_events, [True])
-        settings_panel._calm_histogram.click()  # switched off while playing
-        self.assertEqual(calm_events, [True, False])
-        settings_panel._calm_histogram.click()
-        self.assertEqual(calm_events, [True, False, True])
-        show.stop()
-        self.assertEqual(calm_events, [True, False, True, False])
+        self.assertEqual(playing_events, [True, False])
+
+    def test_there_is_no_calm_histogram_option_any_more(self) -> None:
+        """Removed 2026-12-17: the Histogram keeps up with Play by itself (update when ready)."""
+        settings_panel = self.panel._slider_ribbon._settings_panel
+        self.assertFalse(hasattr(settings_panel, "_calm_histogram"))
+        self.assertFalse(hasattr(show_settings := self.panel._slideshow.settings(), "calm_histogram"), show_settings)
 
     def test_play_waits_for_the_previous_frame_to_be_shown(self) -> None:
         show = self.panel._slideshow

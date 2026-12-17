@@ -171,6 +171,22 @@ class SpectraPanelTests(unittest.TestCase):
         self.assertTrue(_pump(lambda: self.panel._last[0].request.cube == 2 and not self.panel._busy))
         self.assertFalse(np.array_equal(first, self.panel._last[1][0].values))
 
+    def test_cube_steps_never_hold_the_redraw_off_but_edits_still_wait_for_quiet(self) -> None:
+        """2026-12-17: Play steps cubes faster than the 100 ms timer; restarting it on every step meant the plot never
+        redrew until Play stopped. A cube step leaves a running timer alone; other triggers (edits) still restart it."""
+        timer = self.panel._redraw_timer
+        timer.stop()
+        self.m.selection.set_cube(1)
+        self.assertTrue(timer.isActive())
+        remaining = timer.remainingTime()
+        time.sleep(0.03)
+        self.m.selection.set_cube(2)  # the next Play step
+        self.assertLess(timer.remainingTime(), remaining, "a cube step must not restart the timer")
+        time.sleep(0.03)
+        before = timer.remainingTime()
+        self.panel._schedule_redraw()  # an edit: waits for quiet, as before
+        self.assertGreater(timer.remainingTime(), before)
+
     def test_the_x_axis_switches_between_nm_and_ev_for_display_only(self) -> None:
         """Double-clicking the x axis label (`toggle_x_unit`) draws everything in photon energy; what the panel gets back stays in nm."""
         from lspr_imaging_app.analysis.voigt_fit import HC_EV_NM

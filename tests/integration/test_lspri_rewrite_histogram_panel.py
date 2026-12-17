@@ -674,35 +674,52 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         _pump(0.4)
         self.assertEqual(len(redraws), 1)
 
-    # -- calm updates while the slideshow plays (2026-10-14) -----------------------------
+    # -- update when ready (2026-12-17; replaced the 100 ms debounce and "Calm histogram") -----------------
+    # (docs/histogram_update_when_ready_2026-12-17.md)
 
-    def test_calm_mode_throttles_redraws_instead_of_restarting_the_timer(self) -> None:
+    def test_frames_faster_than_any_interval_are_still_followed(self) -> None:
+        """The bug it fixes: the debounce restarted on every frame, so with Play faster than 10 frames/s the
+        Histogram never redrew until Play stopped. Now frames every 30 ms are drawn while they keep coming."""
+        self._load()
+        drawn = []
+        original = self.panel._apply_counts
+        self.panel._apply_counts = lambda job, counts: (drawn.append(job.image), original(job, counts))[1]
+        frames = [self.panel._image + np.float32(i) for i in range(1, 16)]  # a new array (and new pixels) per frame
+        for frame in frames:
+            self.panel._on_image_rendered(frame, 0, 500.0)
+            _pump(0.03)
+        streamed = len(drawn)
+        self.assertGreaterEqual(streamed, 3, "the plot must follow while the frames keep coming")
+        _pump(0.5)
+        self.assertIs(drawn[-1], frames[-1], "it ends on the newest frame")
+
+    def test_changes_while_counting_give_one_more_count_with_the_newest_state(self) -> None:
+        self._load()
+        release, calls, blocked = self._blocked_compute()
+        try:
+            with mock.patch.object(compute, "redraw_counts", blocked):
+                self._force_redraw()  # job 1: running (stuck)
+                _pump(0.2)
+                frames = [self.panel._image + np.float32(i) for i in range(1, 4)]
+                for frame in frames:  # three frames arrive while job 1 counts: only the last is counted
+                    self.panel._on_image_rendered(frame, 0, 500.0)
+                    _pump(0.02)
+                self.assertEqual(len(calls), 1, "nothing new starts while a count is in flight")
+                release.set()
+                _pump(0.6)
+        finally:
+            release.set()
+        self.assertEqual(len(calls), 2)
+        self.assertIs(self.panel._last_drawn[0].image, frames[-1])
+
+    def test_a_stream_of_requests_never_holds_the_timer_off(self) -> None:
         timer = self.panel._redraw_timer
-        self.panel.set_calm(True)
-        self.assertEqual(timer.interval(), 1000)
         timer.stop()
         self.panel._schedule_redraw()
         self.assertTrue(timer.isActive())
         remaining = timer.remainingTime()
-        time.sleep(0.05)
-        self.panel._schedule_redraw()  # a new frame arrives: the running timer must be left alone
-        self.assertLess(timer.remainingTime(), remaining)
-        self.panel.set_calm(False)  # Play stopped: back to normal and one catch-up redraw
-        self.assertEqual(timer.interval(), 100)
-        self.assertTrue(timer.isActive())
-        # normal mode is a debounce again: every request restarts the timer
-        timer.stop()
-        self.panel._schedule_redraw()
-        first = timer.remainingTime()
-        time.sleep(0.03)
-        self.panel._schedule_redraw()
-        self.assertGreaterEqual(timer.remainingTime(), first - 2)
-
-    def test_the_image_panels_calm_signal_reaches_the_histogram(self) -> None:
-        self.image_panel.calm_histogram_changed.emit(True)
-        self.assertEqual(self.panel._redraw_timer.interval(), 1000)
-        self.image_panel.calm_histogram_changed.emit(False)
-        self.assertEqual(self.panel._redraw_timer.interval(), 100)
+        self.panel._schedule_redraw()  # a running timer is left alone, never restarted
+        self.assertLessEqual(timer.remainingTime(), remaining)
 
     # -- display-settings persistence (2026-09-30) ---------------------------
 
@@ -871,18 +888,13 @@ class RewriteHistogramPanelTest(unittest.TestCase):
         self.selection.set_roi_selection({roi_id})  # the selected-ROI curves too
         self._wait_for_sample_curve()
         threads = []
-        original = compute.counts_of_finite
-        original_population = compute.population_counts
+        original = compute._code_counts  # one call per curve (since 2026-12-17: `compute.bin_codes`)
 
-        def counting(values, edges):
+        def counting(codes, n, where):
             threads.append(threading.current_thread())
-            return original(values, edges)
+            return original(codes, n, where)
 
-        def population(values, edges):
-            threads.append(threading.current_thread())
-            return original_population(values, edges)
-
-        with mock.patch.object(compute, "counts_of_finite", counting), mock.patch.object(compute, "population_counts", population):
+        with mock.patch.object(compute, "_code_counts", counting):
             self._force_redraw()
             _pump(0.4)
         self.assertGreaterEqual(len(threads), 3, "the frame, the Sample ROI curve and the selected-sample curve were counted")

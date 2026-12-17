@@ -1604,7 +1604,7 @@ class RewriteImagePanelTest(unittest.TestCase):
             set(fields),
             {
                 "c_target_fps", "c_speed", "c_rois", "c_sample", "c_reference", "c_labels", "c_group_labels",
-                "c_landmarks", "c_mask", "c_highlight", "c_background", "c_bg_estimate", "c_thin", "c_calm",
+                "c_landmarks", "c_mask", "c_highlight", "c_background", "c_bg_estimate", "c_thin",
                 "c_ov_hits", "c_ov_misses", "c_ov_states", "c_ov_mb",
             },
         )
