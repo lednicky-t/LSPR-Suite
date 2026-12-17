@@ -232,6 +232,48 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertEqual(self.roles.ignored_cubes(), (0,))
         self.assertEqual(closed, [True])
 
+    def test_the_slider_menu_is_deleted_after_it_closes(self) -> None:
+        """A right-click menu calls deleteLater after exec: each right-click used to leave a hidden menu with its frame icons behind."""
+        from unittest import mock
+
+        from PyQt6.QtCore import QEvent
+
+        slider = self.panel._cube_slider
+        with mock.patch.object(QtWidgets.QMenu, "exec", return_value=None):
+            for _ in range(3):
+                self.panel._show_slider_menu(slider, QPoint(5, 5))
+        QtWidgets.QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        self.assertEqual(slider.findChildren(QtWidgets.QMenu), [])
+
+    def test_a_unit_switch_without_timing_says_why_in_the_status_bar(self) -> None:
+        messages: list[str] = []
+        self.panel.tool_status_changed.connect(messages.append)
+        self.panel._toggle_cube_unit()  # what a double-click on the Cube title does
+        self.assertTrue(any("per-image timing" in message for message in messages), messages)
+        self.assertIn("per-image timing", self.panel._cube_title.toolTip())
+
+    def test_ignore_dark_and_skip_icons_wear_the_slider_colours_even_a_picked_one(self) -> None:
+        """One colour per frame role (2026-12-17): ticks, dock subtitle, frame icons and the Skip icons."""
+        from lspr_imaging_app.panels.image.slider_colors import default_color
+
+        self.tools._dark_pick.click()  # 550 nm is the dark now
+        self.assertEqual(self.tools._icon_keys[self.tools._dark_pick], ("color-picker", default_color("dark")))
+        self.panel._on_slider_color_changed("ignored", "#00ff00")
+        self.panel._on_slider_color_changed("dark", "#0000ff")
+        self.tools._ignore_cube.click()
+        self.assertEqual(self.tools._icon_keys[self.tools._ignore_cube], ("cube", "#00ff00"))
+        self.assertEqual(self.tools._icon_keys[self.tools._dark_pick], ("color-picker", "#0000ff"))
+        settings_panel = self.panel._slider_ribbon._settings_panel
+        self.assertEqual(settings_panel._role_colors, {"ignored": "#00ff00", "dark": "#0000ff"})
+        self.panel._on_slider_color_changed("ignored", None)  # Reset: the theme's colour again, everywhere
+        self.assertEqual(self.tools._icon_keys[self.tools._ignore_cube], ("cube", default_color("ignored")))
+        self.assertEqual(settings_panel._role_color("ignored"), default_color("ignored"))
+
+    def test_the_mode_button_says_only_play_follows_the_mode(self) -> None:
+        tip = self.panel._slider_ribbon._mode_button.toolTip()
+        self.assertTrue(tip.startswith("Play steps through:"), tip)
+        self.assertNotIn("wheel", tip)
+
     # -- Find reference runs only on a click ---------------------------------------
 
     def test_find_reference_runs_only_when_clicked_and_stores_a_fixed_frame(self) -> None:

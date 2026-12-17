@@ -22,12 +22,9 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from PyQt6.QtCore import QPoint
-    from PyQt6.QtGui import QContextMenuEvent
     from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
     from lspr_imaging_app.panels.image import context_menu, mask_row_menu
-    from lspr_imaging_app.panels.image.data_axis_slider import DataAxisSlider
     from lspr_imaging_app.panels.image.mask_row_menu import MenuEntry
 except ImportError as error:  # pragma: no cover
     skip_if_lspri_rewrite_absent(error)
@@ -92,27 +89,6 @@ class EntriesMenuTest(unittest.TestCase):
         with patcher:
             mask_row_menu.show_entries_menu(QWidget(), header="Cube 3 - persistent mask", entries=entries)
         self.assertEqual(built, [["Cube 3 - persistent mask", "Go to this cube", "Delete"]])
-
-
-class SliderMenuTest(unittest.TestCase):
-    def _right_click(self, slider: DataAxisSlider) -> list:
-        opened: list = []
-        patcher = mock.patch.object(QMenu, "exec", lambda menu, *_a: opened.append([a.text() for a in menu.actions()]))
-        event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5))
-        with patcher:
-            slider.contextMenuEvent(event)
-        return opened
-
-    def test_without_a_reference_tick_no_menu_opens(self) -> None:
-        slider = DataAxisSlider()
-        slider.setRange(0, 9)
-        self.assertEqual(self._right_click(slider), [])
-
-    def test_with_a_reference_tick_the_menu_offers_go_to_reference(self) -> None:
-        slider = DataAxisSlider()
-        slider.setRange(0, 9)
-        slider.set_reference_tick(4, "#ff0000")  # (without a colour the mark is cleared)
-        self.assertEqual(self._right_click(slider), [["Go to reference"]])
 
 
 if __name__ == "__main__":

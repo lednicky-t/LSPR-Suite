@@ -249,6 +249,53 @@ class SliderSkipPanelTests(unittest.TestCase):
         _pump()
         self.assertEqual(self.frame()[0], 2)
 
+    # -- the rows under the sliders (2026-12-17, maintainer: empty row space moves like the slider above it) ------------------------
+
+    def click_row(self, strip, index: int) -> None:
+        from lspr_imaging_app.panels.image.data_axis_slider import axis_x as _axis_x
+
+        count = strip._count
+        x = _axis_x(index, count, strip.width(), strip._window.view_for(count))
+        for kind, buttons in (
+            (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+            (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+        ):
+            event = QMouseEvent(
+                kind, QPointF(x, 5.0), QPointF(strip.mapToGlobal(QPoint(int(x), 5))),
+                Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier,
+            )
+            QtWidgets.QApplication.sendEvent(strip, event)
+        _pump()
+
+    def test_a_click_on_empty_roi_row_space_skips_ignored_cubes_like_the_slider(self) -> None:
+        self.ignore_cubes(2, 3)
+        self.show(0, 500.0)
+        strip = self.panel._roi_strip
+        strip.set_marks(())
+        self.click_row(strip, 2)  # cube 1 is one tick away, cube 4 two: as a press on the slider above
+        self.assertEqual(self.frame()[0], 1)
+        self.click_row(strip, 3)
+        self.assertEqual(self.frame()[0], 4)
+
+    def test_a_real_click_on_a_mark_of_the_roi_row_lands_exactly_on_its_ignored_cube(self) -> None:
+        from lspr_imaging_app.panels.image.timeline_strip import StripMark
+
+        self.ignore_cubes(2)
+        self.show(0, 500.0)
+        strip = self.panel._roi_strip
+        strip.set_marks((StripMark(2, "individual", "Cube 2"),))
+        self.click_row(strip, 2)
+        self.assertEqual(self.frame()[0], 2)
+
+    def test_a_click_on_empty_space_of_the_wavelength_mask_row_skips_ignored_wavelengths(self) -> None:
+        self.ignore_wavelengths(550.0)
+        self.show(0, 500.0)
+        strip = self.panel._mask_rows.wavelength_strip
+        strip.set_marks(())
+        strip.set_event_marks(())
+        self.click_row(strip, 2)  # 550 nm is ignored: a tie between 500 and 600 goes the way the handle travels (up)
+        self.assertEqual(self.frame(), (0, 600.0))
+
     def test_setting_the_value_from_code_is_not_filtered(self) -> None:
         self.ignore_wavelengths(550.0)
         self.show(0, 500.0)

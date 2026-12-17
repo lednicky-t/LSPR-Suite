@@ -146,6 +146,16 @@ class RangePanelTests(unittest.TestCase):
         entries()["All cubes in the range"].trigger()
         self.assertIsNone(self.selection.cube_range())
 
+    def test_the_slider_menu_names_the_cube_in_the_unit_the_axis_shows(self) -> None:
+        from unittest import mock
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        self.selection.set_cube(2)
+        with mock.patch.object(self.panel._cube_display, "label_for", side_effect=lambda cube: f"0:0{cube}:00"):  # start-time mode
+            add_range_actions(menu, self.panel, self.cube_slider)
+        self.assertIn("Range starts here (0:02:00)", [a.text() for a in menu.actions()])
+
     def test_another_dataset_starts_with_everything_new_metadata_keeps_the_range(self) -> None:
         self.selection.set_cube_range((1, 3))
         self.dataset.metadata_changed.emit(self.dataset._dataset)  # new acquisition metadata

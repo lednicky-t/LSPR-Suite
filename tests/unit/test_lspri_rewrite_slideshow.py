@@ -25,7 +25,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.dataset.model import mean_frame_interval_seconds
+    from lspr_imaging_app.dataset.model import mean_cube_sweep_seconds, mean_frame_interval_seconds
     from lspr_imaging_app.panels.image.playback_stats import PlaybackStats
     from lspr_imaging_app.panels.image.slideshow import (
         END_CUBE,
@@ -34,7 +34,9 @@ try:
         MODE_MASK_STATES,
         MODE_ONE_WAVELENGTH,
         MODE_ROI_STATES,
+        MODE_EVENTS,
         STATE_MODES,
+        SlideshowController,
         SlideshowSettings,
         first_frame,
         next_frame,
@@ -227,6 +229,124 @@ class MeanIntervalTest(unittest.TestCase):
         self.assertIsNone(mean_frame_interval_seconds({(0, 500.0): 0, (1, 500.0): 5000}))
 
 
+class MeanCubeSweepTest(unittest.TestCase):
+    """1x in the modes that step through cubes (2026-12-17, maintainer): the time one cube's wavelengths take, i.e. the mean time
+    between two images of a cube times the mean number of images per cube, so a cube step at 1x lasts as long as the Wavelengths
+    mode takes to play that cube."""
+
+    def test_mean_interval_times_mean_images_per_cube(self) -> None:
+        # Gaps of 1 s inside each cube; cube 0 has 3 images, cube 1 has 2: 2.5 images per cube -> 2.5 s. The 100 s pause is left out.
+        timings = {(0, 500.0): 0, (0, 550.0): 1000, (0, 600.0): 2000, (1, 500.0): 102000, (1, 550.0): 103000}
+        self.assertAlmostEqual(mean_cube_sweep_seconds(timings), 2.5)
+
+    def test_none_without_two_timed_images_in_a_cube(self) -> None:
+        self.assertIsNone(mean_cube_sweep_seconds({}))
+        self.assertIsNone(mean_cube_sweep_seconds({(0, 500.0): 0, (1, 500.0): 5000}))
+
+
+class _Signal:
+    def connect(self, _slot) -> None:
+        pass
+
+
+class _Dataset:
+    dataset_loaded = _Signal()
+    dataset_cleared = _Signal()
+
+    def __init__(self, frame_s: float | None = 0.2, sweep_s: float | None = 3.0) -> None:
+        self.frame_s, self.sweep_s = frame_s, sweep_s
+
+    def spectral_cubes(self) -> list[int]:
+        return [0, 1, 2]
+
+    def wavelengths_for_cube(self, _cube: int) -> tuple[float, ...]:
+        return (500.0, 550.0)
+
+    def mean_frame_interval_seconds(self) -> float | None:
+        return self.frame_s
+
+    def mean_cube_sweep_seconds(self) -> float | None:
+        return self.sweep_s
+
+
+class _Selection:
+    def __init__(self, cube: int = 0, wavelength: float = 500.0, in_range=lambda _c, _w: True) -> None:
+        self.cube, self.wavelength, self._in_range = cube, wavelength, in_range
+
+    def current_cube(self) -> int:
+        return self.cube
+
+    def current_wavelength(self) -> float:
+        return self.wavelength
+
+    def cube_range(self):
+        return None
+
+    def frame_in_range(self, cube: int, wavelength: float) -> bool:
+        return self._in_range(cube, wavelength)
+
+    def set_cube(self, cube: int) -> None:
+        self.cube = cube
+
+    def set_wavelength(self, wavelength: float) -> None:
+        self.wavelength = wavelength
+
+
+class ControllerIntervalTest(unittest.TestCase):
+    def test_one_x_is_a_wavelength_in_the_wavelengths_mode_and_a_cube_sweep_in_the_cube_modes(self) -> None:
+        show = SlideshowController(_Dataset(frame_s=0.2, sweep_s=3.0), _Selection(), None)
+        show.set_settings(SlideshowSettings(mode=MODE_ALL, speed=2))
+        self.assertAlmostEqual(show.interval_seconds(), 0.1)
+        for mode in (MODE_ONE_WAVELENGTH, MODE_ROI_STATES, MODE_MASK_STATES, MODE_EVENTS):
+            show.set_settings(SlideshowSettings(mode=mode, speed=2))
+            self.assertAlmostEqual(show.interval_seconds(), 1.5, msg=mode)
+
+    def test_without_timing_a_step_is_half_a_second_in_every_mode(self) -> None:
+        show = SlideshowController(_Dataset(frame_s=None, sweep_s=None), _Selection(), None)
+        for mode in (MODE_ALL, MODE_ONE_WAVELENGTH, MODE_ROI_STATES):
+            show.set_settings(SlideshowSettings(mode=mode))
+            self.assertAlmostEqual(show.interval_seconds(), 0.5, msg=mode)
+
+
+class PlayRefusedTest(unittest.TestCase):
+    """Play with nothing to show stays Paused and says why (the panel puts it in the status bar), never silently (2026-12-17)."""
+
+    def _play(self, show: SlideshowController) -> list[str]:
+        said: list[str] = []
+        show.refused.connect(said.append)
+        show.play()
+        self.assertFalse(show.is_playing())
+        return said
+
+    def test_a_marks_mode_without_marks_names_what_is_missing(self) -> None:
+        for mode, words in ((MODE_ROI_STATES, "ROI layout changes"), (MODE_MASK_STATES, "Mask changes"), (MODE_EVENTS, "scan pointers")):
+            show = SlideshowController(_Dataset(), _Selection(), None, state_cubes=lambda _mode: ())
+            show.set_settings(SlideshowSettings(mode=mode))
+            said = self._play(show)
+            self.assertEqual(len(said), 1, mode)
+            self.assertIn(words, said[0])
+
+    def test_everything_outside_the_range_says_so(self) -> None:
+        show = SlideshowController(_Dataset(), _Selection(in_range=lambda _c, _w: False), None)
+        said = self._play(show)
+        self.assertEqual(len(said), 1)
+        self.assertIn("outside the Range", said[0])
+
+    def test_the_only_frame_left_says_so(self) -> None:
+        show = SlideshowController(_Dataset(), _Selection(in_range=lambda c, w: (c, w) == (0, 500.0)), None)
+        said = self._play(show)
+        self.assertIn("only frame", said[0])
+
+    def test_a_show_that_starts_says_nothing(self) -> None:
+        show = SlideshowController(_Dataset(), _Selection(), None)
+        said: list[str] = []
+        show.refused.connect(said.append)
+        show.play()
+        self.assertTrue(show.is_playing())
+        self.assertEqual(said, [])
+        show.stop()
+
+
 class DatasetIntervalCacheTest(unittest.TestCase):
     """`DatasetModule.mean_frame_interval_seconds` is asked on every slideshow step (to re-arm the timer): it must scan the
     frame timings once per dataset (testing10: 4 % of the GUI thread while playing), and notice another dataset."""
@@ -249,6 +369,7 @@ class DatasetIntervalCacheTest(unittest.TestCase):
             first = module.mean_frame_interval_seconds()
             for _ in range(5):
                 self.assertEqual(module.mean_frame_interval_seconds(), first)
+                module.mean_cube_sweep_seconds()  # shares the one scan
             self.assertEqual(len(calls), 1)
             stub.records.append(4)  # a grown record list is noticed
             module.mean_frame_interval_seconds()
