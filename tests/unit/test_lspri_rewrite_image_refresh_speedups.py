@@ -310,8 +310,8 @@ class TestRendererFlattenCaches(unittest.TestCase):
             np.testing.assert_array_equal(result.image, expected, err_msg=f"call {call}")
 
     def test_the_roi_mask_is_built_once_and_rebuilt_when_an_roi_or_the_shape_changes(self) -> None:
-        build = render_module.roi_exclusion_mask
-        with mock.patch.object(render_module, "roi_exclusion_mask", side_effect=build) as counted:
+        build = render_module.grown_roi_exclusion
+        with mock.patch.object(render_module, "grown_roi_exclusion", side_effect=build) as counted:
             for _ in range(3):
                 self.renderer._render(self._request())
             self.assertEqual(counted.call_count, 1)
@@ -325,6 +325,16 @@ class TestRendererFlattenCaches(unittest.TestCase):
             result = self.renderer._render(resized)
             self.assertEqual(counted.call_count, 3)
             np.testing.assert_array_equal(result.image, self._uncached(resized))
+
+            # A role change (a reference ROI is not excluded) and a dilatation change rebuild it too (2026-12-16).
+            as_reference = (replace(self.rois[0], role="reference"), *self.rois[1:])
+            result = self.renderer._render(self._request(rois=as_reference))
+            self.assertEqual(counted.call_count, 4)
+            np.testing.assert_array_equal(result.image, self._uncached(self._request(rois=as_reference)))
+            grown = self._request(background=replace(self.background, flatten_background_exclusion_dilation_px=6))
+            result = self.renderer._render(grown)
+            self.assertEqual(counted.call_count, 5)
+            np.testing.assert_array_equal(result.image, self._uncached(grown))
 
     def test_a_different_ignore_mask_never_reuses_the_weights_of_another(self) -> None:
         from lspr_imaging_app.domain.roi_model import AreaRoiDetectionSettings
@@ -343,7 +353,8 @@ class TestRendererFlattenCaches(unittest.TestCase):
 
     def test_the_shared_roi_mask_is_read_only_and_survives_a_render_unchanged(self) -> None:
         self.renderer._render(self._request())
-        key, mask = self.renderer._roi_exclusion_cache
+        key, exclusion = self.renderer._roi_exclusion_cache
+        mask = exclusion.mask
         self.assertFalse(mask.flags.writeable)
         before = mask.copy()
         self.renderer._render(self._request())

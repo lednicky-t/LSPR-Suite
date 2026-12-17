@@ -17,7 +17,7 @@ Docs: `docs/analysis_redesign_plan_2026-10-19.md` §15-17, `docs/spectra_analysi
 
 ## Cell hash and stored numbers
 
-- **Bump `SCAN_ALGORITHM_VERSION` when a change can alter a stored number.**
+- **Bump `SCAN_ALGORITHM_VERSION` when a change can alter a stored number** (a change to the background estimate alone: `scan_fingerprint.BACKGROUND_METHOD_VERSION`, which makes stale only cells computed with removal on; with removal off the recipe holds the fixed `BACKGROUND_OFF_RECIPE`).
 - Keep "same hash => same numbers" (`tests/unit/test_lspri_scan_local_mask_keys.py`). Anything that makes one ROI's pixels depend on another ROI goes into `frame_reduce.local_roi_keys` and `ring_reach_matrix` (shared with `build_subset_layout`; `scan_neighbours` uses the same `ring_reaches`). The hash falls back to whole layout / whole mask when background removal uses ROIs or masks (`masks_are_global`), with no mask resolver, and for free-form ROIs.
 - Circle ring radii come only from `roi_shapes.ring_radii` (the hash holds float64 bytes: one ulp makes a cell stale). Circle pixels / numbers / radii are pinned bit for bit by `tests/unit/test_lspri_scan_circle_golden.py`; only `golden_rois()` may change, a moved pin needs the maintainer.
 - Never remove `stamped_by_previous_formula` recognition (`ScanStore.restamp`) without a migration (old files would rescan every masked cube).
