@@ -39,7 +39,7 @@ try:
     from lspr_imaging_app.panels.sensorgram.plot import SensorgramPlot
     from lspr_imaging_app.panels.sensorgram.view_settings import SensorgramViewSettings
     from lspr_imaging_app.panels.ui_state import UiStateStore
-    from lspr_imaging_app.plan.bar_model import PlanBarStep
+    from lspr_imaging_app.plan.bar_model import PlanBarSettings, PlanBarStep
     from lspr_imaging_app.plan.stats_table import StatsLine, StatsTableSettings, build_stats_table
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -232,9 +232,16 @@ def _series(count: int = 3) -> list[Series]:
     x = np.arange(6.0)
     lines = []
     for i in range(count):
-        values = LineStepValues(np.array([3, 3]), np.array([600.0 + i, 610.0 - 2 * i]), np.array([0.1, 0.1]), False)
+        values = LineStepValues(np.array([3, 3]), np.array([600.0 + i, 610.0 - 2 * i]), np.array([0.1, 0.1]), False, step_keys=_STEP_KEYS)
         lines.append(Series(f"roi:{i}", f"ROI {i}", f"#0000{i}f", x, 600.0 + i + x, step_values=values))
     return lines
+
+
+_STEP_KEYS = ((("a", 1), 0, 3000), (("a", 2), 3000, 6000))  # the two steps' `EffectiveStep.extent_key`s: the step values are looked up by them
+
+
+def _bars() -> list:
+    return [PlanBarStep(index=i, x_start=3.0 * i, x_end=3.0 * i + 3.0, text=f"step {i}", color="#ff0000", tooltip="", levels=None, key=_STEP_KEYS[i]) for i in range(2)]
 
 
 class SensorgramOrderTest(unittest.TestCase):
@@ -263,6 +270,7 @@ class SensorgramOrderTest(unittest.TestCase):
         plot.show_series(_series())
         self.assertEqual(_texts(plot._legend), ["ROI 0", "ROI 1", "ROI 2"])
         self.assertIn("Select exactly one step", plot.legend_order_note())
+        plot.set_plan(_bars(), PlanBarSettings())
         plot.set_order_step(1)  # step 1: ROI 0 610, ROI 1 608, ROI 2 606 (ascending: ROI 2 first); no redraw needed
         self.assertEqual(_texts(plot._legend), ["ROI 2", "ROI 1", "ROI 0"])
         self.assertIn("step 2", plot.legend_order_note())

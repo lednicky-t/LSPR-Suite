@@ -358,8 +358,10 @@ class PlanBarControlsTest(unittest.TestCase):
         c._stop.setValue(5)
         c._size.setValue(15)
         c._show_ri.setChecked(True)
+        c._times_from_zero.setChecked(True)  # 2026-12-17 (audit D3)
         saved = c.settings()
         self.assertTrue(saved.show_ri)
+        self.assertTrue(saved.times_from_zero)
 
         other_host = QtWidgets.QWidget()
         other = PlanBarControls(other_host)

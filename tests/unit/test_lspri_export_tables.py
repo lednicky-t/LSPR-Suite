@@ -68,8 +68,8 @@ class TableTests(unittest.TestCase):
                 PlanBarStep(index=1, x_start=3.0, x_end=6.0, text="", color="#f00", tooltip="", levels=None)]
         lines = [StatsLine("ROI 1", "#fff", (600.0, 601.5), (0.1, 0.2), (3, 3), False), StatsLine("ROI 2", "#fff", (602.0, float("nan")), (0.1, float("nan")), (3, 0), False)]
         table = et.step_stats_table(build_stats_table(bars, lines))
-        self.assertEqual(table.header, ("line", "step", "step_title", "step_start", "step_end", "mean (nm)", "sd (nm)", "n"))
-        self.assertEqual(table.rows[0], ("ROI 1", 1, "water", 0.0, 3.0, 600.0, 0.1, 3))
+        self.assertEqual(table.header, ("line", "step", "step_title", "step_start", "step_end", "mean (nm)", "sd (nm)", "n", "up_to_date"))
+        self.assertEqual(table.rows[0], ("ROI 1", 1, "water", 0.0, 3.0, 600.0, 0.1, 3, True))
         self.assertEqual(table.rows[1][:3], ("ROI 1", 2, "Step 2"))
         self.assertEqual(len(table.rows), 4)
         self.assertIsNone(et.step_stats_table(None))

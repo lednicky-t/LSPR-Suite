@@ -199,6 +199,17 @@ class DevicesAndStepsTest(unittest.TestCase):
         self.assertEqual((bar.text, bar.x_start, bar.x_end, bar.levels), ("H2O_--_ch1F", 5.0, 15.0, None))
         self.assertIn("cube 5.0 to cube 15.0", bar.tooltip)
 
+    def test_the_tooltip_counts_from_the_x_zero_when_given_and_the_bar_carries_the_step_key(self) -> None:
+        """2026-12-17 audit D3 (the Steps menu's "Times from x zero"), and the key the step's numbers are looked up by (B2)."""
+        plan = ImagingPlan(steps=[ImagingPlanStep(step=1, label="H2O", start_unix_ms=10_000, end_unix_ms=30_000)])
+        steps = apply_edits(plan, PlanEditsState()).steps
+        axis = AxisMap.build(list(range(0, 60_001, 2_000)), [ms / 1000.0 for ms in range(0, 60_001, 2_000)])
+        bar = bm.build_bar_steps(steps, axis, [], time_mode=True, x_zero=10.0)[0]
+        self.assertIn("0.0 s to 20.0 s (20.0 s)", bar.tooltip)
+        self.assertEqual((bar.x_start, bar.x_end), (10.0, 30.0))  # only the printed numbers move
+        self.assertEqual(bar.key, steps[0].extent_key)
+        self.assertEqual(steps[0].extent_key, (steps[0].ref, 10_000, 30_000))
+
     def test_the_refractive_index_follows_the_text_in_brackets_only_when_asked_and_known(self) -> None:
         """2026-11-12: `show_ri` writes `text (RI)`; a step whose solution has no RI keeps its text, never an empty `()`; the tooltip keeps the whole note."""
         plan = ImagingPlan(steps=[

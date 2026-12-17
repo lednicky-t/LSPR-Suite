@@ -178,12 +178,29 @@ class LinesFromSeriesTest(unittest.TestCase):
 
         from lspr_imaging_app.analysis.step_stats import LineStepValues
 
-        values = LineStepValues(n=np.full(4, 10), mean=np.arange(4.0), sd=np.full(4, 0.1), between_rois=False)
+        keys = tuple((ref, 1000 * i, 1000 * i + 900) for i, ref in enumerate(REFS))  # `EffectiveStep.extent_key`s
+        values = LineStepValues(n=np.full(4, 10), mean=np.arange(4.0), sd=np.full(4, 0.1), between_rois=False, step_keys=keys)
         series = [SimpleNamespace(label="ROI 1", color="#ff0000", step_values=values), SimpleNamespace(label="ROI 2", color="#00ff00", step_values=None)]
-        lines = lines_from_series(series, REFS)
+        lines = lines_from_series(series, keys)
         self.assertEqual([line.label for line in lines], ["ROI 1"])
         self.assertEqual(lines[0].numbers.refs, REFS)
-        self.assertEqual(lines_from_series(series, REFS[:2]), [])  # the steps changed since the line was drawn: not matched by position
+
+    def test_numbers_are_found_by_step_never_by_position(self) -> None:
+        """2026-12-17 audit B2: after a step was removed or moved, and before the Sensorgram computed again, a line must not hand one step another step's numbers."""
+        from types import SimpleNamespace
+
+        from lspr_imaging_app.analysis.step_stats import LineStepValues
+
+        keys = tuple((ref, 1000 * i, 1000 * i + 900) for i, ref in enumerate(REFS))
+        values = LineStepValues(n=np.full(4, 10), mean=np.arange(4.0), sd=np.full(4, 0.1), between_rois=False, step_keys=keys)
+        series = [SimpleNamespace(label="ROI 1", color="#ff0000", step_values=values)]
+        removed = lines_from_series(series, keys[1:])  # step 1 removed: the others keep their own numbers
+        np.testing.assert_array_equal(removed[0].numbers.mean, [1.0, 2.0, 3.0])
+        moved = (keys[0], (keys[1][0], 1000, 1500), keys[2], keys[3])  # step 2's end was moved: its old number is not fitted
+        numbers = lines_from_series(series, moved)[0].numbers
+        self.assertTrue(np.isnan(numbers.mean[1]) and numbers.n[1] == 0)
+        np.testing.assert_array_equal(numbers.mean[[0, 2, 3]], [0.0, 2.0, 3.0])
+        self.assertEqual(lines_from_series(series, ((("a", 99), 0, 1),)), [])  # a step it was not computed for: no line
 
 
 if __name__ == "__main__":

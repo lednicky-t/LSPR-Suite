@@ -770,6 +770,33 @@ class PlanBarActionsTest(unittest.TestCase):
         self.assertEqual(self.module.steps()[0].label, NOTE_1)
         self.assertEqual(self.module.state().edits, ())
 
+    def test_the_note_goes_to_the_step_it_was_opened_for_after_a_step_was_added_in_front(self) -> None:
+        """2026-12-17 audit B3: the editor used to write to whatever step was at the old position."""
+        self.plot.plan_text_edit_requested.emit(1)  # step 2 (NOTE_2)
+        self.module.add_step(0, "before", self.context.grid_unix_ms)  # a new step in front of step 1: NOTE_2 is now the third step
+        self.assertEqual(len(self.module.steps()), 3)
+        editor = self.plot._text_editor
+        self.assertTrue(editor.is_open())  # its step is still there
+        editor.setText("Ten percent EG")
+        editor.editingFinished.emit()
+        labels = {step.measured_label: step.label for step in self.module.steps() if step.measured_label}
+        self.assertEqual(labels, {NOTE_1: NOTE_1, NOTE_2: "Ten percent EG"})
+
+    def test_the_editor_closes_without_saving_when_its_step_is_removed(self) -> None:
+        self.plot.plan_text_edit_requested.emit(1)
+        editor = self.plot._text_editor
+        editor.setText("typed, then the step went")
+        self.module.remove_steps([1])
+        self.assertFalse(editor.is_open())
+        self.assertEqual([s.label for s in self.module.steps()], [NOTE_1])  # nothing was written to the step left at that position
+        self.assertEqual(self.module.state().edits, ())
+
+    def test_the_drag_readout_counts_from_the_x_zero_when_asked(self) -> None:
+        """2026-12-17 audit D3: the Steps menu's "Times from x zero" hands the zero to the gesture context."""
+        self.assertEqual(bm.boundary_readout(130.0, True), "130.0 s")
+        self.assertEqual(bm.boundary_readout(130.0, True, 100.0), "30.0 s")
+        self.assertEqual(bm.boundary_readout(12.0, False, 2.0), "cube 10")
+
     def _actions_of(self, index):
         menu = self.actions.build_menu(index)
         return menu, {action.text(): action for action in menu.actions() if action.text()}

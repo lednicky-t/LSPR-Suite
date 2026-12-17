@@ -461,6 +461,18 @@ class LineStepValuesTest(unittest.TestCase):
                 self.assertAlmostEqual(values.mean[step], self.traces[roi][cubes].mean(), places=10)
                 self.assertAlmostEqual(values.sd[step], self.traces[roi][cubes].std(ddof=1), places=10)
 
+    def test_values_are_found_by_step_and_a_moved_step_gives_its_old_numbers_as_not_current(self) -> None:
+        """2026-12-17 audit B2: a reader looks a step up by `EffectiveStep.extent_key`, never by its position in the list."""
+        values = build_series(self._request(step_membership=self.membership), self.traces, "individual", "mean", "sd")[0].step_values
+        first, second = self.membership.steps
+        self.assertEqual(values.step_keys, (first.extent_key, second.extent_key))
+        found = values.at(second.extent_key)
+        self.assertEqual((found.mean, found.n, found.current), (float(values.mean[1]), 30, True))
+        moved = values.at((second.ref, second.start_unix_ms, second.end_unix_ms + 1000))  # the same step, its end moved since
+        self.assertEqual((moved.mean, moved.current), (float(values.mean[1]), False))
+        self.assertIsNone(values.at((("a", 7), 0, 1)))  # a step it was not computed for
+        self.assertIsNone(values.at(()))
+
     def test_an_average_line_carries_the_mean_and_sd_of_the_line_as_drawn(self) -> None:
         series = build_series(self._request(step_membership=self.membership), self.traces, "average_all", "mean", "sd")
         line, values = series[0], series[0].step_values

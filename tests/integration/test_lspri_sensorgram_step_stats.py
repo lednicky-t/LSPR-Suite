@@ -8,10 +8,13 @@ Two layers, driven through methods and signals, never by screen coordinate:
 
 from __future__ import annotations
 
+import math
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from PyQt6 import QtWidgets
@@ -41,7 +44,9 @@ try:
     from lspr_imaging_app.panels.sensorgram.stats_table import StepStatsItem
     from lspr_imaging_app.panels.ui_state import UiStateStore
     from lspr_imaging_app.plan.bar_model import PlanBarStep
-    from lspr_imaging_app.plan.stats_table import PLUS_MINUS, StatsLine, StatsTableSettings, build_stats_table
+    from lspr_imaging_app.analysis.export_tables import step_stats_table
+    from lspr_imaging_app.panels.sensorgram.step_overlays import stats_line_by_step
+    from lspr_imaging_app.plan.stats_table import OLD_NUMBERS_NOTE, PLUS_MINUS, StatsLine, StatsTableSettings, build_stats_table, cell_tooltip
     from lspr_imaging_app.selection.cube_display_module import MODE_CUBE
     from lspr_imaging_app.undo import undo_manager
     from tests._qt_fonts import load_system_fonts
@@ -138,6 +143,39 @@ class StepStatsItemLayoutTest(unittest.TestCase):
         self.item.set_table(None, StatsTableSettings())
         self.assertEqual(self.item.layout(QTransform().scale(10.0, 10.0), self.view), [])
         self.assertFalse(self.item.is_shown())
+
+    def test_with_axis_breaks_the_table_keeps_data_x_and_only_the_drawn_table_moves(self) -> None:
+        """2026-12-17 audit B1: Save data wrote the drawn (moved) step positions while the axis had a break."""
+        x_map = SimpleNamespace(active=True, forward=lambda x: x / 2.0)
+        self.item.set_x_map(x_map)
+        self.item.set_table(self.table, StatsTableSettings())
+        self.assertEqual([(c.x_start, c.x_end) for c in self.item.table().columns], [(0.0, 10.0), (10.0, 20.0), (20.0, 30.0)])
+        self.assertEqual([(c.x_start, c.x_end) for c in self.item.drawn_table().columns], [(0.0, 5.0), (5.0, 10.0), (10.0, 15.0)])
+        exported = step_stats_table(self.item.table())
+        self.assertEqual(exported.rows[1][3:5], (10.0, 20.0))
+
+    def test_numbers_are_matched_by_step_a_moved_step_is_dimmed_and_a_new_one_has_none(self) -> None:
+        """2026-12-17 audit B2 / D1: until the redraw after an edit, a step never shows another step's numbers."""
+        keys = ((("a", 1), 0, 10_000), (("a", 2), 10_000, 20_000), (("a", 3), 20_000, 30_000))
+        values = LineStepValues(np.array([5, 5, 5]), np.array([591.0, 592.0, 593.0]), np.array([0.1, 0.1, 0.1]), False, step_keys=keys)
+        line = Series("roi:1", "ROI 1", "#ff8800", np.arange(6.0), np.arange(6.0), step_values=values)
+        # now: step 1 removed, step 2 moved (its end), a new step behind step 3
+        bars = [
+            PlanBarStep(index=0, x_start=10.0, x_end=15.0, text="two", color="#f00", tooltip="", levels=None, key=(("a", 2), 10_000, 15_000)),
+            PlanBarStep(index=1, x_start=20.0, x_end=30.0, text="three", color="#f00", tooltip="", levels=None, key=keys[2]),
+            PlanBarStep(index=2, x_start=30.0, x_end=40.0, text="new", color="#f00", tooltip="", levels=None, key=(("a", 9), 30_000, 40_000)),
+        ]
+        table = build_stats_table(bars, [stats_line_by_step(line, bars)])
+        self.assertEqual([table.value(0, c)[0] for c in table.columns[:2]], [592.0, 593.0])  # each step its own number, not the one at its old position
+        self.assertTrue(math.isnan(table.value(0, table.columns[2])[0]))  # the new step: none
+        self.assertEqual([table.is_current(0, c) for c in table.columns], [False, True, True])
+        self.assertIn(OLD_NUMBERS_NOTE, cell_tooltip(table, 0, table.columns[0]))
+        self.assertNotIn(OLD_NUMBERS_NOTE, cell_tooltip(table, 0, table.columns[1]))
+        self.item.set_table(table, StatsTableSettings(text_pt=9))
+        cells = {c.column.index: c for c in self.item.layout(QTransform().scale(10.0, 10.0), QRectF(0.0, 0.0, 40.0, 20.0))}
+        self.assertEqual((cells[0].current, cells[1].current), (False, True))
+        self.assertNotIn(2, cells)
+        self.assertEqual([row[-1] for row in step_stats_table(table).rows], [False, True, True])  # Save data says which numbers are up to date
 
 
 # -- the legend, and the table with more lines than the old limit of six ------------------------------------------------------------
@@ -432,6 +470,16 @@ class StepStatsPanelTest(unittest.TestCase):
         self.panel._steps.show_stats_table(self.plot.plan_bar().steps(), series, True)
         self.assertIsNone(self.item.table())
         self.assertIn("does not hold 7 lines", self.controls._show.toolTip())  # the plot's legend names the 2 lines it was given
+        note = self.panel._export_data().info.get("step_stats_note", "")  # Save data says why it has no step table (2026-12-17 audit, S1)
+        self.assertIn("does not hold 7 lines", note)
+
+    def test_an_out_of_date_number_gives_no_guide(self) -> None:
+        """A guide is kept in the session: it is made only from numbers computed for the step as it is now."""
+        self.assertTrue(self.plot.step_guides([0]))
+        table = self.item.table()
+        old = replace(table, lines=tuple(replace(line, current=tuple(False for _ in line.mean)) for line in table.lines))
+        self.item.set_table(old, self.item.settings())
+        self.assertEqual(self.plot.step_guides([0]), [])
 
     def test_without_steps_the_group_is_greyed_out_and_nothing_is_drawn(self) -> None:
         dataset = self.m.dataset._dataset

@@ -158,7 +158,8 @@ class DrawnLayoutTest(_Case):
         self.assertLess(drawn.x_end - drawn.x_start, 60.0)  # the step spans the break: shorter on screen
         table = StatsTable(columns=(StatsColumn(0, 10.0, 70.0, "S1"),), lines=(), decimals=1, unit="nm")
         plot.set_stats_table(table, StatsTableSettings())
-        self.assertAlmostEqual(plot.stats_item().table().columns[0].x_end, bm.forward(70.0))
+        self.assertAlmostEqual(plot.stats_item().drawn_table().columns[0].x_end, bm.forward(70.0))
+        self.assertEqual(plot.stats_item().table().columns[0].x_end, 70.0)  # what Save data writes stays in data x (2026-12-17 audit, B1)
         plot.set_current_x(80.0)
         self.assertAlmostEqual(plot._axis_cursor.x(), bm.forward(80.0))
         plot.set_current_x(45.0)  # a cube inside the break has no place on the axis
