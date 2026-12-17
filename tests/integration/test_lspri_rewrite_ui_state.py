@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtGui, QtWidgets
 from PyQt6.QtTest import QTest
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -116,7 +116,13 @@ class WindowRestoreTests(unittest.TestCase):
         self.assertTrue(export._skip_excluded_button.isChecked())
         image = _panel(window, "Image", ImagePanel)
         self.assertIs(export, image._export_tab)  # one Export front door: the Image panel's ribbon tab
-        self.assertTrue(image._tool_ribbon.set_category("Export"))
+        self.assertTrue(image._tool_ribbon.set_category("OME-Zarr"))
+        # File > Export > Dataset as OME-Zarr... leads to that tab (2026-12-17)
+        self.assertTrue(image._tool_ribbon.set_category("Mask"))
+        zarr_action = next(a for a in window.findChildren(QtGui.QAction) if a.text() == "Dataset as OME-Zarr...")
+        zarr_action.setEnabled(True)  # no dataset is loaded here; the action waits for one (test_lspri_file_menu)
+        zarr_action.trigger()
+        self.assertEqual(image.active_ribbon_category(), "OME-Zarr")
         self.assertIs(image._mask_scope.scope(), MaskScope.INDIVIDUAL)
         self.assertTrue(image._cursor_overlay._enabled)
         self.assertTrue(_panel(window, "Histogram", HistogramPanel)._plot.cursor_overlay()._enabled)

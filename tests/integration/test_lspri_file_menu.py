@@ -95,7 +95,8 @@ class FileMenuTests(unittest.TestCase):
         self.assertEqual(self.actions.manager_action.shortcut().toString(), "Ctrl+I")
 
     def test_dataset_actions_wait_for_a_dataset(self) -> None:
-        dataset_actions = (self.actions.show_folder_action, self.actions.import_plan_action, self.actions.export_metadata_action)
+        dataset_actions = (self.actions.show_folder_action, self.actions.import_plan_action, self.actions.export_metadata_action,
+                           self.actions.export_zarr_action)
         self.assertFalse(any(action.isEnabled() for action in dataset_actions))
         self.assertFalse(self.actions.new_session_action.isEnabled())
         self._open_dataset()

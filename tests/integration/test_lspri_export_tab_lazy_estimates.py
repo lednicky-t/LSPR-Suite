@@ -1,4 +1,4 @@
-"""The Export tab works out its chunk estimates only while it is shown (`ExportTab(lazy_estimates=True)`, 2026-11-28).
+"""The OME-Zarr tab works out its chunk estimates only while it is shown (`ExportTab(lazy_estimates=True)`, 2026-11-28).
 
 The estimates cost 0.3-0.8 s of the GUI thread for a big session (`affine_reach` over every fitted chromatic model) and are read only while
 the tab is open ("i" icon, field tooltips), yet they were redone on every launch and every ROI edit. These tests pin: hidden = no work,

@@ -1,5 +1,5 @@
 """The cube / wavelength range (2026-12-04): the slider ribbon's "Range" section, what it does to the two sliders and Play, and the
-export that follows it; also the Export tab's "Skip excl." (the images marked Ignore are left out the same way).
+export that follows it; also the OME-Zarr tab's "Skip excl." (the images marked Ignore are left out the same way).
 
 A real Image panel over the 6-cube x 5-wavelength dataset of the slider-skip test (0 nm = the dark frame). One process per file.
 Design: apps/LSPRi/eva/docs/range_2026-12-04.md.

@@ -118,7 +118,7 @@ class RectangleBorderPanelTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.panel._roi_overlay.reference.visible = True
-        for thread in threading.enumerate():  # the Export tab reads one plane on a thread and reports back to the panel
+        for thread in threading.enumerate():  # the OME-Zarr tab reads one plane on a thread and reports back to the panel
             if thread.name == "export-shape-probe":
                 thread.join(10.0)
         self.panel._renderer.stop()

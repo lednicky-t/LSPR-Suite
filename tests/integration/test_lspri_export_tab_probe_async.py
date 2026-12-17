@@ -1,4 +1,4 @@
-"""The Export tab reads the dataset's image size on a thread (`ExportTab._on_dataset_loaded`, 2026-11-28).
+"""The OME-Zarr tab reads the dataset's image size on a thread (`ExportTab._on_dataset_loaded`, 2026-11-28).
 
 The read of one real plane took 1.4 s on the GUI thread at every launch (`gui.stall`). These tests pin: the load returns before the read
 is done, the Export button waits for it, the size and stored type arrive when it is in, and a result for a dataset that was cleared or

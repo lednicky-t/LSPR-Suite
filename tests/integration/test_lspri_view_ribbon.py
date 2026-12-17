@@ -721,7 +721,7 @@ class RightClickTests(_PanelCase):
         self.assertFalse(menu.isVisible(), "it must not open again at once")
 
     def test_the_chunk_icon_menu_holds_the_export_grid_switch_and_opens_while_the_icon_is_greyed_out(self) -> None:
-        """2026-11-22, maintainer request: the Export tab's grid switch is in the right-click menu of the View tab's chunk icon."""
+        """2026-11-22, maintainer request: the OME-Zarr tab's grid switch is in the right-click menu of the View tab's chunk icon."""
         tab = self.view_tab
         chunk = tab.chunk_grid_controls
         mirror = tab._export_grid_mirror
@@ -742,10 +742,10 @@ class RightClickTests(_PanelCase):
         dataset = self.panel._dataset
         self.assertFalse(export.isChecked() or mirror.isChecked())
         mirror.click()  # from the menu
-        self.assertTrue(export.isChecked(), "it switches the Export tab's own grid button")
+        self.assertTrue(export.isChecked(), "it switches the OME-Zarr tab's own grid button")
         self.assertTrue(dataset.chunk_grid_preview().enabled, "so the export's grid is drawn")
         self.assertTrue(mirror.isChecked())
-        export.click()  # from the Export tab
+        export.click()  # from the OME-Zarr tab
         self.assertFalse(mirror.isChecked(), "the copy follows the original")
         self.assertFalse(dataset.chunk_grid_preview().enabled)
 
@@ -755,7 +755,7 @@ class RightClickTests(_PanelCase):
         export_tab.chunk_grid_button.setChecked(True)
         on = mirror.icon().pixmap(24, 24).toImage()
         export_tab.chunk_grid_button.setIcon(export_tab._icon("grid-4x4", "#ff0000"))  # the original's icon changes without a toggle...
-        export_tab.chunk_grid_icon_refreshed.emit()  # ...and the Export tab announces it
+        export_tab.chunk_grid_icon_refreshed.emit()  # ...and the OME-Zarr tab announces it
         self.assertNotEqual(mirror.icon().pixmap(24, 24).toImage(), on)
         export_tab.chunk_grid_button.setChecked(False)
 

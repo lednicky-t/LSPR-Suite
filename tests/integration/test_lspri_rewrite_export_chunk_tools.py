@@ -1,4 +1,4 @@
-"""Export tab chunk tools (2026-10-20; the Workflow Export section until it moved to the Image panel ribbon): chunk W x H, warnings, grid position aligned to the ROIs (pads the edge),
+"""OME-Zarr tab chunk tools (2026-10-20; the Workflow Export section until it moved to the Image panel ribbon): chunk W x H, warnings, grid position aligned to the ROIs (pads the edge),
 the chunk-style menu, the grid preview and what Export passes to the module.
 
 Real `DatasetModule` (a tiny TIFF dataset), `RoiToolbox`, `GeometryModule`, `ChromaticModule`; a real in-process

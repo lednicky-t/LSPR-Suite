@@ -3,7 +3,7 @@
 1. Plain export: pixels are exact uint16, metadata has typed axes (never a time axis; a per-plane time array instead), one omero
    channel per wavelength, and the pixel size when a calibration is passed.
    Editing the metadata afterwards rewrites only the root `zarr.json`.
-2. Rotated export (Export tab "Apply rotation/crop", 2026-10-20): stored uint16 like the source (rounded Lanczos4
+2. Rotated export (OME-Zarr tab "Apply rotation/crop", 2026-10-20): stored uint16 like the source (rounded Lanczos4
    values), the pixels the rotation created stored as 0 and listed in the `valid_mask` array; reading turns them
    into NaN (full planes and ROI patches). Flip/crop alone keep the source values exactly.
 
@@ -204,7 +204,7 @@ class OmeZarrExportTests(unittest.TestCase):
         self.assertNotIn("plane_times_s", list(zarr.open_group(str(destination), mode="r").keys()))
         self.assertNotIn("plane_times", json.loads((destination / "zarr.json").read_text())["attributes"]["lspr"])
 
-    # -- rotation/crop baked into the pixels (Export tab "Apply rotation/crop", 2026-10-20) ---------------
+    # -- rotation/crop baked into the pixels (OME-Zarr tab "Apply rotation/crop", 2026-10-20) ---------------
 
     def test_rotated_export_is_uint16_with_a_valid_mask_and_loads_nan_corners(self) -> None:
         settings = GeometrySettings(rotation_angle_deg=20.0, crop=CropDefinition(x=4, y=3, width=150, height=140, enabled=True))
