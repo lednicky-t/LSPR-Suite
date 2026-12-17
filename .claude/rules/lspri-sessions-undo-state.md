@@ -5,6 +5,9 @@ paths:
   - "apps/LSPRi/eva/src/lspr_imaging_app/panels/ui_state.py"
   - "apps/LSPRi/eva/src/lspr_imaging_app/app_rewrite.py"
   - "apps/LSPRi/eva/src/lspr_imaging_app/threaded_task.py"
+  - "apps/LSPRi/eva/src/lspr_imaging_app/app_wiring/session.py"
+  - "apps/LSPRi/eva/src/lspr_imaging_app/panels/session_prompts.py"
+  - "apps/LSPRi/eva/src/lspr_imaging_app/atomic_files.py"
 ---
 
 # LSPRi: sessions, autosave, undo / redo, remembered UI state
@@ -17,6 +20,14 @@ A **dataset** (raw images + metadata) is never written. A **session** is one rep
 - **Autosave waits for running tasks** (2026-11-26): when the debounce elapses while the `TaskIndicator` has a running task (`SessionAutosave.set_busy_check(task_indicator.has_running)`), the save re-checks every 0.5 s, at most `MAX_HOLD_S` (60 s), then goes ahead. `flush()` / `set_root()` (quit, dataset switch) never wait. A new long task must report to the indicator (it does anyway: rule in `lspri-panels-wiring.md`), or it is not waited for. Why: capture (GUI thread, 0.2-0.7 s) + the write (holds the interpreter lock ~0.7 s) landed inside Sensorgram runs and cost them 1-2 s (`docs/scan_check_and_fit_speed_2026-11-26.md`).
 - **Loading never reads on the GUI thread.** `active_session_changed` -> `restore` blanks the modules and starts `SessionLoadTask`; **autosave stays off for that root until the load is applied**, and stays off after a failed / cancelled load (never write blank over saved). Code that opens a dataset then reads session state waits for the load (tests: `_settle()` in `test_lspri_rewrite_session_autosave.py`). Shared thread / signal / Cancel wrapper: `threaded_task.py` `ThreadedTask`. (`docs/session_load_off_gui_thread_2026-10-22.md`)
 - **Recent / Find Sessions** (2026-12-03, `docs/recent_and_find_sessions_2026-12-03.md`): to open a session of a dataset that is not loaded, go through `FileMenu.open_session` (it leaves the wish with `SessionCoordinator.open_on_next_bind`). `dataset/session_search.py` only reads; a new fact about a session is read from `session.json` there, never by loading the session.
+- **Save / load safety** (2026-12-17, `docs/session_save_load_audit_2026-12-17.md`):
+  - every file write goes through `atomic_files.py` (fsync, then rename); never `write_text` / `cv2.imwrite` to a final name.
+  - A lenient reader that leaves something out **logs a WARNING**: `session.LoadNotes` collects them as `SessionState.load_notes`, the load task keeps `session_as_read_<time>.json`, the user is told. A silent skip is a bug.
+  - `SessionCoordinator` never raises into a slot (failures -> `failed`); no session = modules blanked (`restore(None)`), never the previous session left in place.
+  - `.session.lock` (`storage/session_lock.py`): one running app per session; a held one asks (new / read-only / take over for another computer).
+  - Editing is paused while a session loads (`on_loading` -> `panels/session_prompts.SessionPrompts`); a new menu that changes session state while a load runs joins its gated menus.
+  - Autosave off always carries a reason (`set_root(enabled=False, reason=...)`), shown as the lasting "Session not saved" mark; the window's close asks when edits are unsaved.
+  - New metadata for the loaded dataset is `DatasetModule.metadata_changed`, **not** `dataset_loaded` (which means a new dataset: session restore, scan stop). A subscriber that shows or uses metadata connects to both.
 - New sessions start blank; the exceptions are the export's Session carry (`storage/session_carry.py`, `docs/session_carry_export_2026-10-22.md`) and File > Import > Session Package (`storage/session_package.py`, `docs/packages_2026-12-15.md`, approved 2026-12-15).
 
 ## Undo / redo

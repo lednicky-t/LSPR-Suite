@@ -8,7 +8,9 @@ added in `_build_modules` and a line here.
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -63,7 +65,9 @@ class FrameCacheWiringTests(unittest.TestCase):
         with mock.patch.object(m.session_coordinator, "bind_dataset"):  # a loaded dataset binds the session; not what is pinned here
             self._emptied_by("dataset_loaded", lambda: m.dataset.dataset_loaded.emit(types.SimpleNamespace(home=Path("."))))
         self._emptied_by("dataset_cleared", m.dataset.dataset_cleared.emit)
-        self._emptied_by("active_session_changed", lambda: m.session_coordinator.active_session_changed.emit(Path(".")))
+        session_root = Path(tempfile.mkdtemp(prefix="frame_cache_session_"))  # never the working folder: the real wiring locks and reads the session there
+        self.addCleanup(shutil.rmtree, session_root, True)
+        self._emptied_by("active_session_changed", lambda: m.session_coordinator.active_session_changed.emit(session_root))
         self._emptied_by("roles_changed", m.frame_roles.roles_changed.emit)
         self._emptied_by("reference_frame_changed", m.reference_frame.reference_frame_changed.emit)
         self._emptied_by("chromatic_model_changed", lambda: m.chromatic.chromatic_model_changed.emit(ChromaticModelChange(reason="refit")))

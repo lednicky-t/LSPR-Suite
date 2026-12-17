@@ -578,6 +578,7 @@ class StepTextEditorTest(unittest.TestCase):
 
 class _FakeDataset(QObject):
     dataset_loaded = pyqtSignal(object)
+    metadata_changed = pyqtSignal(object)
     dataset_cleared = pyqtSignal()
 
     def __init__(self, metadata) -> None:

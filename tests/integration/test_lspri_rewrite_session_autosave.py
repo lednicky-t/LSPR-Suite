@@ -182,7 +182,7 @@ class SessionAutosaveDebounceTest(unittest.TestCase):
         """Set when a session file exists but could not be read. The modules
         are then at defaults, which is *not* what that file says - saving
         would overwrite a recoverable file with blank state."""
-        self.autosave.set_root(self.root, enabled=False)
+        self.autosave.set_root(self.root, enabled=False, reason="test: not saved")
         self.autosave.schedule()
         self.autosave.flush()
         self.assertEqual(self.saved.calls, [])

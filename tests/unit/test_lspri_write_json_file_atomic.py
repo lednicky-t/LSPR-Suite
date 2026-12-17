@@ -1,9 +1,7 @@
-"""Regression test: write_json_file (storage/workspace.py) - which backs the
-debounced session autosave of ROIs/masks/chromatic models/analysis cache -
-must write atomically. Before this fix it wrote directly via
-Path.write_text(), so a crash or power loss mid-write had a real chance of
-leaving a truncated/corrupt JSON file with no recovery path; a reader would
-then either fail to parse the session or silently load a partial one.
+"""Regression test: the app's one file writer (`atomic_files.py`, which backs the session autosave, the session index, mask PNGs,
+app settings and metadata sidecars) must write atomically and durably. Before it existed the JSON was written directly via
+Path.write_text() (a crash mid-write left a truncated file), and until 2026-12-17 there were two copies of the writer and no fsync
+(`docs/session_save_load_audit_2026-12-17.md` S1, S9): a power cut could leave the renamed file full of zeros.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ APP_SRC = REPO_ROOT / "apps" / "LSPRi" / "eva" / "src"
 if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
-from lspr_imaging_app.storage.workspace import write_json_file  # noqa: E402
+from lspr_imaging_app.atomic_files import write_bytes_atomic, write_json_atomic as write_json_file  # noqa: E402
 
 
 class TestWriteJsonFileAtomic(unittest.TestCase):
@@ -70,7 +68,7 @@ class TestWriteJsonFileAtomic(unittest.TestCase):
             original_bytes = path.read_bytes()
 
             import os
-            import lspr_imaging_app.storage.workspace as workspace_module
+            import lspr_imaging_app.atomic_files as workspace_module
 
             real_replace = os.replace
 
@@ -87,6 +85,27 @@ class TestWriteJsonFileAtomic(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original_bytes, "the previous file must survive a failed replace")
             leftovers = [p for p in Path(tmp).iterdir() if p != path]
             self.assertEqual(leftovers, [], "a failed replace must not leave a stray temp file behind")
+
+    def test_the_data_is_flushed_to_the_disk_before_the_rename(self) -> None:
+        """Without the fsync, a power cut after the rename can leave the target full of zeros (S1)."""
+        import os
+        from unittest import mock
+
+        import lspr_imaging_app.atomic_files as module
+
+        calls: list[str] = []
+        real_fsync, real_replace = os.fsync, os.replace
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(module.os, "fsync", side_effect=lambda fd: (calls.append("fsync"), real_fsync(fd))[1]), \
+                mock.patch.object(module.os, "replace", side_effect=lambda a, b: (calls.append("replace"), real_replace(a, b))[1]):
+            write_json_file(Path(tmp) / "session.json", {"a": 1})
+        self.assertEqual(calls, ["fsync", "replace"])
+
+    def test_bytes_round_trip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mask.png"
+            self.assertEqual(write_bytes_atomic(path, b"\x89PNG data"), 9)
+            self.assertEqual(path.read_bytes(), b"\x89PNG data")
 
 
 if __name__ == "__main__":

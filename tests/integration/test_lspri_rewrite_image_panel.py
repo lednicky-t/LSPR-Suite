@@ -1016,10 +1016,9 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertIn("Cube 1, 500 nm | N/A", values)
 
     def test_importing_metadata_refreshes_the_subtitle_without_a_frame_change(self) -> None:
-        """The imported metadata re-emits `dataset_loaded` for the same frame; the
-        subtitle's tooltip must switch from "not linked" to "no comment recorded".
-        Works today because `CubeDisplayModule` re-emits `mode_changed` on every
-        `dataset_loaded` and the panel re-describes its frame then."""
+        """The imported metadata emits `metadata_changed` for the same frame; the
+        subtitle's tooltip must switch from "not linked" to "no comment recorded"
+        (the panel re-describes its frame on `metadata_changed`)."""
         from lspr_core import ImagingAcquisitionMetadata, ImagingCubeTiming
 
         self._load()

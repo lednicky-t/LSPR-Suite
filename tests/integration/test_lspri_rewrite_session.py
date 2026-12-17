@@ -36,6 +36,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent  # noqa: E402
+from tests._session_files import without_save_time  # noqa: E402
 from lspr_imaging_app.domain.roi_shapes import MaskShape
 
 ensure_repo_paths()
@@ -65,6 +66,7 @@ try:
     from lspr_imaging_app.image_tools.mask.model import MaskChange
     from lspr_imaging_app.storage.session import (
         SESSION_SCHEMA_NAME,
+        SESSION_SCHEMA_VERSION,
         SessionWriter,
         load_session,
         prepare_session,
@@ -360,9 +362,9 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
 
     def test_a_session_without_a_timeline_writes_none_and_stays_byte_identical(self) -> None:
         first = self._save().read_bytes()
-        self.assertEqual(self._save().read_bytes(), first)
+        self.assertEqual(without_save_time(self._save().read_bytes()), without_save_time(first))
         payload = json.loads(first)
-        self.assertEqual(payload["schema_version"], "1.22")
+        self.assertEqual(payload["schema_version"], SESSION_SCHEMA_VERSION)
         self.assertTrue(all(entry.get("timeline") is None for entry in payload["roi"]["rois"]))
 
     def test_a_schema_1_1_file_loads_without_a_timeline(self) -> None:

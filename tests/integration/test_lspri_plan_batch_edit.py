@@ -45,6 +45,7 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
 
 class _FakeDataset(QObject):
     dataset_loaded = pyqtSignal(object)
+    metadata_changed = pyqtSignal(object)
     dataset_cleared = pyqtSignal()
 
     def __init__(self, metadata) -> None:

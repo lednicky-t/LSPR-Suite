@@ -15,6 +15,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._session_files import without_save_time  # noqa: E402
 
 ensure_repo_paths()
 
@@ -47,6 +48,7 @@ class _FakeDataset(QObject):
     """The four things the module reads from DatasetModule: two signals, the metadata and the cube clock (a cube every 2 s from t = 0)."""
 
     dataset_loaded = pyqtSignal(object)
+    metadata_changed = pyqtSignal(object)
     dataset_cleared = pyqtSignal()
 
     def __init__(self, metadata: ImagingAcquisitionMetadata | None) -> None:
@@ -256,14 +258,14 @@ class SessionFileTest(unittest.TestCase):
         save_session(self.root, SessionState(plan_edits=self.state), self.naming)
         payload = json.loads(session_path(self.root).read_text(encoding="utf-8"))
         self.assertEqual(payload["schema_version"], SESSION_SCHEMA_VERSION)
-        self.assertEqual(SESSION_SCHEMA_VERSION, "1.22")
+        self.assertEqual(SESSION_SCHEMA_VERSION, "1.23")
         self.assertEqual(len(payload["plan"]["edits"]), 2)
         self.assertEqual(load_session(self.root).plan_edits, self.state)
 
     def test_a_session_without_edits_writes_an_empty_block_and_saves_identical_bytes(self) -> None:
         first = save_session(self.root, SessionState(), self.naming).read_bytes()
         self.assertEqual(json.loads(first)["plan"], {"edits": []})
-        self.assertEqual(save_session(self.root, SessionState(), self.naming).read_bytes(), first)
+        self.assertEqual(without_save_time(save_session(self.root, SessionState(), self.naming).read_bytes()), without_save_time(first))
 
     def test_an_older_file_without_the_block_opens_with_no_edits(self) -> None:
         path = save_session(self.root, SessionState(plan_edits=self.state), self.naming)

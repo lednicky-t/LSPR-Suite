@@ -46,6 +46,7 @@ class _Dataset(QObject):
     """Only what `RoiGeometrySync` reads of `DatasetModule`."""
 
     dataset_loaded = pyqtSignal(object)
+    metadata_changed = pyqtSignal(object)
     dataset_cleared = pyqtSignal()
 
     def raw_plane_shape(self) -> tuple[int, int]:

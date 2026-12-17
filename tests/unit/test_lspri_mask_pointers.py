@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._session_files import without_save_time  # noqa: E402
 
 ensure_repo_paths()
 
@@ -38,7 +39,7 @@ try:
     from lspr_imaging_app.image_tools.mask.mask_pointers import MaskPointersModule
     from lspr_imaging_app.image_tools.mask.transient_scan import ScanParams, ScanResult
     from lspr_imaging_app.undo import undo_manager
-    from lspr_imaging_app.storage.session import SessionState, load_session, save_session, session_path
+    from lspr_imaging_app.storage.session import SESSION_SCHEMA_VERSION, SessionState, load_session, save_session, session_path
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
@@ -213,7 +214,7 @@ class SessionFileTests(unittest.TestCase):
         state = self._state()
         save_session(self.root, SessionState(mask_pointers=state), self.naming)
         payload = json.loads(session_path(self.root).read_text(encoding="utf-8"))
-        self.assertEqual(payload["schema_version"], "1.22")
+        self.assertEqual(payload["schema_version"], SESSION_SCHEMA_VERSION)
         self.assertEqual(len(payload["mask_pointers"]["events"]), 2)
         loaded = load_session(self.root)
         self.assertEqual(loaded.mask_pointers.info, state.info)
@@ -231,7 +232,7 @@ class SessionFileTests(unittest.TestCase):
     def test_resaving_the_same_events_is_byte_identical(self) -> None:
         state = replace(SessionState(), mask_pointers=self._state())
         first = save_session(self.root, state, self.naming).read_bytes()
-        self.assertEqual(save_session(self.root, state, self.naming).read_bytes(), first)
+        self.assertEqual(without_save_time(save_session(self.root, state, self.naming).read_bytes()), without_save_time(first))
 
 
 if __name__ == "__main__":

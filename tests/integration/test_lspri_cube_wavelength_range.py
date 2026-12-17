@@ -148,7 +148,8 @@ class RangePanelTests(unittest.TestCase):
 
     def test_another_dataset_starts_with_everything_new_metadata_keeps_the_range(self) -> None:
         self.selection.set_cube_range((1, 3))
-        self.dataset.dataset_loaded.emit(self.dataset._dataset)  # as new acquisition metadata does
+        self.dataset.metadata_changed.emit(self.dataset._dataset)  # new acquisition metadata
+        self.dataset.dataset_loaded.emit(self.dataset._dataset)  # the same dataset opened again
         base._pump(0.2)
         self.assertEqual(self.selection.cube_range(), (1, 3))
         self.assertEqual(self.cube_slider.axis_window().view(), (1.0, 3.0))

@@ -44,6 +44,7 @@ FIT_720 = [[0.99511, -4.0e-5, 3.12], [4.0e-5, 0.99511, 2.20]]
 
 class _Dataset(QObject):
     dataset_loaded = pyqtSignal(object)
+    metadata_changed = pyqtSignal(object)
     dataset_cleared = pyqtSignal()
 
     def raw_plane_shape(self) -> tuple[int, int]:
