@@ -116,6 +116,19 @@ class SignalMapTest(StepTableBase):
             written = write_plot_export(Path(folder) / "map.csv", {"signal_map": table}, self.map.export_info())
             self.assertTrue(written[0].is_file())
 
+    def test_a_cube_outside_the_scan_gives_no_value_and_says_why(self) -> None:
+        """Audit 2026-12-17 S1: grey ROIs that Refresh cannot help are counted apart, with the reason in the hover and the status."""
+        self.map.set_show(SHOW_CUBE)
+        self.map.set_enabled(True)
+        self._settle()
+        self.map.set_cube(10**6)
+        self._settle()
+        view = self.map.view()
+        self.assertEqual(set(view.no_value), {1, 2})
+        self.assertIn("is not in the scan", view.describe(1))
+        self.assertIn("2 ROIs have no value", self.map.status())
+        self.assertEqual(view.missing, 0)
+
     def test_current_cube_reads_the_line_at_the_cube_with_a_whole_dataset_range(self) -> None:
         stored = self.m.scan_results.stored()
         cubes = list(stored.cube_indices)
@@ -227,6 +240,14 @@ class SignalMapDrawingTest(unittest.TestCase):
         self.assertEqual(legend.part_at(layout["low"].center()), "low")
         self.assertEqual(legend.part_at(layout["high"].center()), "high")
         self.assertIsNone(legend.part_at(layout["chip"].bottomLeft() + pg.QtCore.QPointF(-5.0, 5.0)))
+
+    def test_every_evaluation_pair_the_sensorgram_allows_can_be_mapped(self) -> None:
+        """Audit 2026-12-17 B1: the map offered B1-B6 while the Sensorgram allows more pairs."""
+        from lspr_imaging_app.panels.sensorgram.evaluation_group import MAX_PAIRS
+
+        group = SignalMapGroup()
+        self.assertEqual([group.pair_combo.itemData(i) for i in range(group.pair_combo.count())], list(range(1, MAX_PAIRS + 1)))
+        group.deleteLater()
 
     def test_editing_a_legend_number_makes_the_range_fixed_and_keeps_the_other_end(self) -> None:
         group = SignalMapGroup()

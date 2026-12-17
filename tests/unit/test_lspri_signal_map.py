@@ -91,6 +91,14 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(view.describe(99), "")
         self.assertIn("Out of date", self._view(stale=True).describe(1))
 
+    def test_a_roi_that_cannot_have_a_value_says_why_instead_of_no_value_yet(self) -> None:
+        """Audit 2026-12-17 S1: an S/N whose baseline step has too few cubes is not something Refresh can fix."""
+        from dataclasses import replace
+
+        view = replace(self._view(), no_value={2: "S/N needs at least 3 usable cubes and some noise in the baseline step B1"})
+        self.assertIn("no value (S/N needs at least 3 usable cubes", view.describe(2))
+        self.assertNotIn("no value yet", view.describe(2))
+
     def test_the_export_table_has_one_row_per_roi_and_marks_out_of_date_numbers(self) -> None:
         table = sm.signal_map_table(self._view(stale=True), [1, 2])
         self.assertEqual(table.header[2], "Shift S1 − B1 (nm)")

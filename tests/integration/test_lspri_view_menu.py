@@ -80,3 +80,52 @@ class ViewMenuLayoutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThemeSwitchTest(unittest.TestCase):
+    """View -> Theme reaches every panel and every window of the main window (app_rewrite audit 2026-12-17, B1: the switch listed panels
+    by type, missed the Histogram, and the Histogram kept the old theme until a restart)."""
+
+    def setUp(self) -> None:
+        self.window = build_main_window()
+        view = next(a.menu() for a in self.window.menuBar().actions() if a.text() == "&View")
+        theme = next(a.menu() for a in view.actions() if a.text() == "Theme")
+        self.dark, self.bright = (next(a for a in theme.actions() if a.text() == name) for name in ("Dark", "Bright"))
+
+    def tearDown(self) -> None:
+        self.dark.trigger()  # the active theme is app-wide: leave it as the other tests expect
+        self.window.close()
+
+    def test_every_panel_and_window_is_refreshed(self) -> None:
+        from lspr_imaging_app.app_wiring.theme_menu import themed_parts
+        from lspr_imaging_app.panels.check_report_window import CheckReportWindow
+        from lspr_imaging_app.panels.dataset_manager import DatasetManagerDialog
+        from lspr_imaging_app.panels.dock_container import PanelContainer
+        from lspr_imaging_app.panels.histogram import HistogramPanel
+        from lspr_imaging_app.panels.image import ImagePanel
+        from lspr_imaging_app.panels.log import LogPanel
+        from lspr_imaging_app.panels.position_window import PositionWindow
+        from lspr_imaging_app.panels.roi_table import RoiTablePanel
+        from lspr_imaging_app.panels.roi_table.column_plot_window import ColumnPlotWindow
+        from lspr_imaging_app.panels.sensorgram import SensorgramPanel
+        from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkPlotWindow
+        from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow
+        from lspr_imaging_app.panels.spectra import SpectraPanel
+
+        parts = themed_parts(self.window)
+        found = {type(part) for part in parts}
+        for wanted in (ImagePanel, HistogramPanel, RoiTablePanel, SpectraPanel, SensorgramPanel, LogPanel, PanelContainer, BulkPlotWindow,
+                       LblPlotWindow, ColumnPlotWindow, CheckReportWindow, PositionWindow, DatasetManagerDialog):
+            self.assertIn(wanted, found, wanted.__name__)
+        self.assertEqual(len(parts), len({id(part) for part in parts}), "each refreshed once")
+
+    def test_the_histogram_follows_a_live_switch(self) -> None:
+        from lspr_ui import get_active_theme
+
+        from lspr_imaging_app.panels.histogram import HistogramPanel
+
+        plot = self.window.findChild(HistogramPanel)._plot._plot_widget
+        self.bright.trigger()
+        self.assertEqual(plot.backgroundBrush().color().name().lower(), get_active_theme().toolbar_bg.lower())
+        self.dark.trigger()
+        self.assertEqual(plot.backgroundBrush().color().name().lower(), get_active_theme().toolbar_bg.lower())

@@ -138,5 +138,34 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(list(self.folder.iterdir()), [], "an export is complete or not there")
 
 
+class AsciiExportTests(unittest.TestCase):
+    """Exported CSVs are plain ASCII (maintainer 2026-12-17); the app's own text keeps its symbols."""
+
+    def test_symbols_are_spelled_out(self) -> None:
+        self.assertEqual(et.ascii_text("Shift S1 \u2212 B1 (nm)"), "Shift S1 - B1 (nm)")
+        self.assertEqual(et.ascii_text("(S1 \u2212 B1) / \u03c3_B1"), "(S1 - B1) / sigma_B1")
+        self.assertEqual(et.ascii_text("2\u201398 %, \u00b1 1 \u00b5m, nm\u00b7RIU\u207b\u00b9, \u03c7\u00b2"), "2-98 %, +/- 1 um, nm*RIU^-1, chi^2")
+
+    def test_accents_are_dropped_and_the_rest_marked(self) -> None:
+        self.assertEqual(et.ascii_text("Pr\u00fcfung \u00c5"), "Prufung A")
+        self.assertEqual(et.ascii_text("\u6c34"), "?")
+        self.assertEqual(et.ascii_text("plain, \"quoted\""), "plain, \"quoted\"")
+
+    def test_an_export_file_is_ascii_and_its_record_names_the_same_columns(self) -> None:
+        table = et.Table(("roi_id", "Shift S1 \u2212 B1 (nm)"), ((1, 0.5), (2, float("nan"))), ("from group \u00c4",))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.csv"
+            plot_export.write_plot_export(path, {"signal_map": table}, {})
+            raw = path.read_bytes()
+            record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        self.assertTrue(raw.isascii())
+        self.assertEqual(read_csv_text(raw)[0], ["roi_id", "Shift S1 - B1 (nm)"])
+        self.assertEqual(record["files"][0]["columns"], ["roi_id", "Shift S1 - B1 (nm)"])
+
+
+def read_csv_text(raw: bytes) -> list[list[str]]:
+    return list(csv.reader(raw.decode("ascii").splitlines()))
+
+
 if __name__ == "__main__":
     unittest.main()

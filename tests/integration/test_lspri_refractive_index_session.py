@@ -102,7 +102,7 @@ class RefractiveIndexAppTests(unittest.TestCase):
         self.plan = self.m.experiment_plan
         self.window = QtWidgets.QMainWindow()
         self.ui_state = UiStateStore({})
-        menu, _edit, _view = app_rewrite._build_menu_bar(self.window)
+        menu = app_rewrite._build_menu_bar(self.window).file
         self.actions = app_rewrite._wire_file_menu(menu, self.window, self.m, self.ui_state)
         self.notices: list[str] = []
         self.plan.ri_notice.connect(self.notices.append)

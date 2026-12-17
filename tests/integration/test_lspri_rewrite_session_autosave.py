@@ -41,7 +41,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.analysis import AnalysisSettingsModule
     from lspr_imaging_app.frame_naming import FrameNamingScheme
-    from lspr_imaging_app.app_rewrite import _build_session_autosave, _cached_frame_naming, _wire_session_coordinator
+    from lspr_imaging_app.app_wiring.session import SessionParts, build_session_autosave, cached_frame_naming, wire_session_coordinator
     from lspr_imaging_app.dataset import DatasetModule
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.image_tools import (
@@ -376,8 +376,8 @@ class CachedFrameNamingTest(unittest.TestCase):
 
     def test_it_is_worked_out_again_only_after_a_dataset_is_loaded_or_cleared(self) -> None:
         dataset = DatasetModule()
-        naming = _cached_frame_naming(dataset)
-        with mock.patch("lspr_imaging_app.app_rewrite._frame_naming", return_value=_NAMING) as worked_out:
+        naming = cached_frame_naming(dataset)
+        with mock.patch("lspr_imaging_app.app_wiring.session.frame_naming", return_value=_NAMING) as worked_out:
             self.assertIs(naming(), _NAMING)
             naming()
             naming()
@@ -570,17 +570,13 @@ class SessionAutosaveDatasetWiringTest(unittest.TestCase):
         self.plan = ExperimentPlanModule(self.dataset)
         self.coordinator = SessionCoordinator()
         self.session_load = SessionLoadTask()  # reads the session off the GUI thread: `_settle` waits for it
-        self.autosave = _build_session_autosave(
-            self.dataset, self.geometry, self.mask, self.chromatic,
-            self.background, self.roi_toolbox, self.selection, self.analysis_settings, None, self.events, self.plan,
+        parts = SessionParts(
+            geometry=self.geometry, mask=self.mask, chromatic=self.chromatic, background=self.background, roi_toolbox=self.roi_toolbox,
+            selection=self.selection, analysis_settings=self.analysis_settings, mask_pointers=self.events, experiment_plan=self.plan,
         )
+        self.autosave = build_session_autosave(self.dataset, parts)
         self._autosaves.append(self.autosave)
-        _wire_session_coordinator(
-            self.coordinator, self.autosave,
-            self.geometry, self.mask, self.chromatic, self.background,
-            self.roi_toolbox, self.selection, self.analysis_settings, None, self.events,
-            session_load=self.session_load, experiment_plan=self.plan,
-        )
+        wire_session_coordinator(self.coordinator, self.autosave, parts, session_load=self.session_load)
         self.dataset.dataset_loaded.connect(lambda ds: self.coordinator.bind_dataset(ds.home))
         self.dataset.dataset_cleared.connect(self.coordinator.unbind)
 

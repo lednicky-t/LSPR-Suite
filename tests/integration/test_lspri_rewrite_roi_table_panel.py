@@ -1194,13 +1194,13 @@ class GroupOnlyViewTest(_PanelCase):
     def test_a_dock_made_after_the_restore_starts_on_the_saved_view_and_can_leave_it(self) -> None:
         """The reported bug (2026-11-05): the panel restores "Groups-only" from the saved settings *before* the dock exists, so the
         title used to start on "ROI" while the table was locked, and neither word could switch it back."""
-        from lspr_imaging_app.app_rewrite import _wire_roi_table_title
+        from lspr_imaging_app.app_wiring.dock_layout import wire_roi_table_title
         from lspr_imaging_app.panels.dock_container import PanelContainer
 
         self.panel.restore_ui_state(UiStateStore({"roi_table/group_only": True}))
         self.assertTrue(self.panel.group_only())
         dock = PanelContainer("ROI / Groups", self.panel)
-        _wire_roi_table_title(dock, self.panel)
+        wire_roi_table_title(dock, self.panel)
         self.assertEqual(dock._title_current, 1)  # "Groups" is highlighted, as the table really is
         dock._title_words[0].clicked.emit()  # a click on "ROI" leaves the locked view
         self.assertFalse(self.panel.group_only())

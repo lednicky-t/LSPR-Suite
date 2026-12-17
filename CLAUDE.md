@@ -63,6 +63,8 @@ Also check in first for: hard rules, file formats / HDF5 schemas, scientific cal
 
 (`docs/engineering_policy.md`; don't reorder; name which one a change serves.) 1. Correctness and scientific validity. 2. Data integrity and reproducibility. 3. Maintainability and readability. 4. Modularity and testability. 5. Performance and memory. 6. GUI polish and convenience. No clever code that scientists or future agents can't follow.
 
+**Long-run solutions, done once and correctly** (maintainer, 2026-12-17). Choose the design that stays right as the code grows, not the smallest change that passes a check: split a file by concern instead of trimming lines to fit a size budget; fix the cause (e.g. a hand-kept list that missed an item) instead of the one symptom; update callers and tests instead of leaving re-exports or shims. If the right fix is bigger than the task, say so and propose it.
+
 ## Common Pitfalls
 
 - **Raw data is sacred**: never overwrite it; derived results go in separate groups or files.

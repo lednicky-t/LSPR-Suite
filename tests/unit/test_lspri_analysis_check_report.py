@@ -93,6 +93,11 @@ class SaveAndCopyTests(unittest.TestCase):
         self.assertEqual(lines[2], "2,")
         self.assertEqual(to_csv(CheckReport("t", "", ())), "")
 
+    def test_csv_is_plain_ascii(self) -> None:
+        report = CheckReport("t", "", (), ReportTable("Numbers", ("Step", "σ (nm)"), (("B1 − S1", 0.5),)))
+        lines = to_csv(report).splitlines()
+        self.assertEqual(lines, ["Step,sigma (nm)", "B1 - S1,0.5"])
+
     def test_json_round_trips_and_turns_nan_into_null(self) -> None:
         data = json.loads(to_json(self.report))
         self.assertEqual(data["findings"][0]["numbers"], {"x": 1.5, "bad": None, "ids": [3]})

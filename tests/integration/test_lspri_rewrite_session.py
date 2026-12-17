@@ -48,7 +48,7 @@ try:
     from lspr_imaging_app.analysis import AnalysisSettingsModule
     from lspr_imaging_app.frame_naming import FrameNamingScheme
     from lspr_imaging_app.analysis.settings import LEGACY_METRIC_DEFAULTS, MetricSettings, StatisticsSettings
-    from lspr_imaging_app.app_rewrite import apply_session, capture_session
+    from lspr_imaging_app.app_wiring.session import SessionParts, apply_session, capture_session
     from lspr_imaging_app.image_tools import (
         BackgroundModule,
         ChromaticModule,
@@ -79,11 +79,10 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
 import numpy as np  # noqa: E402
 
 
-def _modules():
-    return (
-        GeometryModule(), MaskModule(), ChromaticModule(),
-        BackgroundModule(), RoiToolbox(), SelectionModule(),
-        AnalysisSettingsModule(),
+def _modules() -> SessionParts:
+    return SessionParts(
+        geometry=GeometryModule(), mask=MaskModule(), chromatic=ChromaticModule(), background=BackgroundModule(),
+        roi_toolbox=RoiToolbox(), selection=SelectionModule(), analysis_settings=AnalysisSettingsModule(),
     )
 
 
@@ -92,8 +91,11 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self._tmp.name)
         self.naming = FrameNamingScheme.for_dataset([0, 1], [500.0, 550.0, 600.0])
-        (self.geometry, self.mask, self.chromatic, self.background,
-         self.roi_toolbox, self.selection, self.analysis_settings) = _modules()
+        self.parts = _modules()
+        p = self.parts
+        (self.geometry, self.mask, self.chromatic, self.background, self.roi_toolbox, self.selection, self.analysis_settings) = (
+            p.geometry, p.mask, p.chromatic, p.background, p.roi_toolbox, p.selection, p.analysis_settings,
+        )
         self.patch = np.zeros((5, 6), dtype=bool)
         self.patch[1:4, 1:5] = True
         self._populate()
@@ -167,9 +169,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
     def _save(self) -> Path:
         return save_session(
             self.root,
-            capture_session(self.geometry, self.mask, self.chromatic,
-                            self.background, self.roi_toolbox, self.selection,
-                            self.analysis_settings),
+            capture_session(self.parts),
             self.naming,
         )
 
@@ -180,7 +180,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         restored = _modules()
         state = load_session(self.root)
         self.assertIsNotNone(state)
-        apply_session(state, *restored)
+        apply_session(state, restored)
         return restored
 
     # -- on-disk shape --------------------------------------------------
@@ -217,7 +217,9 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
     # -- round trip -----------------------------------------------------
 
     def test_settings_round_trip(self) -> None:
-        geometry, _mask, _chrom, background, _roi, _sel, _analysis = self._reload()
+        parts = self._reload()
+        geometry = parts.geometry
+        background = parts.background
         restored, original = geometry.settings(), self.geometry.settings()
         self.assertEqual(restored.rotation_angle_deg, original.rotation_angle_deg)
         self.assertEqual(restored.flip_horizontal, original.flip_horizontal)
@@ -229,7 +231,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         )
 
     def test_mask_timeline_round_trip(self) -> None:
-        _geo, mask, _chrom, _bg, _roi, _sel, _analysis = self._reload()
+        mask = self._reload().mask
         self.assertEqual(len(mask.mask_changes()), 2)
 
         original = self.mask.resolve_mask_source((0, 500.0))
@@ -244,7 +246,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         self.assertEqual(individual[2], "individual")
 
     def test_chromatic_round_trip(self) -> None:
-        _geo, _mask, chromatic, _bg, _roi, _sel, _analysis = self._reload()
+        chromatic = self._reload().chromatic
         self.assertEqual(len(chromatic.models()), 1)
         self.assertTrue(np.allclose(
             chromatic.affine_for((0, 550.0)), np.array([[1.0, 0.0, 2.5], [0.0, 1.0, -1.5]])
@@ -252,7 +254,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         self.assertEqual([m.landmark_id for m in chromatic.landmarks()], [7])
 
     def test_roi_round_trip_including_mask_geometry_and_nudges(self) -> None:
-        _geo, _mask, _chrom, _bg, roi_toolbox, _sel, _analysis = self._reload()
+        roi_toolbox = self._reload().roi_toolbox
         self.assertEqual(len(roi_toolbox.rois()), 2)
         self.assertEqual(roi_toolbox.detection_settings().reduction_method, "median")
         self.assertEqual(roi_toolbox.detection_settings().border_thickness_px, 7.0)
@@ -270,7 +272,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         self.assertIsNotNone(roi_toolbox.group_for_roi(self.roi_a))
 
     def test_selection_round_trip(self) -> None:
-        _geo, _mask, _chrom, _bg, _roi, selection, _analysis = self._reload()
+        selection = self._reload().selection
         self.assertEqual(selection.current_cube(), 1)
         self.assertEqual(selection.current_wavelength(), 600.0)
         self.assertEqual(selection.selected_roi_ids(), frozenset({self.roi_b}))
@@ -278,14 +280,14 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
     def test_the_roi_selection_lock_is_saved_with_the_session_and_comes_back_with_it(self) -> None:
         """Schema 1.10 (2026-11-16, maintainer: the lock "should be saved in session, to load with a new one")."""
         self.selection.set_roi_selection_locked(True)
-        _geo, _mask, _chrom, _bg, _roi, selection, _analysis = self._reload()
+        selection = self._reload().selection
         self.assertTrue(selection.roi_selection_locked())
         self.assertEqual(selection.selected_roi_ids(), frozenset({self.roi_b}), "with the selection it holds")
 
     def test_a_session_without_a_lock_writes_no_lock_key_and_opens_unlocked(self) -> None:
         payload = json.loads(self._save().read_text(encoding="utf-8"))
         self.assertNotIn("locked", payload["selection"], "written exactly as before")
-        _geo, _mask, _chrom, _bg, _roi, selection, _analysis = self._reload()
+        selection = self._reload().selection
         self.assertFalse(selection.roi_selection_locked())
 
     def test_a_session_load_brings_its_own_lock_over_the_one_that_was_on(self) -> None:
@@ -293,10 +295,10 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         self._save()
         state = load_session(self.root)
         modules = _modules()
-        modules[5].set_roi_selection_locked(True)  # the app was locked on another dataset
-        apply_session(state, *modules)
-        self.assertFalse(modules[5].roi_selection_locked())
-        self.assertEqual(modules[5].selected_roi_ids(), frozenset({self.roi_b}), "the loaded selection passes a lock")
+        modules.selection.set_roi_selection_locked(True)  # the app was locked on another dataset
+        apply_session(state, modules)
+        self.assertFalse(modules.selection.roi_selection_locked())
+        self.assertEqual(modules.selection.selected_roi_ids(), frozenset({self.roi_b}), "the loaded selection passes a lock")
 
     def test_a_schema_1_9_file_loads_unlocked(self) -> None:
         self.selection.set_roi_selection_locked(True)
@@ -315,7 +317,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         so a baseline window set in one session was silently gone on the
         next open, and the trace it produced read as an absolute value
         rather than a relative shift, with nothing on screen to say so."""
-        *_modules_, analysis = self._reload()
+        analysis = self._reload().analysis_settings
         metric = analysis.metric_settings()
         self.assertEqual(metric.fit_method, "gaussian")
         self.assertEqual(metric.poly_order, 5)
@@ -347,7 +349,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
         """Schema 1.2: a ROI's geometry changes by cube (persistent / individual) survive a save and a fresh load."""
         self.roi_toolbox.move_roi(self.roi_a, 45.0, 33.0, cube=1)
         self.roi_toolbox.resize_rois([self.roi_b], sample_diameter_px=12.0, cube=0, scope="individual")  # roi_a is a mask ROI: no diameter
-        _geo, _mask, _chrom, _bg, roi_toolbox, _sel, _analysis = self._reload()
+        roi_toolbox = self._reload().roi_toolbox
         restored = roi_toolbox.roi_by_id(self.roi_a)
         self.assertEqual(restored.center_x, 40.0)  # the base is untouched
         self.assertEqual(roi_toolbox.geometry_at(self.roi_a, 1).center_x, 45.0)
@@ -400,7 +402,7 @@ class RewriteSessionRoundTripTest(unittest.TestCase):
     def test_id_counters_resume_past_what_was_restored(self) -> None:
         """If they reset, the next ROI or group created replaces an
         existing one instead of being added."""
-        _geo, _mask, _chrom, _bg, roi_toolbox, _sel, _analysis = self._reload()
+        roi_toolbox = self._reload().roi_toolbox
         new_roi = roi_toolbox.add_roi(1.0, 2.0)
         self.assertEqual(new_roi, 3)
         self.assertEqual(len(roi_toolbox.rois()), 3)

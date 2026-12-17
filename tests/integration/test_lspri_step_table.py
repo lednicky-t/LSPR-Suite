@@ -350,16 +350,20 @@ class StepTableModuleTest(StepTableBase):
         self.assertTrue(math.isnan(bulk.excess) and bulk.excess_note == "")  # the S_bulk column itself has nothing to compare
 
     def test_the_s_bulk_plot_shows_the_sensorgram_lines_and_the_groups(self) -> None:
-        """The app's wiring (`app_rewrite._wire_bulk_plot`) with the real Sensorgram: opening the plot makes the drawn lines carry their step numbers (the step table on the
+        """The app's wiring (`panels/sensorgram/floating_plots.wire_bulk_plot`) with the real Sensorgram: opening the plot makes the drawn lines carry their step numbers (the step table on the
         plot is off), the plot fits them; the All groups choice reads the table module's group rows and offers to calculate them."""
         from PyQt6.QtWidgets import QMainWindow
 
+        from lspr_imaging_app.panels.sensorgram.floating_plots import wire_bulk_plot
         from lspr_imaging_app.panels.sensorgram.plot_look import LINES_GROUPS
 
         self._bulk_ready()
         main = QMainWindow()
-        app_rewrite._wire_bulk_plot(self.m, main, self.panel, UiStateStore({}), (None,))
-        plot = main.bulk_plot
+        m = self.m
+        plot = wire_bulk_plot(
+            main, self.panel, UiStateStore({}), (None,), roi_toolbox=m.roi_toolbox, experiment_plan=m.experiment_plan, step_table=m.step_table,
+            line_order=m.line_order, plot_axes=m.plot_axes,
+        )
         self.m.selection.set_roi_selection({1, 2})
         self._draw()
         self.panel.bulk_controls().plot_toggle.setChecked(True)
@@ -1054,6 +1058,25 @@ class StartUpCalculationWiringTest(unittest.TestCase):
         idle = self._Panel()
         app_rewrite._wire_startup_calculation(self._tracker(), idle, lambda: None)  # never started: no dataset was reopened at launch
         self.assertEqual(idle.calls, 0)
+
+    def test_the_fallback_does_not_start_the_workers_while_the_start_up_is_still_running(self) -> None:
+        """The fallback (20 s, shortened here) is for a launch that loads nothing. A start-up still running then waits for its end: until
+        2026-12-17 the fallback started the scan's worker processes in the middle of a long launch (app_rewrite audit, B2)."""
+        import time
+
+        loaded = {"done": False}
+        tracker = StartupTracker([StartupStep("all", "loading", lambda: loaded["done"])], poll_ms=10, settle_polls=1)
+        started: list[int] = []
+        with mock.patch.object(app_rewrite, "LAUNCH_POOL_FALLBACK_MS", 20):
+            app_rewrite._wire_startup_calculation(tracker, self._Panel(), lambda: started.append(1))
+        tracker.start()
+        deadline = time.monotonic() + 0.3  # well past the shortened fallback
+        while time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.005)
+        self.assertEqual(started, [], "no workers while the start-up is still running")
+        loaded["done"] = True
+        self.assertTrue(_pump(lambda: bool(started)), "the end of the start-up starts them")
 
 
 if __name__ == "__main__":

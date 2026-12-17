@@ -486,7 +486,7 @@ class SpectralCorrectionAppTests(unittest.TestCase):
 
     def test_the_file_menu_has_the_camera_entries(self) -> None:
         window = QtWidgets.QMainWindow()
-        menu, _edit, _view = app_rewrite._build_menu_bar(window)
+        menu = app_rewrite._build_menu_bar(window).file
         actions = app_rewrite._wire_file_menu(menu, window, self.m, UiStateStore({}))
         try:
             self.assertEqual((actions.import_camera_action.text(), actions.remove_camera_action.text()), ("Camera Response...", "Remove Camera Response"))
@@ -528,7 +528,7 @@ class SpectralCorrectionAppTests(unittest.TestCase):
 
     def test_the_file_menu_has_the_entry_and_enables_it_with_a_dataset(self) -> None:
         window = QtWidgets.QMainWindow()
-        menu, _edit, _view = app_rewrite._build_menu_bar(window)
+        menu = app_rewrite._build_menu_bar(window).file
         actions = app_rewrite._wire_file_menu(menu, window, self.m, UiStateStore({}))
         try:
             self.assertEqual(actions.import_spectral_action.text(), "Spectral Correction...")

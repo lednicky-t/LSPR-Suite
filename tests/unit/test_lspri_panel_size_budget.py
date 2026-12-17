@@ -42,9 +42,11 @@ BUDGETS = (
     Budget("roi/toolbox.py", 2320, "RoiToolbox", 113,
            "a pure helper module under roi/ or domain/ that the toolbox calls (the toolbox keeps the command, undo and signal)"),
     # Measured 2026-11-25: 2,483 lines, 47 top-level functions (1,983 lines on 2026-11-02). Lowered 2026-11-30 to 2,545 / 48: the Keyboard shortcuts
-    # wiring moved to panels/help_menu.py (2,533 lines, 48 functions).
-    Budget("app_rewrite.py", 2545, None, 48,
-           "a wiring helper module next to it (the pattern of the startup tracker), called from build_main_window"),
+    # wiring moved to panels/help_menu.py (2,533 lines, 48 functions). Lowered 2026-12-17 to 1,645 / 31 after the whole-file audit
+    # (apps/LSPRi/eva/docs/app_rewrite_audit_2026-12-17.md): the session wiring, dock layout, Preferences and Theme menu moved to app_wiring/,
+    # the floating S_bulk / LbL plots to panels/sensorgram/floating_plots.py (1,597 lines, 30 functions).
+    Budget("app_rewrite.py", 1645, None, 31,
+           "a module of app_wiring/ (one concern of the main window's wiring each), called from build_main_window"),
     # Measured 2026-11-25: 1,492 lines, 97 methods (1,120 lines on 2026-11-02).
     Budget("panels/roi_table/panel.py", 1540, "RoiTablePanel", 100,
            "a helper in panels/roi_table/ (the pattern of freeze.py, hide_columns.py, step_controls.py)"),

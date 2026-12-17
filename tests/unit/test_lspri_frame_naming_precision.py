@@ -51,7 +51,7 @@ class WavelengthPrecisionTests(unittest.TestCase):
         self.assertEqual(wavelength_decimal_precision([650.0]), 0)
 
     def test_a_list_with_one_entry_per_cube_and_wavelength_gives_the_maximum(self):
-        """What the app hands over (`app_rewrite._frame_naming`): every wavelength once per cube. Always the maximum, as before; the
+        """What the app hands over (`app_wiring/session.frame_naming`): every wavelength once per cube. Always the maximum, as before; the
         saved mask files of existing sessions are named with it."""
         per_cube = self.WAVELENGTHS * 2655
         self.assertEqual(wavelength_decimal_precision(per_cube), 3)

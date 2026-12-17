@@ -35,7 +35,8 @@ APP_SRC = REPO_ROOT / "apps" / "LSPRi" / "eva" / "src"
 if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
-from lspr_imaging_app.app_rewrite import _DOCK_LAYOUT_STATE_VERSION, build_main_window  # noqa: E402
+from lspr_imaging_app.app_rewrite import build_main_window  # noqa: E402
+from lspr_imaging_app.app_wiring.dock_layout import DOCK_LAYOUT_STATE_VERSION  # noqa: E402
 from lspr_imaging_app.panels.dock_container import PanelContainer  # noqa: E402
 from lspr_imaging_app.panels.layout_presets import LayoutPresetManager  # noqa: E402
 
@@ -89,7 +90,7 @@ class StaleLayoutPresetTests(_WindowTest):
     def setUp(self) -> None:
         super().setUp()
         self.docks = {name: self.docks[name] for name in ("Image", "Histogram", "ROI / Groups", "Spectra", "Sensorgram")}
-        self.manager = LayoutPresetManager(self.window, self.docks, state_version=_DOCK_LAYOUT_STATE_VERSION)
+        self.manager = LayoutPresetManager(self.window, self.docks, state_version=DOCK_LAYOUT_STATE_VERSION)
 
     def test_a_preset_blob_Qt_rejects_falls_back_to_showing_the_right_panels(self) -> None:
         self.manager.load_custom_blobs({"ROI": QByteArray(b"saved under an older panel arrangement")})
@@ -102,8 +103,8 @@ class StaleLayoutPresetTests(_WindowTest):
 
     def test_a_layout_saved_with_the_workflow_dock_is_not_restored(self) -> None:
         """Version 4 had the Workflow column; restoring its blob onto the new tree would mis-map the sizes."""
-        blob = self.window.saveState(_DOCK_LAYOUT_STATE_VERSION - 1)
-        self.assertFalse(self.window.restoreState(blob, _DOCK_LAYOUT_STATE_VERSION))
+        blob = self.window.saveState(DOCK_LAYOUT_STATE_VERSION - 1)
+        self.assertFalse(self.window.restoreState(blob, DOCK_LAYOUT_STATE_VERSION))
 
 
 if __name__ == "__main__":

@@ -281,5 +281,21 @@ class RoiScopeTests(unittest.TestCase):
         self.assertEqual((scope.roi_ids, scope.selected, scope.added_references), (frozenset({1, 3, 4}), 2, 1))
 
 
+class SelectedScanMessageTests(unittest.TestCase):
+    def test_already_current_says_for_the_selection_after_a_selected_update(self) -> None:
+        """Audit 2026-12-17 S2: the cubes left alone were current for the selected ROIs, not necessarily for every ROI."""
+        from lspr_imaging_app.analysis.scan_task import ScanSummary, ScanTask, _Outcome
+
+        task = ScanTask()
+        def text(selected: int) -> str:
+            summary = ScanSummary(cubes=2, frames=4, rois=8, wavelengths=3, seconds=1.0, frames_per_second=4.0, workers=0, mode="explicit",
+                                  cubes_current=5, rois_scanned=2, selected=selected)
+            return task._on_result(_Outcome(None, None, summary))[0]
+        self.assertIn("5 cubes were already current for the selection", text(2))
+        self.assertIn("5 cubes were already current", text(0))
+        self.assertNotIn("for the selection", text(0))
+        task.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()

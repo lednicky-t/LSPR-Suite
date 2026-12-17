@@ -239,7 +239,7 @@ class MenuAndWindowTests(unittest.TestCase):
         self.m = app_rewrite._build_modules()
         self.window = QtWidgets.QMainWindow()
         self.ui_state = UiStateStore({})
-        self.menu, _edit, _view = app_rewrite._build_menu_bar(self.window)
+        self.menu = app_rewrite._build_menu_bar(self.window).file
         self.actions = app_rewrite._wire_file_menu(self.menu, self.window, self.m, self.ui_state)
         self.extras = self.actions.session_extras
 
