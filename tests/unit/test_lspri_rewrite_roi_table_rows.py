@@ -21,6 +21,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
+    from lspr_imaging_app.roi.color_rule import RoiColorRule
     from lspr_imaging_app.panels.roi_table.rows import (
         COLUMN_ANGLE,
         COLUMN_AREA,
@@ -163,9 +164,21 @@ class RowTest(unittest.TestCase):
 
     def test_a_roi_with_no_colour_takes_the_given_default_and_an_own_colour_wins(self) -> None:
         plain, own = _roi(1), _roi(2, sample_color_hex="#112233")
-        a, b = build_roi_rows([plain, own], [], self.defaults, "#c957e8")
+        a, b = build_roi_rows([plain, own], [], self.defaults, RoiColorRule(sample="#c957e8"))
         self.assertEqual((a.color_hex, a.has_own_color), ("#c957e8", False))
         self.assertEqual((b.color_hex, b.has_own_color), ("#112233", True))
+
+    def test_reference_dots_follow_the_image_panel_colour_rule(self) -> None:
+        # 2026-12-18: a reference ROI with no colour of its own showed the Sample colour in the table but the Reference colour on the image.
+        loose = _roi(1, role="reference")
+        grouped_ref, grouped_sample = _roi(2, role="reference", sample_color_hex="#ff0000"), _roi(3, sample_color_hex="#ee0000")
+        group = AreaRoiGroup(group_id="g1", name="G", area_roi_ids=[2, 3])
+        rule = RoiColorRule(sample="#c957e8", reference="#0000ff")
+        rows = build_roi_rows([loose, grouped_ref, grouped_sample], [group], self.defaults, rule)
+        self.assertEqual([row.color_hex for row in rows], ["#0000ff", "#0000ff", "#ee0000"])
+        self.assertTrue(rows[1].has_own_color, "the stored shade is kept, only not shown")
+        rows = build_roi_rows([loose, grouped_ref, grouped_sample], [group], self.defaults, RoiColorRule("#c957e8", "#0000ff", True))
+        self.assertEqual([row.color_hex for row in rows], ["#0000ff", "#ff0000", "#ee0000"])
 
     def test_an_override_is_not_inherited(self) -> None:
         roi = _roi(1, border=Border.from_ring_diameters(6.0, 10.0, 36.0))  # a ring from diameter 10 to 36 round a 6 px circle: offset 2, thickness 13

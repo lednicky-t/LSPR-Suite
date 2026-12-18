@@ -9,7 +9,7 @@ How to read a failure:
 * ``KEYS`` changed: the stored cell hash of every circle ROI would change, so every existing session would rescan. Never acceptable
   without a migration decision by the maintainer.
 * ``PIXELS`` changed: a circle covers other pixels than before (a stored number could change). Never acceptable for circles.
-* ``NUMBERS`` changed: a reduced value, standard deviation or count changed. (Values are compared to 10 significant digits, not bit for
+* ``NUMBERS`` changed: a reduced value, standard deviation or count changed. (Re-pinned once, 2026-12-18: see the comment at ``PINNED``.) (Values are compared to 10 significant digits, not bit for
   bit: the plane fit's least squares is not bit-reproducible across platforms. Counts and pixel lists are exact.)
 * ``RADII``: the exact float64 ring and sample radii of the circles, made by the code **before** phase 2 (descriptions as inner / outer
   diameters) and reproduced bit for bit by the new gap + thickness description (``Border.from_ring_diameters`` then ``ring_radii``): the proof
@@ -186,7 +186,11 @@ def numbers_digest(rois) -> str:
 PINNED = {
     "keys": "f48e83d8f750d0ae7b3e06084c953b24daefd5e2219cdfd15ec7fad8b767c319",  # re-pinned at phase 2.1, see the docstring
     "pixels": "afcebd02aa50ebdf0390bebb1127f43f907ab78412b22909ac4bde566e069204",
-    "numbers": "56cfe935914c69688554f6c5d43284a11d916998ddf30b064c4d7ef2b6461fe8",
+    # Re-pinned 2026-12-18, a conscious and measured change (SCAN_ALGORITHM_VERSION 2): a sample whose ring has no valid pixel keeps its own value
+    # instead of NaN. Compared old vs new reduce_frame on this set (1,152 values, every method, mode, affine, with and without the ignore mask): counts
+    # and standard deviations identical everywhere; the only differences are 8 sample-side values, NaN -> finite, of ROI 3 (no ring) and ROI 10
+    # (zero-thickness ring, no valid pixel in some cases). Every value of every other ROI is unchanged.
+    "numbers": "3d12e5ba7ea10773d51979f7c2b32b2a045a69f33631de342cdce4efd89994e2",
     "radii": "9d9f60cadbd0dbf6",  # made by the code before phase 2 (sources of commit 24f0179), see the docstring
     "mask_sample": "c944078e14de3399",  # likewise
 }

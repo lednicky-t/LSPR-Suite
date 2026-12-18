@@ -172,6 +172,7 @@ source_modules =
     lspr_imaging_app.roi.overlay_geometry
     lspr_imaging_app.roi.palette
     lspr_imaging_app.roi.group_coloring
+    lspr_imaging_app.roi.color_rule
     lspr_imaging_app.colour_schemes
     lspr_imaging_app.roi.rasterize
     lspr_imaging_app.roi.shape_fit

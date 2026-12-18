@@ -38,8 +38,8 @@ TARGETS = [
 
 class GroupColorDialogTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.applied: list[tuple[dict, bool]] = []
-        self.dialog = GroupColorDialog(None, TARGETS, GroupColoring(), lambda colors, shades: self.applied.append((colors, shades)))
+        self.applied: list[tuple[dict, bool, bool]] = []
+        self.dialog = GroupColorDialog(None, TARGETS, GroupColoring(), lambda colors, shades, references: self.applied.append((colors, shades, references)))
 
     def tearDown(self) -> None:
         self.dialog.deleteLater()
@@ -47,7 +47,7 @@ class GroupColorDialogTests(unittest.TestCase):
     def test_palette_by_default_with_shades_and_the_first_target(self) -> None:
         self.assertEqual(self.dialog.colors(), dict(zip(("g1", "g2"), group_colors([(50.0, 0.0), (10.0, 0.0)], GroupColoring()))))
         self.dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Apply).click()
-        self.assertEqual(self.applied, [(self.dialog.colors(), True)])
+        self.assertEqual(self.applied, [(self.dialog.colors(), True, False)], "reference ROIs keep their colour by default")
 
     def test_switching_to_gradient_shows_its_options_and_members_take_the_group_colour(self) -> None:
         form = self.dialog._form
@@ -65,10 +65,17 @@ class GroupColorDialogTests(unittest.TestCase):
         self.assertFalse(self.applied[0][1], "gradient: members in the group's colour")
 
     def test_options_come_back_as_given(self) -> None:
-        given = GroupColoring(mode=MODE_GRADIENT, gradient="magma", order=ORDER_X, reverse=True, start=0.1, end=0.9, repeats=3, members=MEMBERS_SHADES)
+        given = GroupColoring(mode=MODE_GRADIENT, gradient="magma", order=ORDER_X, reverse=True, start=0.1, end=0.9, repeats=3, members=MEMBERS_SHADES, include_references=True)
         dialog = GroupColorDialog(None, TARGETS, given, lambda *_: None)
         self.assertEqual(dialog.options(), given)
         dialog.deleteLater()
+
+    def test_the_reference_switch_reaches_the_command_and_is_remembered(self) -> None:
+        self.dialog._references.click()
+        self.dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Apply).click()
+        self.assertTrue(self.applied[-1][2])
+        self.assertTrue(GroupColoring.from_payload(self.dialog.options().to_payload()).include_references)
+        self.assertFalse(GroupColoring.from_payload({}).include_references)
 
 
 class GroupPositionsTests(unittest.TestCase):

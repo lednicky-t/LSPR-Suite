@@ -196,17 +196,34 @@ class LabelRectTest(unittest.TestCase):
 class AlongTextSpacingTest(unittest.TestCase):
     def test_columns_limit_a_horizontal_label_but_not_a_vertical_one(self) -> None:
         anchors = np.array([[0.0, 0.0], [15.0, 0.0], [30.0, 0.0]])  # the top labels of three stripe columns, 15 px apart
-        self.assertEqual(along_text_spacings(anchors, 0).tolist(), [15.0, 15.0, 15.0])
-        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 90))), "turned along the column: no other label in the way")
+        self.assertEqual(along_text_spacings(anchors, 0, 14.0).tolist(), [15.0, 15.0, 15.0])
+        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 90, 14.0))), "turned along the column: no other label in the way")
 
     def test_rows_of_an_array_keep_their_in_group_rule(self) -> None:
         anchors = np.array([[10.0, 10.0], [10.0, 50.0], [10.0, 90.0]])  # row labels at the left end of each row, one pitch apart in y
-        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 0))))
-        self.assertEqual(along_text_spacings(anchors, 90).tolist(), [40.0, 40.0, 40.0])
+        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 0, 14.0))))
+        self.assertEqual(along_text_spacings(anchors, 90, 14.0).tolist(), [40.0, 40.0, 40.0])
 
     def test_one_label_or_none(self) -> None:
-        self.assertTrue(np.isinf(along_text_spacings(np.array([[1.0, 2.0]]), 0)[0]))
-        self.assertEqual(len(along_text_spacings(np.empty((0, 2)), 0)), 0)
+        self.assertTrue(np.isinf(along_text_spacings(np.array([[1.0, 2.0]]), 0, 14.0)[0]))
+        self.assertEqual(len(along_text_spacings(np.empty((0, 2)), 0, 14.0)), 0)
+
+    def test_a_row_with_sub_pixel_wobble_gives_every_label_the_same_box_at_any_angle(self) -> None:
+        # 2026-12-18: at 45 degrees a row of column labels sat exactly on the old "within 45 degrees" edge, so 0.3 px
+        # of wobble made each label's box a random 8.5 .. 110 px (tiny wrapped labels next to long ones).
+        rng = np.random.default_rng(0)
+        for pitch in (12.0, 30.0):
+            anchors = np.column_stack((np.arange(20) * pitch, 100.0 + rng.normal(0.0, 0.3, 20)))
+            for angle in (0, 45, 90, 135):
+                boxes = along_text_spacings(anchors, angle, 14.0)
+                if np.all(np.isinf(boxes)):
+                    continue
+                self.assertTrue(np.all(np.isfinite(boxes)), f"pitch {pitch}, angle {angle}: {boxes}")
+                np.testing.assert_allclose(boxes, np.median(boxes), atol=1.0, err_msg=f"pitch {pitch}, angle {angle}")
+        close = np.column_stack((np.arange(20) * 12.0, 100.0 + rng.normal(0.0, 0.3, 20)))
+        np.testing.assert_allclose(along_text_spacings(close, 45, 14.0), 12.0 / 2.0**0.5, atol=1.0)  # 8.5 px sideways: they would touch
+        wide = np.column_stack((np.arange(20) * 30.0, 100.0 + rng.normal(0.0, 0.3, 20)))
+        self.assertTrue(np.all(np.isinf(along_text_spacings(wide, 45, 14.0))), "21 px sideways: parallel labels never meet")
 
 
 class LabelMenuTest(unittest.TestCase):

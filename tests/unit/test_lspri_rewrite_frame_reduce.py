@@ -39,7 +39,7 @@ try:
         segment_std,
     )
     from lspr_imaging_app.analysis.provenance import REFERENCE_EXCLUSION_MODES
-    from lspr_imaging_app.analysis.reduction import REDUCTION_METHODS, reduce_sample_and_reference
+    from lspr_imaging_app.analysis.reduction import REDUCTION_METHODS, reduce_mean, reduce_median, reduce_sample_and_reference, reduce_trimmed_mean
     from lspr_imaging_app.image_tools.background import estimate as bg_estimate
     from lspr_imaging_app.image_tools.background.estimate import BackgroundWeightsCache, roi_exclusion_mask
     from lspr_imaging_app.image_tools.background.model import BackgroundSettings
@@ -116,13 +116,20 @@ def _reference_cells(rois, processed, ignore, affine, mode, methods, trimmed=0.1
         yy, xx = np.nonzero(ring & valid)
         out["valid"].append((sample_px.size, ring_px.size))
         out["std"].append(tuple(p.astype(np.float64).std(ddof=1) if p.size > 1 else np.nan for p in (sample_px, ring_px)))
+        # A sample with valid pixels keeps its own value even without valid ring pixels (2026-12-18, SCAN_ALGORITHM_VERSION 2: a rim-less sample's
+        # reference is a linked ROI); the ring's value needs both. Nothing valid in the sample: nothing stored.
         out["mean64"].append(
-            (float(np.mean(sample_px.astype(np.float64))), float(np.mean(ring_px.astype(np.float64))))
-            if sample_px.size and ring_px.size else (np.nan, np.nan)
+            (
+                float(np.mean(sample_px.astype(np.float64))) if sample_px.size else np.nan,
+                float(np.mean(ring_px.astype(np.float64))) if sample_px.size and ring_px.size else np.nan,
+            )
         )
         for m in methods:
-            if sample_px.size == 0 or ring_px.size == 0:
+            if sample_px.size == 0:
                 pair = (np.nan, np.nan)
+            elif ring_px.size == 0:  # the sample alone, reduced as that method reduces a sample (plane_fit: a plain mean)
+                own = reduce_median(sample_px) if m == "median" else reduce_trimmed_mean(sample_px, trimmed) if m == "trimmed_mean" else reduce_mean(sample_px)
+                pair = (own, np.nan)
             else:
                 pair = reduce_sample_and_reference(
                     sample_px, ring_px, m, trimmed_mean_fraction=trimmed, reference_xx=xx.astype(np.float64),
@@ -224,11 +231,13 @@ class ReduceFrameTests(unittest.TestCase):
             self.assertEqual(int(masked.n_masked[index, SAMPLE]), int((sample & ignore).sum()), f"sample of ROI {roi.area_roi_id}")
             self.assertEqual(int(masked.n_masked[index, REFERENCE]), int((ring & ignore).sum()), f"ring of ROI {roi.area_roi_id}")
 
-    def test_a_roi_without_a_ring_or_sample_gets_nan_values_and_counts_of_zero(self) -> None:
+    def test_a_roi_without_a_ring_keeps_its_own_value_and_one_without_a_sample_gets_nan_and_counts_of_zero(self) -> None:
         rs = build_roi_set(_rois(), Border.from_ring_diameters(10.0, INNER, OUTER))
         result = reduce_frame(rs, _image(), None, IDENTITY, ("mean",))
-        for index in (6, 7):  # no ring; empty sample
-            self.assertTrue(np.all(np.isnan(result.values["mean"][index])))
+        # ROI 7 (index 6) has no ring: its own mean is stored (2026-12-18, SCAN_ALGORITHM_VERSION 2; a rim-less sample takes its reference from a
+        # linked ROI), the ring's value is empty. ROI 8 (index 7) has an empty sample: nothing at all.
+        self.assertTrue(np.isfinite(result.values["mean"][6, SAMPLE]) and np.isnan(result.values["mean"][6, REFERENCE]))
+        self.assertTrue(np.all(np.isnan(result.values["mean"][7])))
         self.assertEqual(result.n_valid[6, REFERENCE], 0)
         self.assertEqual(result.n_valid[7, SAMPLE], 0)
         self.assertTrue(np.isnan(result.std[6, REFERENCE]))
