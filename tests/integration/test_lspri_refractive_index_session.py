@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import date
@@ -36,7 +37,8 @@ try:
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels import file_menu as file_menu_module
     from lspr_imaging_app.panels.dataset_manager.refractive_indices import COL_NAME, COL_RI, COL_STATUS, COL_STD, COL_STEPS
-    from lspr_imaging_app.plan.refractive_index import RiEditError
+    from lspr_imaging_app.plan.refractive_index import RiEditError, RiFileLook
+    from lspr_imaging_app.selection import ri_file_look_task
     from lspr_imaging_app.panels.ui_state import UiStateStore
     from lspr_imaging_app.storage.session import SESSION_SCHEMA_VERSION, session_path
     from lspr_imaging_app.storage.ui_state_keys import RI_WAVELENGTH_NM
@@ -106,6 +108,8 @@ class RefractiveIndexAppTests(unittest.TestCase):
         self.actions = app_rewrite._wire_file_menu(menu, self.window, self.m, self.ui_state)
         self.notices: list[str] = []
         self.plan.ri_notice.connect(self.notices.append)
+        self.looks: list[str] = []  # the outcome of every look for RIs.txt (it runs off the GUI thread: the tests wait for it)
+        self.plan.ri_look.task_finished.connect(lambda _id, outcome, _message: self.looks.append(outcome))
         undo_manager.clear()
 
     def tearDown(self) -> None:
@@ -116,8 +120,10 @@ class RefractiveIndexAppTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _open(self) -> None:
+        before = self.looks.count("completed")
         self.m.dataset.load_dataset(_write_dataset(self.root))
         _pump_until(lambda: self.m.session_coordinator.active_session_id() is not None)
+        _pump_until(lambda: self.looks.count("completed") > before)  # the session has loaded and the look in the folder has answered
         _APP.processEvents()
 
     def _saved_payload(self) -> dict:
@@ -504,6 +510,77 @@ class RefractiveIndexAppTests(unittest.TestCase):
                 mock.patch.object(file_menu_module.QMessageBox, "question") as ask, mock.patch.object(file_menu_module.QMessageBox, "information"):
             self.actions.import_ri_action.trigger()
         ask.assert_not_called()
+
+
+class RiFileLookTaskTests(unittest.TestCase):
+    """2026-12-18: the look for RIs.txt in the dataset folder is a task off the GUI thread (a stat per file of a 79,000-file folder froze the window for ~30 min)."""
+
+    def setUp(self) -> None:
+        self.task = ri_file_look_task.RiFileLookTask()
+        self.progress: list[tuple] = []
+        self.finished: list[tuple] = []
+        self.answers: list[RiFileLook] = []
+        self.task.task_progress.connect(lambda *args: self.progress.append(args))
+        self.task.task_finished.connect(lambda *args: self.finished.append(args))
+        self.task.completed.connect(self.answers.append)
+
+    def tearDown(self) -> None:
+        self.task.shutdown()
+        self.task.deleteLater()
+
+    def _slow_look(self, gate: threading.Event, threads: list):
+        def slow(folder, cancelled=None):
+            threads.append(threading.current_thread())
+            gate.wait(10)
+            return RiFileLook(None)
+
+        return mock.patch.object(ri_file_look_task, "look_for_ri_file", slow)
+
+    def test_the_look_runs_on_its_own_thread_and_says_so_in_the_status_bar(self) -> None:
+        gate, threads = threading.Event(), []
+        with self._slow_look(gate, threads):
+            self.task.look(Path("."))
+            self.assertTrue(self.task.is_running(), "the call returns at once; the work goes on elsewhere")
+            self.assertEqual(self.progress[0][:2], (ri_file_look_task.TASK_ID, ri_file_look_task.TASK_LABEL))
+            self.assertLess(self.progress[0][2], 0.0, "the length of a look is not known: a busy bar")
+            gate.set()
+            self.assertTrue(_pump_until(lambda: bool(self.finished)))
+        self.assertIsNot(threads[0], threading.main_thread())
+        self.assertEqual(self.finished[0][:2], (ri_file_look_task.TASK_ID, "completed"))
+        self.assertIn("no RIs.txt", self.finished[0][2])
+        self.assertEqual(self.answers, [RiFileLook(None)])
+
+    def test_a_look_for_a_session_that_was_left_is_dropped(self) -> None:
+        gate, threads = threading.Event(), []
+        with self._slow_look(gate, threads):
+            self.task.look(Path("."))
+            self.task.discard()
+            gate.set()
+            self.assertTrue(_pump_until(lambda: bool(self.finished)))
+        self.assertEqual(self.finished[0][1], "cancelled")
+        self.assertEqual(self.answers, [], "what a left session found is never applied")
+
+    def test_a_second_look_waits_for_the_first_and_only_its_answer_counts(self) -> None:
+        gate, threads = threading.Event(), []
+        with self._slow_look(gate, threads):
+            self.task.look(Path("."))
+            self.task.look(Path("."))
+            gate.set()
+            self.assertTrue(_pump_until(lambda: [f[1] for f in self.finished] == ["cancelled", "completed"]))
+        self.assertEqual(len(self.answers), 1)
+
+    def test_a_found_file_is_read_with_its_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "ris.TXT").write_bytes(b"data")
+            self.task.look(Path(folder))
+            self.assertTrue(_pump_until(lambda: bool(self.answers)))
+        self.assertEqual((self.answers[0].path.name, self.answers[0].data), ("ris.TXT", b"data"))
+        self.assertEqual(self.finished[0][2], "found ris.TXT")
+
+    def test_no_dataset_means_no_look(self) -> None:
+        self.task.look(None)
+        self.assertFalse(self.task.is_running())
+        self.assertEqual(self.finished, [])
 
 
 if __name__ == "__main__":

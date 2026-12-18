@@ -136,6 +136,47 @@ class TableTests(unittest.TestCase):
             self.assertEqual(ri.find_ri_file(Path(folder)).name, "ris.TXT")
         self.assertIsNone(ri.find_ri_file(None))
 
+    def test_looking_in_a_big_folder_asks_the_disk_about_the_match_only(self) -> None:
+        """2026-12-18: a stat per entry (`is_file()` before the name check) froze the window for ~30 min on an image-stack folder of 79,000 TIFFs on a slow drive.
+        Only a name that matches may cost a disk call."""
+        from unittest import mock
+
+        calls: list[str] = []
+        real_is_file = Path.is_file
+
+        def counting(self, **kwargs):
+            calls.append(self.name)
+            return real_is_file(self, **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder:
+            for index in range(300):
+                (Path(folder) / f"img_{index:04d}.tif").write_bytes(b"")
+            self.assertIsNone(ri.find_ri_file(Path(folder)))
+            self.assertEqual(calls, [], "no disk call for names that cannot match")
+            (Path(folder) / "RIs.txt").write_text(LAB_FILE, encoding="utf-8")
+            with mock.patch.object(Path, "is_file", counting):
+                self.assertEqual(ri.find_ri_file(Path(folder)).name, "RIs.txt")
+            self.assertEqual(calls, ["RIs.txt"])
+
+    def test_a_look_in_a_big_folder_can_be_cancelled(self) -> None:
+        from lspr_imaging_app.progress import Cancelled
+
+        with tempfile.TemporaryDirectory() as folder:
+            for index in range(2500):
+                (Path(folder) / f"img_{index:04d}.tif").write_bytes(b"")
+            asked: list[int] = []
+
+            def cancelled() -> bool:
+                asked.append(1)
+                return len(asked) >= 2  # the third thousand entries are never listed
+
+            with self.assertRaises(Cancelled):
+                ri.find_ri_file(Path(folder), cancelled)
+            self.assertEqual(len(asked), 2)
+            self.assertEqual(ri.look_for_ri_file(Path(folder)), ri.RiFileLook(None))
+            (Path(folder) / "RIs.txt").write_bytes(b"x")
+            self.assertEqual(ri.look_for_ri_file(Path(folder)).data, b"x")
+
 
 # -- the working table: editing (2026-11-13) -----------------------------------------------------------------------------------------------
 

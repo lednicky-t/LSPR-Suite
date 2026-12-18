@@ -126,6 +126,26 @@ class RectangleHandlesPanelTest(unittest.TestCase):
         self.panel._draw_roi_overlay()
         self.assertEqual(overlay.rect_handles.count(), 0)
 
+    def test_a_locked_roi_selection_draws_and_grabs_no_handles(self) -> None:
+        """2026-12-18: the handles hide a small ROI's colour; with the selection locked none is drawn and none can be grabbed. Unlocking brings them back."""
+        overlay = self.panel._roi_overlay
+        self.selection.set_roi_selection({self.rect_a})
+        self.panel._draw_roi_overlay()
+        self.assertEqual(overlay.rect_handles.count(), 1)
+        self.assertGreater(len(overlay.selection_curve.getData()[0]), 0)  # the white outline of the selected ROI
+        self.selection.set_roi_selection_locked(True)
+        _pump(0.3)  # the lock redraws the overlay (coalesced)
+        self.assertEqual(overlay.rect_handles.count(), 0)
+        x_outline = overlay.selection_curve.getData()[0]
+        self.assertTrue(x_outline is None or len(x_outline) == 0, "no white outline while locked")
+        self.assertIsNone(self.gestures.hit(*self.handle(self.rect_a, "knob")))
+        self.assertNotEqual(getattr(self.gestures.hit(*self.handle(self.rect_a, "e")), "zone", None), ZONE_WIDTH)
+        self.selection.set_roi_selection_locked(False)
+        _pump(0.3)
+        self.assertEqual(overlay.rect_handles.count(), 1)
+        self.assertGreater(len(overlay.selection_curve.getData()[0]), 0)
+        self.assertEqual(self.gestures.hit(*self.handle(self.rect_a, "knob")).zone, ZONE_ROTATE)
+
     # -- what a press finds ----------------------------------------------------------------------
 
     def test_a_press_on_each_handle_finds_its_zone(self) -> None:

@@ -187,6 +187,34 @@ class SpectraPanelTests(unittest.TestCase):
         self.panel._schedule_redraw()  # an edit: waits for quiet, as before
         self.assertGreater(timer.remainingTime(), before)
 
+    def test_a_click_on_a_metric_marker_selects_its_roi(self) -> None:
+        """2026-12-18: with several ROIs drawn (a group selected), clicking one ROI's marker selects it: plain = only it, Ctrl / Shift = toggle it."""
+
+        class _Click:
+            def __init__(self, modifiers) -> None:
+                self._modifiers = modifiers
+
+            def modifiers(self):
+                return self._modifiers
+
+        self._open_and_scan()
+        self.m.selection.set_roi_selection({1, 2})
+        self._wait_drawn(2)
+        marker = self.panel._plot._items[-1]
+        points = marker.points()
+        self.assertEqual(sorted(p.data() for p in points), [1, 2])  # each point remembers its ROI
+        second = next(p for p in points if p.data() == 2)
+        marker.sigClicked.emit(marker, [second], _Click(Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(self.m.selection.selected_roi_ids(), {2})
+        first = next(p for p in points if p.data() == 1)
+        marker.sigClicked.emit(marker, [first], _Click(Qt.KeyboardModifier.ControlModifier))
+        self.assertEqual(self.m.selection.selected_roi_ids(), {1, 2})  # Ctrl adds it
+        marker.sigClicked.emit(marker, [first], _Click(Qt.KeyboardModifier.ShiftModifier))
+        self.assertEqual(self.m.selection.selected_roi_ids(), {2})  # and takes it out again
+        self.m.selection.set_roi_selection_locked(True)
+        marker.sigClicked.emit(marker, [first], _Click(Qt.KeyboardModifier.NoModifier))
+        self.assertEqual(self.m.selection.selected_roi_ids(), {2}, "a locked ROI selection refuses")
+
     def test_the_x_axis_switches_between_nm_and_ev_for_display_only(self) -> None:
         """Double-clicking the x axis label (`toggle_x_unit`) draws everything in photon energy; what the panel gets back stays in nm."""
         from lspr_imaging_app.analysis.voigt_fit import HC_EV_NM

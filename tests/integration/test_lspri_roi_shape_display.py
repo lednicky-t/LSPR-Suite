@@ -97,6 +97,9 @@ class _Selection:
     def selected_roi_ids(self):
         return set(self.ids)
 
+    def roi_selection_locked(self) -> bool:
+        return False
+
 
 def _queries(rois, affine=IDENTITY, selected=()) -> RoiQueries:
     return RoiQueries(
