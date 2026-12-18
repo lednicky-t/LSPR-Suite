@@ -111,6 +111,56 @@ class CommandsTest(unittest.TestCase):
         undo_manager.redo()
         self.assertEqual(roles.ignored_cubes(), (1,))
 
+    def test_setting_the_reference_frame_is_one_undo_step(self) -> None:
+        _ds, ref, roles = _make()
+        ref.set_manual_frame(2, 550.0)
+        ref.set_manual_frame(3, 600.0)
+        self.assertEqual(undo_manager.undo_label, "Set reference frame")
+        undo_manager.undo()
+        self.assertEqual(ref.manual_frame(), (2, 550.0))
+        self.assertEqual(roles.role_of(2, 550.0), ROLE_REFERENCE)
+        undo_manager.undo()  # back to "no reference chosen", Auto mode
+        self.assertIsNone(ref.manual_frame())
+        self.assertEqual(ref.mode(), "auto")
+        self.assertFalse(undo_manager.can_undo)
+        undo_manager.redo()
+        undo_manager.redo()
+        self.assertEqual(ref.manual_frame(), (3, 600.0))
+        self.assertEqual(ref.mode(), "manual")
+
+    def test_undoing_the_reference_frame_tells_the_listeners(self) -> None:
+        _ds, ref, roles = _make()
+        ref.set_manual_frame(2, 550.0)
+        seen: list[int] = []
+        ref.reference_frame_changed.connect(lambda: seen.append(1))
+        roles.roles_changed.connect(lambda: seen.append(2))
+        undo_manager.undo()
+        self.assertEqual(sorted(seen), [1, 2])
+
+    def test_setting_the_same_reference_again_is_not_a_step_but_still_emits(self) -> None:
+        _ds, ref, _roles = _make()
+        ref.set_manual_frame(2, 550.0)
+        undo_manager.clear()
+        seen: list[int] = []
+        ref.reference_frame_changed.connect(lambda: seen.append(1))
+        ref.set_manual_frame(2, 550.0)
+        self.assertFalse(undo_manager.can_undo)
+        self.assertEqual(seen, [1])
+
+    def test_find_reference_uses_its_own_label(self) -> None:
+        _ds, ref, _roles = _make()
+        ref.set_manual_frame(1, 600.0, label="Find reference")
+        self.assertEqual(undo_manager.undo_label, "Find reference")
+
+    def test_a_session_load_of_the_reference_is_not_a_step(self) -> None:
+        _ds, ref, roles = _make()
+        ref.set_manual_frame(2, 550.0)
+        state = roles.state()
+        _ds2, ref2, roles2 = _make()
+        roles2.restore_state(state)
+        self.assertFalse(undo_manager.can_undo)
+        self.assertEqual(ref2.manual_frame(), (2, 550.0))
+
     def test_cleared_dark_is_not_auto_assigned_again(self) -> None:
         _ds, _ref, roles = _make()
         roles.clear_dark()

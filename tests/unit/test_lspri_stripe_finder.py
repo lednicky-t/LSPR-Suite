@@ -56,6 +56,51 @@ class BandsTest(unittest.TestCase):
         self.assertEqual(result.counts()[EDGE], 2)
         self.assertEqual(result.links[0], (0, 1))  # the gap above the first used stripe (beside the skipped one) is still its reference
 
+    def test_a_stripe_touching_the_image_border_is_left_out_unless_cut_bands_are_used(self) -> None:
+        image = striped(first=-6.0, count=10)  # the first stripe shows rows 0 .. 14 only; the last one ends 26 px above the bottom
+        off = find_stripes(image, StripeSettings(skip_edge_stripes=False))
+        self.assertEqual(off.stripe_count, 9)
+        self.assertEqual(off.counts()[CUT], 2)
+        self.assertEqual(off.cut_stripe_count, 0)
+        on = find_stripes(image, StripeSettings(skip_edge_stripes=False, use_cut_bands=True))
+        self.assertEqual(on.stripe_count, 10)
+        self.assertEqual(on.cut_stripe_count, 1)
+        self.assertTrue(on.bands[on.sample_bands[0]].is_cut)
+        self.assertTrue(any("cut by the region's edge" in text for text in on.warnings))
+        # rows 0 .. 10: from the image border (no margin there) to the 4 px margin inside the stripe's real edge (14.5)
+        top = on.sample_boxes[0, 2]
+        self.assertEqual((top[1], top[3]), (5.0, 11.0))
+        self.assertTrue(np.all(on.sample_boxes[1:, :, 3] == 13.0))  # the complete stripes are unchanged
+        self.assertAlmostEqual(on.period_px, 40.0, delta=0.2)  # a cut stripe has no centre: the period comes from the complete ones
+
+    def test_skip_edge_stripes_takes_a_cut_stripe_as_the_outermost_one(self) -> None:
+        image = striped(first=-6.0, count=10)
+        result = find_stripes(image, StripeSettings(use_cut_bands=True))
+        self.assertEqual(result.counts()[EDGE], 2)  # the cut stripe at the top and the last stripe, not the complete stripe beside the cut one
+        self.assertEqual(result.stripe_count, 8)
+        self.assertEqual(find_stripes(image, StripeSettings()).stripe_count, 7)  # without cut bands the stripe beside the cut one is the first usable: skipped too
+
+    def test_a_cut_band_must_be_a_fair_share_and_not_a_wide_band(self) -> None:
+        image = striped(first=-6.0, count=10)
+        small = find_stripes(image, StripeSettings(skip_edge_stripes=False, use_cut_bands=True, cut_min_share=0.9))
+        self.assertEqual(small.stripe_count, 9)  # 15 of 20 px visible is under 90 %
+        self.assertIn("visible", small.bands[0].reason)
+        seal = striped(first=60.0, count=8, height=400)
+        seal[:50] = 300.0  # a dark band 50 px high touching the border (a seal): longer than any stripe
+        result = find_stripes(seal, StripeSettings(skip_edge_stripes=False, use_cut_bands=True))
+        self.assertEqual(result.bands[0].status, CUT)
+        self.assertIn("wide band", result.bands[0].reason)
+        with self.assertRaisesRegex(StripeError, "share"):
+            find_stripes(image, StripeSettings(use_cut_bands=True, cut_min_share=0.0))
+
+    def test_a_cut_gap_is_a_reference_from_its_visible_part(self) -> None:
+        image = striped(first=20.0, count=9, height=400)  # the gap above the first stripe is rows 0 .. 19: as high as the others
+        result = find_stripes(image, StripeSettings(skip_edge_stripes=False, use_cut_bands=True))
+        self.assertEqual(result.reference_boxes.shape[0], 9)
+        self.assertEqual(result.links[0], (0, 1))
+        top = result.reference_boxes[0, 0]
+        self.assertEqual((top[1], top[3]), (7.5, 16.0))  # rows 0 .. 15: from the image border (no margin) to 4 px inside the real edge at 19.5
+
     def test_a_darker_gap_is_odd_and_its_neighbours_keep_one_reference(self) -> None:
         result = find_stripes(striped(ruler_gap=4), StripeSettings(skip_edge_stripes=False))
         odd = [b for b in result.bands if b.status == ODD]

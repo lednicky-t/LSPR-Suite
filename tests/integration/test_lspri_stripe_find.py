@@ -148,6 +148,18 @@ class ControllerTest(unittest.TestCase):
         store.flush()  # (the store writes after a short pause; flush is what quitting does)
         self.assertIs(saved[-1]["stripes/skip_edge_stripes"], False)
 
+    def test_use_cut_bands_is_a_setting_and_is_remembered(self) -> None:
+        panel = self.controller.panel
+        self.assertFalse(panel.settings().use_cut_bands)
+        saved: list[dict] = []
+        store = UiStateStore({"stripes/use_cut_bands": True, "stripes/cut_min_share": 0.7}, on_changed=saved.append)
+        self.controller.bind_ui_state(store)
+        self.assertTrue(panel.use_cut.isChecked())
+        self.assertAlmostEqual(panel.settings().cut_min_share, 0.7)
+        panel.use_cut.setChecked(False)
+        store.flush()
+        self.assertIs(saved[-1]["stripes/use_cut_bands"], False)
+
 
 if __name__ == "__main__":
     unittest.main()
