@@ -34,6 +34,8 @@ try:
         gradient_tints,
         next_group_color,
         normalize_hex,
+        palette_colors,
+        PALETTES,
         tint_color,
     )
     from lspr_imaging_app.undo import undo_manager
@@ -79,10 +81,23 @@ class PaletteTest(unittest.TestCase):
             used.append(next_group_color(used))
         self.assertEqual(len(set(used)), 17)
 
-    def test_next_group_color_skips_used_colours_and_cycles(self) -> None:
+    def test_next_group_color_skips_used_colours_and_never_repeats(self) -> None:
         self.assertEqual(next_group_color([]), GROUP_BASE_COLORS[0])
         self.assertEqual(next_group_color([GROUP_BASE_COLORS[0].upper()]), GROUP_BASE_COLORS[1])
-        self.assertIn(next_group_color(list(GROUP_BASE_COLORS)), GROUP_BASE_COLORS)
+        # past the twenty hand-picked colours (until 2026-12-18 every further group got the first one, blue)
+        used = list(GROUP_BASE_COLORS)
+        for _ in range(60):
+            used.append(next_group_color(used))
+        self.assertEqual(len(set(used)), 80)
+
+    def test_palette_colors_start_with_the_palette_and_do_not_repeat(self) -> None:
+        colors = palette_colors(GROUP_BASE_COLORS, 200)
+        self.assertEqual(colors[:20], list(GROUP_BASE_COLORS))
+        self.assertEqual(len(set(colors)), 200)
+        self.assertEqual(palette_colors(GROUP_BASE_COLORS, 3), list(GROUP_BASE_COLORS[:3]))
+        self.assertEqual(len(palette_colors(GROUP_BASE_COLORS, 250)), 250, "past every candidate it starts over instead of stopping")
+        for _key, _label, colors in PALETTES:
+            self.assertEqual(len(set(palette_colors(colors, 40))), 40)
 
     def test_normalize_hex_rejects_anything_but_rrggbb(self) -> None:
         self.assertEqual(normalize_hex("#ABCDEF"), "#abcdef")
@@ -316,6 +331,22 @@ class GroupTest(_ToolboxCase):
         self.toolbox.recolor_group(group_id, "#00ff00", repaint_members=False)
         self.assertEqual(self.colors()[2], "#123456")
         self.assertEqual(self.toolbox.groups()[0].sample_color_hex, "#00ff00")
+
+    def test_recolouring_many_groups_is_one_undo_step(self) -> None:
+        a = self.toolbox.group_rois((1, 2), "A")
+        b = self.toolbox.group_rois((3, 4), "B")
+        before = self.colors()
+        self.toolbox.recolor_groups({a: "#FF0000", b: "#0000ff"}, member_shades=False)
+        self.assertEqual([self.colors()[i] for i in (1, 2, 3, 4)], ["#ff0000", "#ff0000", "#0000ff", "#0000ff"])
+        self.assertEqual([g.sample_color_hex for g in self.toolbox.groups()], ["#ff0000", "#0000ff"])
+        undo_manager.undo()
+        self.assertEqual(self.colors(), before)
+        self.toolbox.recolor_groups({a: "#ff0000"})  # shades, as recolor_group
+        self.assertEqual([self.colors()[i] for i in (1, 2)], gradient_tints("#ff0000", 2))
+        with self.assertRaises(KeyError):
+            self.toolbox.recolor_groups({"no such group": "#ff0000"})
+        with self.assertRaises(ValueError):
+            self.toolbox.recolor_groups({a: "red"})
 
     def test_setting_colours_by_hand_and_clearing_them(self) -> None:
         self.toolbox.set_roi_colors((1, 2, 3), "#ABCDEF")

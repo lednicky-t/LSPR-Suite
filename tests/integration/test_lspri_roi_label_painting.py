@@ -23,7 +23,7 @@ if str(APP_SRC) not in sys.path:
 try:
     import pyqtgraph as pg
 
-    from lspr_imaging_app.panels.image.roi_label_overlay import RoiLabelItem
+    from lspr_imaging_app.panels.image.roi_label_overlay import RoiLabel, RoiLabelItem
     from tests._qt_fonts import load_system_fonts
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -63,7 +63,7 @@ class RoiLabelPaintingTest(unittest.TestCase):
         return float(point.x()), float(point.y())
 
     def test_a_label_sits_just_right_of_its_circles_edge_and_is_vertically_centred(self) -> None:
-        self.item.set_labels([(100.0, 120.0, 10.0, "42")])
+        self.item.set_labels([RoiLabel(100.0, 120.0, 10.0, 10.0, False, "42")])
         lit, ratio = self._lit_pixels()
         rows, cols = np.nonzero(lit)
         self.assertGreater(len(rows), 15, "the text is drawn")
@@ -76,7 +76,7 @@ class RoiLabelPaintingTest(unittest.TestCase):
         """Paint one label at ``placement`` of a circle of ``radius`` and return (left, top, right, bottom) of the lit
         text, then the circle's centre x, y and radius, all in logical widget pixels."""
         self.item.set_placement(placement)
-        self.item.set_labels([(200.0, 150.0, radius, "42")])
+        self.item.set_labels([RoiLabel(200.0, 150.0, radius, radius, False, "42")])
         lit, ratio = self._lit_pixels()
         rows, cols = np.nonzero(lit)
         self.assertGreater(len(rows), 15, f"{placement}: the text is drawn")
@@ -123,18 +123,18 @@ class RoiLabelPaintingTest(unittest.TestCase):
         self.assertEqual(self.item.placement(), "right")
 
     def test_labels_outside_the_view_are_not_painted(self) -> None:
-        self.item.set_labels([(-500.0, 100.0, 5.0, "7"), (100.0, 5000.0, 5.0, "8"), (900.0, 100.0, 5.0, "9")])
+        self.item.set_labels([RoiLabel(-500.0, 100.0, 5.0, 5.0, False, "7"), RoiLabel(100.0, 5000.0, 5.0, 5.0, False, "8"), RoiLabel(900.0, 100.0, 5.0, 5.0, False, "9")])
         lit, _ratio = self._lit_pixels()
         self.assertEqual(int(lit.sum()), 0)
 
     def test_one_bitmap_per_distinct_text_however_often_it_is_painted(self) -> None:
-        self.item.set_labels([(40.0 + 30 * k, 100.0, 5.0, "5" if k % 2 else "6") for k in range(10)])
+        self.item.set_labels([RoiLabel(40.0 + 30 * k, 100.0, 5.0, 5.0, False, "5" if k % 2 else "6") for k in range(10)])
         self._lit_pixels()
         self._lit_pixels()
         self.assertEqual(len(self.item._bitmaps), 2)
 
     def test_labels_follow_zoom_and_pan_but_not_the_text_size(self) -> None:
-        self.item.set_labels([(100.0, 120.0, 10.0, "42")])
+        self.item.set_labels([RoiLabel(100.0, 120.0, 10.0, 10.0, False, "42")])
         before, _ratio = self._lit_pixels()
         self.vb.setRange(xRange=(0, 210), yRange=(0, 150), padding=0.0)  # zoom in 2x: the label moves, text stays the same size
         after, _ratio = self._lit_pixels()
@@ -154,7 +154,7 @@ class RoiLabelPaintingTest(unittest.TestCase):
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QImage, QPainter
 
-        self.item.set_labels([(10.0 + (k % 20) * 20.0, 10.0 + (k // 20) * 14.0, 5.0, str(k + 1)) for k in range(300)])
+        self.item.set_labels([RoiLabel(10.0 + (k % 20) * 20.0, 10.0 + (k // 20) * 14.0, 5.0, 5.0, False, str(k + 1)) for k in range(300)])
         image = QImage(420, 300, QImage.Format.Format_ARGB32_Premultiplied)
         timings = []
         for _ in range(8):

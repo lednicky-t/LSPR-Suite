@@ -129,7 +129,7 @@ class GroupLabelCullingTest(_Canvas):
         self.item.set_settings(settings)
         names = ("Row A", "A rather long group name that wraps", "Spots", "Reference set 2", "x")
         self.item.set_entries(
-            [GroupLabelEntry(names[i % len(names)], 20.0 + 37.0 * (i % 10), 30.0 + 45.0 * (i // 10), 8.0, 30.0, "#f59e0b") for i in range(40)]
+            [GroupLabelEntry(names[i % len(names)], 20.0 + 37.0 * (i % 10), 30.0 + 45.0 * (i // 10), 8.0, 8.0, False, 30.0, "#f59e0b") for i in range(40)]
         )
 
     def test_a_strip_paints_the_same_bytes(self) -> None:

@@ -31,8 +31,22 @@ RADIUS, GAP, WIDTH, HEIGHT = 10.0, 3.0, 40.0, 12.0
 
 def box(placement: str) -> tuple[float, float, float, float]:
     """(left, top, right, bottom) of the label."""
-    left, top = placement_origin(*ANCHOR, RADIUS, placement, WIDTH, HEIGHT, GAP)
+    left, top = placement_origin(*ANCHOR, RADIUS, RADIUS, False, placement, WIDTH, HEIGHT, GAP)
     return left, top, left + WIDTH, top + HEIGHT
+
+
+class BoxPlacementTest(unittest.TestCase):
+    """2026-12-18: a rectangle or mask is placed around by its own box, not the circle of its half diagonal."""
+
+    def test_sides_follow_the_box_and_corners_clear_its_corner(self) -> None:
+        half_w, half_h = 12.0, 150.0  # a 24 x 300 px stripe rectangle
+        left, top = placement_origin(*ANCHOR, half_w, half_h, True, "right", WIDTH, HEIGHT, GAP)
+        self.assertEqual((left, top + HEIGHT / 2.0), (100.0 + 12.0 + GAP, 100.0))
+        left, top = placement_origin(*ANCHOR, half_w, half_h, True, "bottom", WIDTH, HEIGHT, GAP)
+        self.assertEqual((left + WIDTH / 2.0, top), (100.0, 100.0 + 150.0 + GAP))
+        left, top = placement_origin(*ANCHOR, half_w, half_h, True, "top-left", WIDTH, HEIGHT, GAP)
+        self.assertLess(left + WIDTH, 100.0 - half_w)
+        self.assertLess(top + HEIGHT, 100.0 - half_h)
 
 
 class PlacementTest(unittest.TestCase):
@@ -89,7 +103,7 @@ class PlacementTest(unittest.TestCase):
     def test_an_unknown_place_is_refused(self) -> None:
         for bad in ("diagonal", "", "TOP", "up"):
             with self.assertRaises(ValueError):
-                placement_origin(0.0, 0.0, 5.0, bad, 10.0, 10.0, 2.0)
+                placement_origin(0.0, 0.0, 5.0, 5.0, False, bad, 10.0, 10.0, 2.0)
 
 
 if __name__ == "__main__":

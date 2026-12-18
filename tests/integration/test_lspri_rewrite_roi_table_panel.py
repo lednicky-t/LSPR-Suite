@@ -959,6 +959,18 @@ class CommandTest(_PanelCase):
         self.panel.set_group_only(True)
         self.assertNotIn("Expand", self._texts(self.panel._fill_group_menu, self.header("group_1")))
 
+    def test_color_groups_is_offered_once_there_are_two_groups_and_opens_the_window(self) -> None:
+        self.toolbox.group_rois((1, 2), "A")
+        self.refresh()
+        self.assertNotIn("Color groups…", self._texts(self.panel._fill_group_menu, self.header("group_1")), "one group: nothing to spread colours over")
+        self.toolbox.group_rois((3,), "B")
+        self.refresh()
+        menu = self._menu_of("group_1")
+        action = next(a for a in menu.actions() if a.text() == "Color groups…")
+        with mock.patch("lspr_imaging_app.panels.roi_table.group_color_dialog.GroupColorDialog.exec", return_value=0) as shown:
+            action.trigger()
+        shown.assert_called_once()
+
     def test_the_roi_menu_shows_the_group_keys(self) -> None:
         self.toolbox.group_rois((1, 2), "A")
         self.refresh()

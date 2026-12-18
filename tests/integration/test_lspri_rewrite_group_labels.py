@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 import sys
 import unittest
 from pathlib import Path
@@ -25,6 +27,7 @@ try:
     from lspr_imaging_app.panels.image.group_label_menu import GroupLabelMenu, label_menu_icon
     from lspr_imaging_app.panels.image.group_label_overlay import (
         GroupLabelItem,
+        along_text_spacings,
         group_label_entries,
         label_rect,
         rotated_extent,
@@ -61,7 +64,7 @@ class LabelEntriesTest(unittest.TestCase):
         self.assertEqual((first.text, first.x), ("Row A", 10.0))
         self.assertEqual(last.x, 130.0)
         self.assertAlmostEqual(first.spacing, 40.0)
-        self.assertAlmostEqual(first.radius, 5.0)
+        self.assertEqual((first.half_width, first.half_height, first.box), (5.0, 5.0, False))
 
     def test_colour_is_the_middle_members_own(self) -> None:
         middle = self.rois[2].sample_color_hex  # 4 members: index 2 is "the middle"
@@ -137,7 +140,7 @@ class RotatedExtentTest(unittest.TestCase):
         widget.show()
         _APP.processEvents()
         item = GroupLabelItem(widget.getPlotItem().vb)
-        item.set_entries([GroupLabelEntry("Row A", 150.0, 100.0, 10.0, 60.0, "#ff8800")])
+        item.set_entries([GroupLabelEntry("Row A", 150.0, 100.0, 10.0, 10.0, False, 60.0, "#ff8800")])
         try:
             for angle in range(0, 360, 45):
                 item.set_settings(GroupLabelSettings(visible=True, angle=angle, side="right"))
@@ -155,27 +158,55 @@ class RotatedExtentTest(unittest.TestCase):
 class LabelRectTest(unittest.TestCase):
     def test_each_side_puts_the_label_just_outside_the_circle(self) -> None:
         anchor = QPointF(100.0, 100.0)
-        top = label_rect(anchor, 10.0, "top", 40.0, 12.0, gap=3.0)
+        top = label_rect(anchor, 10.0, 10.0, False, "top", 40.0, 12.0, gap=3.0)
         self.assertEqual((top.center().x(), top.bottom()), (100.0, 87.0))
-        bottom = label_rect(anchor, 10.0, "bottom", 40.0, 12.0, gap=3.0)
+        bottom = label_rect(anchor, 10.0, 10.0, False, "bottom", 40.0, 12.0, gap=3.0)
         self.assertEqual((bottom.center().x(), bottom.top()), (100.0, 113.0))
-        left = label_rect(anchor, 10.0, "left", 40.0, 12.0, gap=3.0)
+        left = label_rect(anchor, 10.0, 10.0, False, "left", 40.0, 12.0, gap=3.0)
         self.assertEqual((left.right(), left.center().y()), (87.0, 100.0))
-        right = label_rect(anchor, 10.0, "right", 40.0, 12.0, gap=3.0)
+        right = label_rect(anchor, 10.0, 10.0, False, "right", 40.0, 12.0, gap=3.0)
         self.assertEqual((right.left(), right.center().y()), (113.0, 100.0))
         with self.assertRaises(ValueError):
-            label_rect(anchor, 10.0, "diagonal", 1.0, 1.0)
+            label_rect(anchor, 10.0, 10.0, False, "diagonal", 1.0, 1.0)
 
     def test_the_middle_cell_centres_the_label_and_a_corner_cell_clears_the_circle(self) -> None:
         anchor = QPointF(100.0, 100.0)
-        centre = label_rect(anchor, 10.0, "center", 40.0, 12.0, gap=3.0)
+        centre = label_rect(anchor, 10.0, 10.0, False, "center", 40.0, 12.0, gap=3.0)
         self.assertEqual((centre.center().x(), centre.center().y()), (100.0, 100.0))
-        corner = label_rect(anchor, 10.0, "top-left", 40.0, 12.0, gap=3.0)
+        corner = label_rect(anchor, 10.0, 10.0, False, "top-left", 40.0, 12.0, gap=3.0)
         # The label's nearest corner (bottom right) sits on the 45-degree point, `gap` beyond the circle.
         reach = (10.0 + 3.0) / 2.0**0.5
         self.assertAlmostEqual(corner.right(), 100.0 - reach)
         self.assertAlmostEqual(corner.bottom(), 100.0 - reach)
         self.assertGreaterEqual(((corner.right() - 100.0) ** 2 + (corner.bottom() - 100.0) ** 2) ** 0.5, 13.0 - 1e-9)
+
+    def test_a_box_puts_the_label_beside_its_own_sides_and_off_its_corner(self) -> None:
+        # 2026-12-18: a tall, narrow rectangle (24 x 300 px) placed its label around the circle of its half diagonal (~150 px)
+        anchor = QPointF(100.0, 100.0)
+        right = label_rect(anchor, 12.0, 150.0, True, "right", 40.0, 12.0, gap=3.0)
+        self.assertEqual((right.left(), right.center().y()), (115.0, 100.0))
+        top = label_rect(anchor, 12.0, 150.0, True, "top", 40.0, 12.0, gap=3.0)
+        self.assertEqual((top.center().x(), top.bottom()), (100.0, -53.0))
+        corner = label_rect(anchor, 12.0, 150.0, True, "bottom-right", 40.0, 12.0, gap=3.0)
+        step = 3.0 / 2.0**0.5
+        self.assertAlmostEqual(corner.left(), 112.0 + step)
+        self.assertAlmostEqual(corner.top(), 250.0 + step)
+
+
+class AlongTextSpacingTest(unittest.TestCase):
+    def test_columns_limit_a_horizontal_label_but_not_a_vertical_one(self) -> None:
+        anchors = np.array([[0.0, 0.0], [15.0, 0.0], [30.0, 0.0]])  # the top labels of three stripe columns, 15 px apart
+        self.assertEqual(along_text_spacings(anchors, 0).tolist(), [15.0, 15.0, 15.0])
+        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 90))), "turned along the column: no other label in the way")
+
+    def test_rows_of_an_array_keep_their_in_group_rule(self) -> None:
+        anchors = np.array([[10.0, 10.0], [10.0, 50.0], [10.0, 90.0]])  # row labels at the left end of each row, one pitch apart in y
+        self.assertTrue(np.all(np.isinf(along_text_spacings(anchors, 0))))
+        self.assertEqual(along_text_spacings(anchors, 90).tolist(), [40.0, 40.0, 40.0])
+
+    def test_one_label_or_none(self) -> None:
+        self.assertTrue(np.isinf(along_text_spacings(np.array([[1.0, 2.0]]), 0)[0]))
+        self.assertEqual(len(along_text_spacings(np.empty((0, 2)), 0)), 0)
 
 
 class LabelMenuTest(unittest.TestCase):

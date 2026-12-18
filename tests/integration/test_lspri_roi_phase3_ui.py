@@ -432,7 +432,7 @@ class Phase3UiTest(unittest.TestCase):
         overlay = self.panel._roi_overlay
         xs, _ys = overlay.link_curve.getData()
         self.assertEqual(int(np.isfinite(xs).sum()), 4)  # two lines of two ends
-        self.assertEqual(sorted(entry[3] for entry in overlay.label_item._entries), ["1", "2", "R3"])
+        self.assertEqual(sorted(entry.text for entry in overlay.label_item.labels()), ["1", "2", "R3"])
         reference_colour = overlay.reference.color.lower()
         colours = dict(zip((1, 2, 3), overlay.sample_circles._colors, strict=True))
         self.assertEqual(colours[3], reference_colour)

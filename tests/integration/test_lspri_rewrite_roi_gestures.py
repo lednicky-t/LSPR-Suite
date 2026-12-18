@@ -527,10 +527,10 @@ class RoiGesturesTest(unittest.TestCase):
         real = self.panel._roi_overlay.label_item
         self.assertFalse(preview.is_showing())
         button.popup_menu.aboutToShow.emit()  # (the pick-up opened; numbering = rows from the top left: ROI numbers stay as they are)
-        self.assertEqual([entry[3] for entry in preview.labels()], ["1", "2", "3"])
+        self.assertEqual([entry.text for entry in preview.labels()], ["1", "2", "3"])
         button.picker.set_numbering("rows", 1.0, 1.0, emit=True)  # from the bottom right: ROI 3 (60, 45) would become 1, ROI 1 would become 3
-        self.assertEqual([entry[3] for entry in preview.labels()], ["3", "2", "1"])
-        xs = [round(entry[0] - CELL_OFFSET, 3) for entry in preview.labels()]
+        self.assertEqual([entry.text for entry in preview.labels()], ["3", "2", "1"])
+        xs = [round(entry.x - CELL_OFFSET, 3) for entry in preview.labels()]
         self.assertEqual(xs, [20.0, 40.0, 60.0], "each new number stands on its own ROI")
         self.assertEqual(real._muted, frozenset({0, 1, 2}))
         self.assertEqual(self.centre(1), (20.0, 20.0), "nothing is renumbered by looking")
@@ -543,7 +543,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.selection.set_roi_selection({1, 3})
         button.picker.set_numbering("rows", 1.0, 1.0)
         button.popup_menu.aboutToShow.emit()
-        self.assertEqual({round(entry[0] - CELL_OFFSET, 3): entry[3] for entry in preview.labels()}, {20.0: "3", 60.0: "1"})
+        self.assertEqual({round(entry[0] - CELL_OFFSET, 3): entry.text for entry in preview.labels()}, {20.0: "3", 60.0: "1"})
         self.assertEqual(self.panel._roi_overlay.label_item._muted, frozenset({0, 2}))
         self.selection.set_roi_selection({1})  # fewer than two: nothing to preview
         button.picker.set_numbering("rows", 0.0, 0.0, emit=True)

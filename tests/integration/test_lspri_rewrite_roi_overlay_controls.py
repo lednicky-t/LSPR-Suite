@@ -255,10 +255,10 @@ class RoiOverlayControlsTest(unittest.TestCase):
         self.roi_toolbox.set_roi_label(2, "spot B")
         _pump(0.3)
         self.panel._roi_tab.labels_button.click()
-        texts = {text for _x, _y, _r, text in self.panel._roi_overlay.label_item.labels()}
+        texts = {entry.text for entry in self.panel._roi_overlay.label_item.labels()}
         self.assertEqual(texts, {"1", "2 spot B"})
-        x, y, radius, _ = next(entry for entry in self.panel._roi_overlay.label_item.labels() if entry[3] == "1")
-        self.assertEqual((x, y, radius), (40.0 + CELL_OFFSET, 30.0 + CELL_OFFSET, 5.0), "anchored at the right edge of the circle (drawn half a cell in)")
+        entry = next(entry for entry in self.panel._roi_overlay.label_item.labels() if entry.text == "1")
+        self.assertEqual((entry.x, entry.y, entry.half_width, entry.half_height, entry.box), (40.0 + CELL_OFFSET, 30.0 + CELL_OFFSET, 5.0, 5.0, False), "anchored at the right edge of the circle (drawn half a cell in)")
         self.panel._roi_tab.labels_button.click()
         self.assertEqual(self.panel._roi_overlay.label_item.labels(), [])
 
