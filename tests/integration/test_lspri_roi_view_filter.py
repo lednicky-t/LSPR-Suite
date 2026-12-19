@@ -335,6 +335,17 @@ class ControlTest(unittest.TestCase):
         self.assertFalse(self.button.isChecked())
         self.assertEqual(self.styled[-1], "eye")
 
+    def test_a_hidden_entry_is_struck_through_and_a_shown_one_is_not(self) -> None:
+        menu = self._open_menu()
+        references = self._entry(menu, "References")
+        circles = self._entry(menu, "Circles")
+        self.assertFalse(references.font().strikeOut())
+        references.trigger()
+        self.assertTrue(references.font().strikeOut(), "off reads without looking for the tick")
+        self.assertFalse(circles.font().strikeOut(), "the other entries are left as they were")
+        references.trigger()
+        self.assertFalse(references.font().strikeOut())
+
     def test_the_button_is_greyed_with_a_reason_while_the_selection_is_locked(self) -> None:
         self.selection.set_roi_selection_locked(True)
         self.assertFalse(self.button.isEnabled())
