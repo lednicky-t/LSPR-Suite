@@ -356,6 +356,16 @@ class RangeAnchorStepsTest(unittest.TestCase):
         for line in lines:
             np.testing.assert_allclose(numbers.rois[line.member_ids[0]].mean, line.step_values.mean, rtol=0, atol=1e-12)
 
+    def test_unifying_steps_hands_the_anchor_mark_to_the_step_that_stays(self) -> None:
+        a, b, c, d = (tuple(self.membership.steps[i].ref) for i in range(4))
+        # the maintainer's 2026-12-19 case: steps 1 and 2 were the two anchors, then 2 was merged into 1 (1 stays)
+        self.assertEqual(set(bd.anchor_steps_after_unify((a, b), [(a, (b,))])), {a, b})  # a is already marked; b's mark stays for "restore removed" and undo
+        self.assertEqual(set(bd.anchor_steps_after_unify((b,), [(a, (b,))])), {a, b})  # only the step taken in was an anchor: the step that stays becomes one
+        self.assertEqual(set(bd.anchor_steps_after_unify((c,), [(a, (b,))])), {c})  # no marked member: nothing changes
+        self.assertEqual(set(bd.anchor_steps_after_unify((b, d), [(a, (b,)), (c, (d,))])), {a, b, c, d})  # every group on its own
+        self.assertEqual(bd.anchor_steps_after_unify((), [(a, (b,))]), ())
+        self.assertEqual(bd.anchor_steps_after_unify((b,), []), (b,))
+
     def test_the_marked_steps_survive_a_session_round_trip(self) -> None:
         import json
 

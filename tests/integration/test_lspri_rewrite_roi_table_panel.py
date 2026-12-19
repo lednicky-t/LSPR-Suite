@@ -934,6 +934,60 @@ class CommandTest(_PanelCase):
         self.selection.set_roi_selection(set())
         self.assertEqual(self._texts(self.panel._fill_roi_menu), [])
 
+    # -- Ignore ROI (2026-12-19) ---------------------------------------------------------------
+
+    def test_the_roi_menu_offers_ignore_only_while_it_would_change_something(self) -> None:
+        self.toolbox.set_roi_role([5], "reference")
+        self.refresh()
+        self.selection.set_roi_selection({1, 2})
+        texts = self._texts(self.panel._fill_roi_menu)
+        self.assertIn("Ignore 2 ROIs", texts)
+        self.assertNotIn("Stop ignoring ROI", texts)
+        self.toolbox.set_roi_ignored([1], True)
+        self.refresh()
+        texts = self._texts(self.panel._fill_roi_menu)
+        self.assertIn("Ignore ROI", texts, "ROI 2 is still to be ignored")
+        self.assertIn("Stop ignoring ROI", texts)
+        self.selection.set_roi_selection({5})
+        texts = self._texts(self.panel._fill_roi_menu)
+        self.assertFalse([t for t in texts if "gnor" in t], "a reference ROI cannot be ignored")
+
+    def test_the_ignore_entries_wear_icons_and_act_on_the_selection_in_one_undo_step(self) -> None:
+        self.selection.set_roi_selection({1, 2})
+        menu = QMenu()
+        self.panel._fill_roi_menu(menu)
+        entry = next(a for a in menu.actions() if a.text() == "Ignore 2 ROIs")
+        self.assertFalse(entry.icon().isNull())
+        entry.trigger()
+        self.assertTrue(self.toolbox.roi_by_id(1).ignored and self.toolbox.roi_by_id(2).ignored)
+        undo_manager.undo()
+        self.assertFalse(self.toolbox.roi_by_id(1).ignored or self.toolbox.roi_by_id(2).ignored)
+
+    def test_the_group_menu_ignores_the_members(self) -> None:
+        self.toolbox.group_rois((1, 2, 3), "A")
+        self.refresh()
+        menu = QMenu()
+        self.panel._fill_group_menu(menu, self.header("group_1"))
+        entry = next(a for a in menu.actions() if a.text() == "Ignore 3 members")
+        entry.trigger()
+        self.assertEqual(self.toolbox.sample_ids((1, 2, 3, 4)), (4,))
+        menu = QMenu()
+        self.panel._fill_group_menu(menu, self.header("group_1"))
+        texts = [a.text() for a in menu.actions()]
+        self.assertIn("Stop ignoring 3 members", texts)
+        self.assertNotIn("Ignore 3 members", texts)
+
+    def test_an_ignored_row_is_greyed_whole_and_its_step_cells_are_blank(self) -> None:
+        from lspr_imaging_app.panels.roi_table.model import PAINT_ROLE
+
+        self.toolbox.set_roi_ignored([2], True)
+        self.refresh()
+        text, dim, _stale, _align, _tint = self.model.data(self.cell(2, COLUMN_X), PAINT_ROLE)
+        self.assertTrue(dim)
+        self.assertEqual(self.model.data(self.cell(2, COLUMN_ID), COLOR_ROLE), "#7f8794")
+        self.assertFalse(self.model.data(self.cell(1, COLUMN_X), PAINT_ROLE)[1], "another ROI is not greyed")
+        self.assertIn("Ignored", self.model.data(self.cell(2, COLUMN_ID), Qt.ItemDataRole.ToolTipRole))
+
     def test_the_group_menu_offers_the_moves_that_would_change_something(self) -> None:
         self._three_groups()
         def move(group_id):

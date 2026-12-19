@@ -456,6 +456,20 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.panel._draw_overlays()
         self.assertEqual(self._points(self._default_color()), _CIRCLE_POINTS)
 
+    def test_an_ignored_roi_is_drawn_grey_whatever_its_own_colour_and_stays_on_the_image(self) -> None:
+        self._load()
+        self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
+        self.roi_toolbox.set_roi_colors((1,), "#ff0000")
+        self.panel._draw_overlays()
+        self.assertEqual(self._points("#ff0000"), _CIRCLE_POINTS)
+        self.roi_toolbox.set_roi_ignored([1], True)
+        self.panel._draw_overlays()
+        self.assertEqual(self._points("#7f8794"), _CIRCLE_POINTS, "greyed, geometry still drawn")
+        self.assertEqual(self._points("#ff0000"), 0)
+        undo_manager.undo()
+        self.panel._draw_overlays()
+        self.assertEqual(self._points("#ff0000"), _CIRCLE_POINTS)
+
     def test_recolouring_leaves_no_leftover_colours_behind(self) -> None:
         self._load()
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)

@@ -146,6 +146,13 @@ class UnifyTest(unittest.TestCase):
         self.assertEqual((merged[1].start_unix_ms, merged[1].end_unix_ms), (24_000, 46_000))  # s2 now runs to the end of s3 (36 s + 10 s), the gap between them absorbed
         self.assertEqual((merged[3].start_unix_ms, merged[3].end_unix_ms), (60_000, 82_000))  # s5 now runs to the end of s6
 
+    def test_unify_groups_name_the_step_that_stays_and_the_steps_it_takes_in_by_reference(self) -> None:
+        steps = self._seven()
+        refs = [s.ref for s in steps]
+        self.assertEqual(edits.unify_groups(steps, [5, 1, 4, 2]), [(refs[1], (refs[2],)), (refs[4], (refs[5],))])
+        self.assertEqual(edits.unify_groups(steps, [0, 1, 2]), [(refs[0], (refs[1], refs[2]))])
+        self.assertEqual(edits.unify_groups(steps, [0, 2, 4]), [])  # nothing follows anything: nothing is taken in
+
     def test_a_selected_step_with_no_selected_neighbour_is_left_alone(self) -> None:
         steps = self._seven()
         self.assertEqual(edits.unify_runs(steps, [0, 1, 3, 6]), [[0, 1]])

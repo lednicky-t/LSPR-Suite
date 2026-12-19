@@ -53,11 +53,13 @@ try:
         DESELECT_AREA,
         FIT_CIRCLE,
         FIT_RECTANGLE,
+        IGNORE,
         LINK,
         MAKE_REFERENCE,
         MAKE_SAMPLE,
         RIM_TO_REFERENCE,
         TURN_RIM_OFF,
+        UNIGNORE,
         UNLINK,
         RoiMenuChoice,
     )
@@ -286,6 +288,24 @@ class Phase3UiTest(unittest.TestCase):
             back = rz.rasterize_sample(roi, plane.shape, affine)  # what the new ROI measures at the frame it was selected on
         overlap = float((back & plane).sum()) / float((back | plane).sum())
         self.assertGreater(overlap, 0.9, "the ROI must cover the pixels that were selected, within the nearest-neighbour rounding of the warp")
+
+    # -- Ignore ROI (2026-12-19) -------------------------------------------------------------
+
+    def test_ignore_and_stop_ignoring_act_on_the_selection_and_undo_in_one_step(self) -> None:
+        self.selection.set_roi_selection({1, 2})
+        self.right_click(20.0, 20.0, RoiMenuChoice(IGNORE))
+        self.assertEqual([self.roi(i).ignored for i in (1, 2, 3)], [True, True, False])
+        self.right_click(20.0, 20.0, RoiMenuChoice(UNIGNORE))
+        self.assertEqual([self.roi(i).ignored for i in (1, 2, 3)], [False, False, False])
+        undo_manager.undo()
+        self.assertEqual([self.roi(i).ignored for i in (1, 2, 3)], [True, True, False])
+
+    def test_ignoring_only_references_says_so_in_the_status_bar(self) -> None:
+        self.selection.set_roi_selection({1})
+        self.right_click(20.0, 20.0, RoiMenuChoice(MAKE_REFERENCE))
+        self.right_click(20.0, 20.0, RoiMenuChoice(IGNORE))
+        self.assertFalse(self.roi(1).ignored)
+        self.assertIn("only sample ROIs can be ignored", self.panel._tool_status)
 
     # -- Make this ROI / Link / Unlink -------------------------------------------------------
 
@@ -600,6 +620,18 @@ class ContextMenuTest(unittest.TestCase):
                 any_selected_grouped=kwargs.pop("any_selected_grouped", False), can_add=kwargs.pop("can_add", True), **kwargs,
             )
         return built[0], parent
+
+    def test_the_menu_offers_ignore_and_stop_ignoring_only_while_they_apply(self) -> None:
+        menu, parent = self._build(selected_count=2, selected_roles=(2, 0), can_ignore=2, can_stop_ignoring=0)
+        self.assertIn("Ignore 2 ROIs", self._texts(menu))
+        self.assertFalse([t for t in self._texts(menu) if t.startswith("Stop ignoring")])
+        menu, parent = self._build(selected_count=2, selected_roles=(2, 0), can_ignore=1, can_stop_ignoring=1)
+        self.assertIn("Ignore ROI", self._texts(menu))
+        self.assertIn("Stop ignoring ROI", self._texts(menu))
+        self.assertFalse(self._entry(menu, "Ignore ROI").icon().isNull())
+        menu, parent = self._build(selected_count=1, selected_roles=(0, 1))
+        self.assertFalse([t for t in self._texts(menu) if "gnor" in t])
+        del parent
 
     @staticmethod
     def _texts(menu) -> list[str]:

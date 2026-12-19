@@ -48,7 +48,7 @@ def snapshot(toolbox: RoiToolbox) -> tuple:
     rois = tuple(
         (
             roi.area_roi_id, roi.center_x, roi.center_y, repr(roi.shape), roi.border, roi.role, tuple(roi.reference_roi_ids), roi.array_id,
-            roi.sample_color_hex, roi.label, repr(roi.timeline),
+            roi.sample_color_hex, roi.label, repr(roi.timeline), roi.ignored,
         )
         for roi in toolbox.rois()
     )
@@ -245,6 +245,7 @@ class RandomWalkTest(RoiIdTestCase):
             ("role", lambda: t.set_roi_role(some(), rng.choice(("sample", "reference")))),
             ("link", link),
             ("unlink", lambda: t.unlink_references([i for i in some() if t.roi_by_id(i).role == "sample"] or [])),
+            ("ignore", lambda: t.set_roi_ignored(some(), rng.choice((True, False)))),
             ("rim_off", lambda: t.turn_rim_off(some())),
             ("add_rim", lambda: t.add_rim(some())),
             ("move", lambda: t.translate_rois(some(), 3.0, -2.0)),

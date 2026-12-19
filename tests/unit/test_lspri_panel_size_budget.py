@@ -39,7 +39,9 @@ BUDGETS = (
     # Measured 2026-11-25: 2,399 lines, 108 methods (1,748 lines on 2026-11-02). Raised on purpose the same day to 2,500 / 113 for the array finder's command
     # (`place_found_array`) plus the helpers it shares with `stamp_array` (`_next_array_slot`, `_commit_array_plan`: stamp_array's undo code moved there, not copied).
     # Lowered 2026-11-25 to 2,320 / 113: the old Array group's commands (`detect_rois`, `place_array`, `refine_rois`) were removed with it (2,249 lines, 110 methods).
-    Budget("roi/toolbox.py", 2320, "RoiToolbox", 113,
+    # Raised on purpose 2026-12-19 to 2,320 / 114 for one command, `set_roi_ignored` (Ignore ROI: the undo step and the signal stay here; which ROIs it
+    # changes, its label and the group filter are in roi/ignoring.py).
+    Budget("roi/toolbox.py", 2320, "RoiToolbox", 114,
            "a pure helper module under roi/ or domain/ that the toolbox calls (the toolbox keeps the command, undo and signal)"),
     # Measured 2026-11-25: 2,483 lines, 47 top-level functions (1,983 lines on 2026-11-02). Lowered 2026-11-30 to 2,545 / 48: the Keyboard shortcuts
     # wiring moved to panels/help_menu.py (2,533 lines, 48 functions). Lowered 2026-12-17 to 1,645 / 31 after the whole-file audit

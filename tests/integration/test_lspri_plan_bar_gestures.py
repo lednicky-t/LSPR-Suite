@@ -888,6 +888,28 @@ class PlanBarActionsTest(unittest.TestCase):
         self.assertEqual(self._bounds(), [(10_000, 30_000), (30_000, 50_000)])
         self.assertFalse(undo_manager.can_undo)
 
+    def test_unify_hands_the_baseline_anchor_mark_to_the_step_that_stays_in_the_same_undo_step(self) -> None:
+        from lspr_imaging_app.analysis.settings_module import AnalysisSettingsModule
+        from lspr_imaging_app.panels.sensorgram.baseline_controls import DriftBaselineControls
+
+        self._follow_the_module()
+        settings = AnalysisSettingsModule()
+        controls = DriftBaselineControls(self.plot, settings, lambda: ())
+        self.actions.anchor_handover = controls.hand_over_anchor_steps
+        first, second = (step.ref for step in self.module.steps())
+        controls.set_anchor_steps([second], True)  # only the second step was an anchor
+        self.plot.plan_bar().select_many((0, 1), anchor=0)
+        _menu, actions = self._actions_of(0)
+        actions["Unify selected steps"].trigger()
+        self.assertEqual(set(settings.statistics_settings().baseline_anchor_steps), {first, second})  # the step that stays took the mark; the removed one's stays too
+        undo_manager.undo()  # one undo step: the steps and the marks come back together
+        self.assertEqual(len(self.module.steps()), 2)
+        self.assertEqual(settings.statistics_settings().baseline_anchor_steps, (second,))
+        self.assertFalse(undo_manager.can_undo)
+        undo_manager.redo()
+        self.assertEqual(set(settings.statistics_settings().baseline_anchor_steps), {first, second})
+        self.assertEqual(len(self.module.steps()), 1)
+
     def _use_as(self, index, pair_title, role):
         """The check-mark action 'Use as' > `pair_title` > `role` of the menu of step `index` (the menu is kept alive in `self._menus`)."""
         menu = self.actions.build_menu(index)
