@@ -91,6 +91,16 @@ class BulkPlotWindowTest(unittest.TestCase):
         self.assertGreater(vb.viewRange()[0][0], 1.0)
         self.assertLess(vb.viewRange()[0][1], 1.5)
 
+    def test_every_line_is_drawn_there_is_no_cap(self) -> None:
+        """Until 2026-12-19 only the first 12 lines were drawn (and the rest named in the status line)."""
+        w = self.window
+        w.set_steps(_steps(), 589.3)
+        w.set_lines([BulkLine(f"ROI {i}", "#4e79a7", _numbers(0.1 * i)) for i in range(30)], y_label="Peak position (nm)")
+        w.show()
+        self.assertEqual(len(w._legend.items), 30)
+        self.assertEqual(len(self._items(pg.FillBetweenItem)), 30)
+        self.assertEqual(w.status.text(), "")
+
     def test_point_size_control_redraws_and_is_remembered(self) -> None:
         store = UiStateStore({})
         w = self.window

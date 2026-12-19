@@ -27,7 +27,8 @@ from lspr_imaging_app.panels.ui_state import UiStateStore
 from lspr_imaging_app.storage.session_carry import ExportTransform
 from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_image_array, load_ome_zarr_dataset
 from lspr_imaging_app.panels.image.export_tab import ExportTab
-from lspr_imaging_app.panels.image.range_controls import add_range_actions
+from lspr_imaging_app.panels.image.data_axis_slider import AxisWindow
+from lspr_imaging_app.panels.image.range_controls import add_range_actions, padded_bounds
 from lspr_imaging_app.selection.cube_display_module import MODE_TIME, parse_elapsed_seconds
 from lspr_imaging_app.selection.frame_range import export_axes, index_limits
 
@@ -51,6 +52,34 @@ class FrameRangeTests(unittest.TestCase):
         self.assertEqual(export_axes(cubes, wavelengths, (1, 2), (500.0, 550.0), always=[0.0], skip_cubes=[2], skip_wavelengths=[500.0]),
                          ([1], [0.0, 550.0]))
         self.assertEqual(export_axes(cubes, wavelengths, (2, 2), None, skip_cubes=[2])[0], [])
+
+
+class SliderMarginTests(unittest.TestCase):
+    def test_the_margin_while_the_panel_is_open_is_a_share_of_the_range_and_at_least_two_ticks(self) -> None:
+        values = [float(v) for v in range(60)]
+        self.assertEqual(padded_bounds(values, (10.0, 20.0)), (8.0, 22.0))  # 11 ticks: 15 % rounds to 2
+        self.assertEqual(padded_bounds(values, (10.0, 49.0)), (4.0, 55.0))  # 40 ticks: 6
+        self.assertEqual(padded_bounds(values, (1.0, 2.0)), (0.0, 4.0))  # not past the first tick
+        self.assertEqual(padded_bounds(values, (58.0, 59.0)), (56.0, 59.0))
+        self.assertIsNone(padded_bounds(values, None))
+        self.assertEqual(padded_bounds(values, (0.0, 59.0)), (0.0, 59.0))  # everything: nothing to limit
+
+    def test_new_limits_wait_for_the_mouse_button_so_the_axis_does_not_move_under_the_pointer(self) -> None:
+        window = AxisWindow()
+        window.set_count(60)
+        window.set_limits((10, 20))
+        self.assertEqual(window.view(), (10.0, 20.0))
+        owner = object()
+        window.hold(owner)  # the button goes down on the slider
+        window.set_limits((7, 33))
+        self.assertEqual(window.view(), (10.0, 20.0))
+        self.assertEqual(window.limits(), (10, 20))
+        window.release(owner)
+        self.assertEqual((window.view(), window.limits()), ((7.0, 33.0), (7, 33)))
+        window.hold(owner)
+        window.set_limits((7, 33))  # asked again with the same limits, nothing pending changes anything
+        window.release(owner)
+        self.assertEqual(window.view(), (7.0, 33.0))
 
 
 class TimeTextTests(unittest.TestCase):
@@ -286,14 +315,16 @@ class RangePanelTests(unittest.TestCase):
             menu = QMenu()
             self.addCleanup(menu.deleteLater)
             add_range_actions(menu, self.panel, self.cube_slider)
-            return {a.text(): a for a in menu.actions() if not a.isSeparator()}
+            submenus = [a.menu() for a in menu.actions() if a.menu() is not None]
+            self.assertEqual([m.title() for m in submenus], ["Range"] if submenus else [])  # one "Range" entry, the commands under it
+            return {a.text(): a for m in submenus for a in m.actions()}
 
         self.selection.set_cube(0)
-        self.assertEqual(list(entries()), ["Range ends here (cube 0)"])  # "starts here" at the first cube would change nothing
+        self.assertEqual(list(entries()), ["End here (cube 0)"])  # "start here" at the first cube would change nothing
         self.selection.set_cube(2)
-        entries()["Range starts here (cube 2)"].trigger()
+        entries()["Start here (cube 2)"].trigger()
         self.selection.set_cube(4)
-        entries()["Range ends here (cube 4)"].trigger()
+        entries()["End here (cube 4)"].trigger()
         self.assertEqual(self.selection.cube_range(), (2, 4))
         self.assertTrue(all(not a.icon().isNull() for a in entries().values()))
         entries()["All cubes in the range"].trigger()
@@ -307,7 +338,8 @@ class RangePanelTests(unittest.TestCase):
         self.selection.set_cube(2)
         with mock.patch.object(self.panel._cube_display, "label_for", side_effect=lambda cube: f"0:0{cube}:00"):  # start-time mode
             add_range_actions(menu, self.panel, self.cube_slider)
-        self.assertIn("Range starts here (0:02:00)", [a.text() for a in menu.actions()])
+        submenu = next(a.menu() for a in menu.actions() if a.menu() is not None)
+        self.assertIn("Start here (0:02:00)", [a.text() for a in submenu.actions()])
 
     def test_another_dataset_starts_with_everything_new_metadata_keeps_the_range(self) -> None:
         self.selection.set_cube_range((1, 3))

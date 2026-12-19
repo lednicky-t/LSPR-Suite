@@ -242,6 +242,23 @@ class LblPlotTest(unittest.TestCase):
         self.assertEqual(plot.export_data().info["shift_shown"], "cycle")
         plot.deleteLater()
 
+    def test_every_line_is_drawn_there_is_no_cap(self) -> None:
+        """Until 2026-12-19 only the first 12 lines were drawn (and the rest named in the status line)."""
+        from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine
+        from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow, LblStep
+
+        plot = LblPlotWindow()
+        plot.set_steps([LblStep(REFS[0], 1, "H2O"), LblStep(REFS[1], 2, "PAH"), LblStep(REFS[2], 3, "H2O")])
+        lines = [
+            BulkLine(f"ROI {i}", "#38bdf8", st.RowNumbers(refs=REFS[:3], n=np.full(3, 25), mean=np.array([100.0, 110.0 + i, 125.0]), sd=np.full(3, 0.5)))
+            for i in range(30)
+        ]
+        plot.set_lines(lines, y_label="Δλ (nm)")
+        plot.redraw()
+        self.assertEqual(plot.status.text(), "")
+        self.assertEqual(len(plot.export_data().tables["lbl_points"].rows), 90)  # 30 lines x 3 cycles
+        plot.deleteLater()
+
     def test_fewer_than_two_cycles_says_what_to_do(self) -> None:
         from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow
 

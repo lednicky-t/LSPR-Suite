@@ -16,9 +16,9 @@ import numpy as np
 
 from tests.integration.test_lspri_step_table import StepTableBase, _pump
 
-from lspr_imaging_app.analysis.signal_map import NO_VALUE_HEX, PER_GROUP, SHOW_CUBE, SHOW_SNR, SHOW_STEP, full_range
+from lspr_imaging_app.analysis.signal_map import NO_VALUE_HEX, PER_GROUP, SHOW_BULK, SHOW_CUBE, SHOW_SNR, SHOW_STEP, TABLE_SHOW_OP, full_range
 from lspr_imaging_app.domain.roi_shapes import Border, Circle
-from lspr_imaging_app.analysis.step_table import OP_DIFFERENCE, compare_values
+from lspr_imaging_app.analysis.step_table import OP_BULK, OP_DIFFERENCE, compare_values
 from lspr_imaging_app.panels.image.roi_overlay import RoiOverlay
 from lspr_imaging_app.panels.image.signal_map_display import SignalMapDisplay
 from lspr_imaging_app.panels.image.signal_map_group import SignalMapGroup
@@ -102,6 +102,37 @@ class SignalMapTest(StepTableBase):
         self.assertTrue(self.map.calculate())
         self._settle()
         self.assertTrue(all(math.isfinite(v) for v in self.map.view().values.values()))
+
+    def test_s_bulk_is_the_tables_own_column_and_follows_it(self) -> None:
+        """Show: S_bulk reads the ROI table's S_bulk cell (no second fit), per ROI and by group; without the column or any refractive index the map says what to do."""
+        self.map.set_show(SHOW_BULK)
+        self.map.set_enabled(True)
+        self.assertIn("no S_bulk column", self.map.status())  # the table has none yet
+        self.assertIsNone(self.table.compare_ref(OP_BULK))
+        from lspr_imaging_app.plan.refractive_index import RiTable, SolutionRi
+
+        self.m.experiment_plan.add_to_bulk([0, 1])
+        self.table.set_bulk_shown(True)
+        self._settle()
+        self.assertIn("refractive index", self.map.status())  # the column exists, no RI table yet
+        self.m.experiment_plan.restore_ri_table(RiTable("RIs.txt", "0" * 64, "2026-12-19T00:00:00+00:00", 589.3, (SolutionRi("H2O", 1.333, None), SolutionRi("10perEG", 1.34531, None))))
+        self.assertTrue(self.map.calculate())
+        self._settle()
+        ref = self.table.compare_ref(OP_BULK)
+        view = self.map.view()
+        self.assertEqual((view.title, view.unit), ("S_bulk", "nm/RIU"))
+        for roi in (1, 2):
+            cell = self.table.roi_cell(roi, ref)
+            self.assertTrue(math.isfinite(cell.mean))
+            self.assertEqual(view.values[roi], cell.mean)  # the table's number, as it is
+            self.assertEqual(view.spreads[roi], cell.sd)
+        self.map.set_per(PER_GROUP)
+        self._settle()
+        self.assertEqual(set(view.values), set(self.map.view().values))
+        self.table.set_bulk_shown(False)  # the column goes: the map says so instead of showing old numbers
+        self._settle()
+        self.assertTrue(all(c == NO_VALUE_HEX for c in self.map.view().colors.values()))
+        self.assertIn("no S_bulk column", self.map.status())
 
     def test_the_export_writes_one_row_per_roi(self) -> None:
         from lspr_imaging_app.analysis.signal_map import signal_map_table
@@ -228,6 +259,25 @@ class SignalMapDrawingTest(unittest.TestCase):
         self.assertFalse(group.refresh_button.isEnabled())  # off: nothing to refresh
         group.map_button.setChecked(True)
         self.assertTrue(group.refresh_button.isEnabled())
+        group.deleteLater()
+
+    def test_the_show_list_offers_a_table_column_only_while_the_table_has_it(self) -> None:
+        group = SignalMapGroup()
+        fixed = group.show_combo.count()
+        seen: list[str] = []
+        group.show_changed.connect(seen.append)
+        group.set_table_shows([SHOW_BULK])
+        self.assertEqual(group.show_combo.count(), fixed + 1)
+        self.assertEqual(group.show_combo.itemData(fixed), SHOW_BULK)
+        group.set_table_shows([SHOW_BULK])  # the same list: nothing changes
+        self.assertEqual((group.show_combo.count(), seen), (fixed + 1, []))
+        group.show_combo.setCurrentIndex(fixed)
+        self.assertFalse(group.pair_combo.isEnabled())  # S_bulk has no pair
+        group.set_table_shows([])  # the column was removed from the table: back to the default, once
+        self.assertEqual((group.show_combo.count(), group.show_key()), (fixed, "shift"))
+        self.assertEqual(seen, [SHOW_BULK, "shift"])
+        self.assertTrue(group.pair_combo.isEnabled())
+        self.assertIn(SHOW_BULK, TABLE_SHOW_OP)
         group.deleteLater()
 
     def test_the_legend_says_which_part_was_clicked(self) -> None:
