@@ -1540,6 +1540,45 @@ class DragAndDropTest(_PanelCase):
         self.panel._on_roi_dropped([1], DropTarget("header", "group_404"))
         self.assertIn("group_404", self.footer())
 
+class ShowFilterPanelTest(_PanelCase):
+    """The Show filter through the real panel (2026-12-19; the rule and the selection are in `test_lspri_roi_view_filter.py`)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from lspr_imaging_app.app_wiring.hidden_rois import connect_hidden_roi_resolver
+
+        connect_hidden_roi_resolver(self.toolbox, self.selection)
+        self.toolbox.set_roi_role([4, 5], "reference")
+        self.refresh()
+
+    def test_switching_references_off_takes_their_rows_and_their_selection_away(self) -> None:
+        self.selection.set_roi_selection({1, 4})
+        self.selection.set_hidden_roi_types({"reference"})
+        self.refresh()
+        self.assertEqual(self.model.ordered_roi_ids(), [1, 2, 3])
+        self.assertEqual(self.selection.selected_roi_ids(), frozenset({1}))
+        self.assertTrue(self.panel._filter_toggle.isChecked())
+        self.selection.set_hidden_roi_types(set())
+        self.refresh()
+        self.assertEqual(self.model.ordered_roi_ids(), [1, 2, 3, 4, 5])
+
+    def test_an_edit_that_gives_a_selected_roi_a_hidden_type_does_not_leave_it_selected_unseen(self) -> None:
+        self.selection.set_hidden_roi_types({"reference"})
+        self.selection.set_roi_selection({1})
+        self.toolbox.set_roi_role([1], "reference")
+        self.refresh()
+        self.assertEqual(self.model.ordered_roi_ids(), [2, 3])
+        self.assertEqual(self.selection.selected_roi_ids(), frozenset())
+
+    def test_select_all_in_the_table_skips_the_hidden_rois_and_says_so(self) -> None:
+        self.selection.set_hidden_roi_types({"reference"})
+        self.refresh()
+        self.messages.clear()
+        self.selection.set_roi_selection({1, 2, 3, 4, 5})
+        self.assertEqual(self.selection.selected_roi_ids(), frozenset({1, 2, 3}))
+        self.assertTrue(any("2 ROIs hidden by the Show filter" in message for message in self.messages))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1572,7 +1611,8 @@ class ViewModeTest(_PanelCase):
         layout = self.panel.layout().itemAt(0).layout()
         widgets = [w for w in (layout.itemAt(i).widget() for i in range(layout.count())) if w is not None]  # (spacers have no widget)
         self.assertEqual(widgets[widgets.index(self.panel._down_button) + 1], self.panel._lock_toggle, "the selection lock is right behind the move buttons")
-        self.assertEqual(widgets[widgets.index(self.panel._lock_toggle) + 1], self.panel._view_toggle)
+        self.assertEqual(widgets[widgets.index(self.panel._lock_toggle) + 1], self.panel._filter_toggle, "the Show filter button is next to the lock")
+        self.assertEqual(widgets[widgets.index(self.panel._filter_toggle) + 1], self.panel._view_toggle)
         for gone in ("_group_button", "_ungroup_button", "_color_button", "_delete_button"):
             self.assertFalse(hasattr(self.panel, gone), f"{gone}: Group / Ungroup, colour and Delete are in the right-click menu, not in the toolbar")
         self.assertTrue(button.isChecked())  # Geometry is the default

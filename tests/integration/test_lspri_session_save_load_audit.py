@@ -576,6 +576,7 @@ class EveryFieldRoundTripsTest(unittest.TestCase):
             "selected_wavelength": 550.0,
             "selected_roi_ids": (1,),
             "selection_locked": True,
+            "hidden_roi_types": ("circle", "reference"),  # schema 1.25 (sorted on save)
             "frame_roles": FrameRolesState(dark_wavelength_nm=400.0, ignored_cubes=(2,)),
             "mask_pointers": MaskPointersState(),  # its own round trip with events: test_lspri_mask_pointers.py
             "plan_edits": PlanEditsState(edits=(PlanEdit(step=1, measured_start_unix_ms=10_000, measured_label="a", label="Water"),)),
