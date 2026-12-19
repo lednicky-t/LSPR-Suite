@@ -176,7 +176,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as plain:
             self.image_panel._interaction._context_menu([], scene)
         plain_labels = [label for label, _enabled in plain.call_args.args[1]]
-        self.assertEqual(plain_labels[-3:], ["Invert selection", "Deselect", "Mask"])
+        self.assertEqual(plain_labels[-4:], ["Invert selection", "Deselect", "Mask", "Export image with overlays..."])  # the export follows the Mask entries (2026-12-19)
 
     def test_the_armed_tools_right_click_menu_offers_add_roi_from_the_selection_only_with_a_selection(self) -> None:
         """2026-11-19 (maintainer): an armed selection tool's menu offers Add ROI > Current selection, as the ROIs tab's menu does."""

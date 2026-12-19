@@ -568,8 +568,11 @@ class RoiGesturesTest(unittest.TestCase):
 
     def test_right_click_off_the_rois_tab_opens_no_roi_menu(self) -> None:
         self.panel._tool_ribbon.set_category("Mask")
-        menu = self.right_click(40.0, 30.0, None)
+        with mock.patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as tool_menu:
+            menu = self.right_click(40.0, 30.0, None)
         menu.assert_not_called()
+        # the Mask tab's own menu opens instead, and over an image it always holds "Export image with overlays..." (2026-12-19)
+        self.assertIn("Export image with overlays...", [label for label, _on in tool_menu.call_args.args[1]])
 
     def test_the_canvas_tool_icons_are_gone_from_the_rois_tab(self) -> None:
         self.assertFalse(hasattr(self.panel, "_canvas_tools"))
