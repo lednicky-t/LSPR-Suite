@@ -28,6 +28,7 @@ from lspr_imaging_app.storage.session_carry import ExportTransform
 from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_image_array, load_ome_zarr_dataset
 from lspr_imaging_app.panels.image.export_tab import ExportTab
 from lspr_imaging_app.panels.image.range_controls import add_range_actions
+from lspr_imaging_app.selection.cube_display_module import MODE_TIME, parse_elapsed_seconds
 from lspr_imaging_app.selection.frame_range import export_axes, index_limits
 
 
@@ -50,6 +51,77 @@ class FrameRangeTests(unittest.TestCase):
         self.assertEqual(export_axes(cubes, wavelengths, (1, 2), (500.0, 550.0), always=[0.0], skip_cubes=[2], skip_wavelengths=[500.0]),
                          ([1], [0.0, 550.0]))
         self.assertEqual(export_axes(cubes, wavelengths, (2, 2), None, skip_cubes=[2])[0], [])
+
+
+class TimeTextTests(unittest.TestCase):
+    def test_a_typed_time_is_read_the_way_it_is_written(self) -> None:
+        for text, seconds in (("1:23:45", 5025.0), ("23:45", 1425.0), ("45", 45.0), ("1:05.5", 65.5), ("1:05,5", 65.5), (" 0:00 ", 0.0), ("-0:30", -30.0)):
+            self.assertEqual(parse_elapsed_seconds(text), seconds, text)
+        for text in ("", ":", "1::2", "1:2:3:4", "a", "1:xx", "1.5:30", "--1"):
+            self.assertIsNone(parse_elapsed_seconds(text), text)
+
+
+class PlotFollowsRangeTests(unittest.TestCase):
+    """The Sensorgram and the Spectra open their view on the Range; what is drawn and computed does not change."""
+
+    def test_the_spectra_y_range_fits_only_the_points_inside_the_wavelength_range(self) -> None:
+        from types import SimpleNamespace
+
+        from lspr_imaging_app.panels.spectra.plot import visible_y_range
+
+        spectrum = SimpleNamespace(
+            wavelengths_nm=np.array([500.0, 550.0, 600.0, 650.0]), values=np.array([9.0, 1.0, 2.0, -7.0]), errors=np.array([0.1, 0.5, np.nan, 0.1]),
+            fit_wavelengths_nm=np.array([550.0, 600.0]), fit_values=np.array([0.5, 2.5]),
+        )
+        entries = [("a", "#ffffff", spectrum)]
+        self.assertEqual(visible_y_range(entries, (540.0, 610.0), error_bars=False), (0.5, 2.5))
+        self.assertEqual(visible_y_range(entries, (540.0, 610.0), error_bars=True), (0.5, 2.5))  # 1 - 0.5 = 0.5 too: the bar is drawn
+        self.assertEqual(visible_y_range(entries, (500.0, 650.0), error_bars=False), (-7.0, 9.0))
+        self.assertIsNone(visible_y_range(entries, (700.0, 800.0), error_bars=False))
+
+    def test_the_spectra_plot_opens_on_the_range_in_nm_and_in_ev(self) -> None:
+        from types import SimpleNamespace
+
+        from lspr_imaging_app.panels.spectra.plot import SpectraPlot
+
+        spectrum = SimpleNamespace(
+            roi_id=1, wavelengths_nm=np.array([500.0, 550.0, 600.0, 650.0]), values=np.array([9.0, 1.0, 2.0, -7.0]), errors=np.zeros(4),
+            fit_wavelengths_nm=None, fit_values=None, metric_wavelength_nm=None, metric_value=None,
+        )
+        plot = SpectraPlot()
+        plot.show_spectra([("a", "#ffffff", spectrum)], error_bars=False)
+        self.assertGreater(plot.plot_item().getViewBox().viewRange()[1][1], 8.0)  # everything
+        plot.set_view_range_nm((540.0, 610.0))
+        (x_low, x_high), (y_low, y_high) = plot.plot_item().getViewBox().viewRange()
+        self.assertAlmostEqual(x_low, 540.0 - 0.02 * 70.0, places=6)
+        self.assertAlmostEqual(x_high, 610.0 + 0.02 * 70.0, places=6)
+        self.assertTrue(0.0 < y_low < 1.0 and 2.0 < y_high < 3.0)
+        plot.set_x_unit("ev")
+        (x_low, x_high), _y = plot.plot_item().getViewBox().viewRange()
+        self.assertTrue(1.9 < x_low < 2.1 and 2.2 < x_high < 2.4)  # 610 nm = 2.03 eV, 540 nm = 2.30 eV
+        plot.set_view_range_nm(None)
+        self.assertGreater(plot.plot_item().getViewBox().viewRange()[1][1], 8.0)
+
+    def test_the_sensorgram_opens_on_the_range_unless_the_plot_menu_pins_the_x_axis(self) -> None:
+        from dataclasses import replace
+
+        from lspr_imaging_app.domain.plot_axes import AxisOptions, PlotAxes
+        from lspr_imaging_app.panels.sensorgram.plot import SensorgramPlot
+
+        plot = SensorgramPlot()
+        plot.resize(600, 400)
+        plot.set_view_x_provider(lambda: (20.0, 40.0))
+        plot._autoscale()
+        x_low, x_high = plot._item.getViewBox().viewRange()[0]
+        self.assertTrue(19.0 < x_low < 20.0 and 40.0 < x_high < 41.0, (x_low, x_high))
+        pinned = PlotAxes(x=AxisOptions(low=0.0, high=100.0))
+        plot._styler.set_axes(pinned)
+        plot._autoscale()
+        self.assertEqual(tuple(round(v, 6) for v in plot._item.getViewBox().viewRange()[0]), (0.0, 100.0))  # what was typed wins
+        plot._styler.set_axes(replace(pinned, x=AxisOptions()))
+        plot.set_view_x_provider(None)
+        plot._autoscale()
+        self.assertNotEqual(tuple(round(v) for v in plot._item.getViewBox().viewRange()[0]), (20, 40))
 
 
 class RangePanelTests(unittest.TestCase):
@@ -127,6 +199,87 @@ class RangePanelTests(unittest.TestCase):
         wavelengths.low.lineEdit().setText("548")  # typed: the nearest wavelength there is
         wavelengths.low.interpretText()
         self.assertEqual(self.selection.wavelength_range(), (550.0, 650.0))
+
+    def test_the_panel_stays_open_for_the_slider_and_the_slider_writes_into_the_entered_box(self) -> None:
+        button = self.panel._slider_ribbon.range_button
+        self.selection.set_cube_range((2, 4))
+        base._pump(0.2)
+        self.assertEqual(self.cube_slider.axis_window().view(), (2.0, 4.0))
+        button.click()
+        base._pump(0.1)
+        self.assertTrue(button.is_open())
+        self.assertEqual(self.cube_slider.axis_window().view(), (0.0, 5.0))  # the whole axis while the panel is open: a start can be dragged past the range
+        row = button.panel.cubes
+        self.assertEqual((row.low.chosen(), row.high.chosen()), (2, 4))
+        self.assertIsNone(button.panel.active())
+        self.selection.set_cube(5)  # no box entered yet: the slider writes nowhere
+        self.assertEqual(self.selection.cube_range(), (2, 4))
+        row.low.entered.emit()  # the box got the keyboard focus
+        self.assertIs(button.panel.active()[1], row.low)
+        self.assertEqual(self.selection.current_cube(), 2)  # entering moves the slider to its value
+        self.selection.set_cube(1)  # the slider moves: the box and the range follow
+        self.assertEqual((row.low.chosen(), self.selection.cube_range()), (1, (1, 4)))
+        self.assertEqual(self.selection.current_cube(), 1)
+        self._key(self.cube_slider, Qt.Key.Key_Left)
+        self.assertEqual((row.low.chosen(), self.selection.cube_range()), (0, (0, 4)))
+        self.selection.set_cube(5)  # past To: To goes along
+        self.assertEqual(self.selection.cube_range(), (5, 5))
+        self.assertEqual((row.low.chosen(), row.high.chosen()), (5, 5))
+        self.selection.set_wavelength(550.0)  # another axis: the wavelength boxes are not entered
+        self.assertIsNone(self.selection.wavelength_range())
+        wavelengths = button.panel.wavelengths
+        wavelengths.high.entered.emit()
+        self.selection.set_wavelength(600.0)
+        self.assertEqual(self.selection.wavelength_range(), (0.0, 600.0))
+        button.close_panel()  # the tick button, Esc and the icon all end here
+        base._pump(0.1)
+        self.assertFalse(button.is_open())
+        self.assertIsNone(button.panel.active())
+        self.selection.set_cube(3)  # closed: the slider does not write into a box any more
+        self.assertEqual(self.selection.cube_range(), (5, 5))
+
+    def test_the_panel_closes_with_its_tick_button_esc_and_the_icon(self) -> None:
+        button = self.panel._slider_ribbon.range_button
+        window = button._window
+        button.click()
+        self.assertTrue(window.isVisible())
+        window.ok_button.click()
+        self.assertFalse(window.isVisible())
+        button.click()
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        self.assertFalse(window.isVisible())
+        button.click()
+        button.click()
+        self.assertFalse(window.isVisible())
+
+    def test_the_cube_boxes_are_in_the_unit_the_cube_axis_shows(self) -> None:
+        button = self.panel._slider_ribbon.range_button
+        display, dataset = self.panel._cube_display, self.panel._dataset
+        with mock.patch.object(display, "effective_mode", return_value=MODE_TIME), mock.patch.object(
+            display, "label_for", side_effect=lambda cube: f"{int(cube) * 2}:00"
+        ), mock.patch.object(dataset, "cube_start_seconds", side_effect=lambda cube: float(cube) * 120.0), mock.patch.object(
+            display, "axis_title", return_value="Cube (t)"
+        ):
+            button.click()
+            base._pump(0.1)
+            row = button.panel.cubes
+            self.assertEqual(row.title.text(), "Cube (t)")
+            self.assertEqual((row.low.lineEdit().text(), row.high.lineEdit().text()), ("0:00", "10:00"))
+            row.low.lineEdit().setText("5:00")  # typed: the cube that starts nearest to it
+            row.low.interpretText()
+            self.assertEqual(self.selection.cube_range(), (2, 5))
+            row.high.lineEdit().setText("6:30")  # between 6:00 (cube 3) and 8:00 (cube 4): the nearer one
+            row.high.interpretText()
+            self.assertEqual(self.selection.cube_range(), (2, 3))
+            row.low.entered.emit()
+            self.selection.set_cube(1)
+            self.assertEqual((row.low.lineEdit().text(), self.selection.cube_range()), ("2:00", (1, 3)))
+            row.all_button.click()
+            self.assertEqual((row.low.lineEdit().text(), row.high.lineEdit().text()), ("0:00", "10:00"))  # "all" keeps the unit
+            button.close_panel()
+        button.click()  # back in cube numbers
+        self.assertEqual(button.panel.cubes.low.lineEdit().text(), "0")
+        button.close_panel()
 
     def test_the_slider_menu_offers_only_range_entries_that_change_something(self) -> None:
         def entries() -> dict:
