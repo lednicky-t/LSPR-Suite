@@ -16,7 +16,7 @@ import numpy as np
 
 from tests.integration.test_lspri_step_table import StepTableBase, _pump
 
-from lspr_imaging_app.analysis.signal_map import NO_VALUE_HEX, PER_GROUP, SHOW_BULK, SHOW_CUBE, SHOW_SNR, SHOW_STEP, TABLE_SHOW_OP, full_range
+from lspr_imaging_app.analysis.signal_map import LEGEND_DECIMALS_DEFAULT, LEGEND_DECIMALS_MAX, NO_VALUE_HEX, PER_GROUP, SHOW_BULK, SHOW_CUBE, SHOW_SNR, SHOW_STEP, TABLE_SHOW_OP, full_range
 from lspr_imaging_app.domain.roi_shapes import Border, Circle
 from lspr_imaging_app.analysis.step_table import OP_BULK, OP_DIFFERENCE, compare_values
 from lspr_imaging_app.panels.image.roi_overlay import RoiOverlay
@@ -25,6 +25,9 @@ from lspr_imaging_app.panels.image.signal_map_group import SignalMapGroup
 from lspr_imaging_app.selection.signal_map_module import SignalMapModule
 
 import pyqtgraph as pg
+from PyQt6.QtCore import QPoint, QPointF, Qt
+from PyQt6.QtGui import QFontMetricsF, QWheelEvent
+from PyQt6.QtWidgets import QApplication
 
 
 class SignalMapTest(StepTableBase):
@@ -227,11 +230,96 @@ class SignalMapDrawingTest(unittest.TestCase):
         self.assertEqual(self.display.colors(), {1: "#123456"})
         self.assertEqual(self.display.revision(), 3)
         self.assertTrue(self.display.legend.isVisible())
-        self.assertEqual(self.display.legend.labels(), ("Shift S1 − B1", "0.000", "0.500", "1.000 nm"))
+        self.assertEqual(self.display.legend.labels(), ("Shift S1 − B1", "0.00", "0.50", "1.00"))  # the unit is not on the number (it is in the title row)
+        self.assertEqual(self.display.legend.unit(), "nm")
         self.display.set_legend_visible(False)
         self.assertFalse(self.display.legend.isVisible())
         self.display.set_view(None)
         self.assertIsNone(self.display.colors())
+
+    def test_the_legends_decimals_are_the_users_and_stay_inside_the_range(self) -> None:
+        self.display.set_view(self.view)
+        legend = self.display.legend
+        self.assertEqual(legend.labels()[1:], ("0.00", "0.50", "1.00"))  # the default: two
+        self.display.set_legend_decimals(3)
+        self.assertEqual(legend.labels()[1:], ("0.000", "0.500", "1.000"))
+        self.display.set_legend_decimals(0)
+        self.assertEqual(legend.labels()[1:], ("0", "0", "1"))  # 0.5 rounds to even: it is the writing that changes, not the value
+        self.display.set_legend_decimals(99)
+        self.assertEqual(legend.labels()[3], f"{1.0:.{LEGEND_DECIMALS_MAX}f}")
+        self.assertEqual(self.view.decimals(), 3, "the hover text keeps the values' own decimals")
+
+    def test_the_unit_is_at_the_right_end_of_the_title_row_and_the_bar_has_the_whole_width(self) -> None:
+        self.widget.resize(600, 400)
+        self.display.set_view(self.view)
+        legend = self.display.legend
+        layout = legend._layout()
+        self.assertNotIn("nm", legend.labels()[3], "no unit on the high number")
+        self.assertAlmostEqual(layout["unit"].right(), layout["title"].right())  # right-aligned in the title's row
+        self.assertAlmostEqual(layout["unit"].top(), layout["title"].top())  # the same row
+        title_end = layout["title"].left() + QFontMetricsF(legend._title_font).horizontalAdvance(legend.labels()[0])
+        self.assertLess(title_end, layout["unit"].left(), "the unit does not overlap the title")
+        self.assertAlmostEqual(layout["bar"].left(), layout["title"].left())
+        self.assertAlmostEqual(layout["bar"].right(), layout["title"].right())
+        self.assertAlmostEqual(layout["text"].width(), layout["bar"].width())
+
+    def test_a_map_without_a_unit_has_no_unit_in_the_row(self) -> None:
+        from lspr_imaging_app.analysis.signal_map import SignalMapView
+
+        self.display.set_view(SignalMapView(5, {1: "#123456"}, {1: 0.5}, {1: 0.1}, {1: "ROI 1"}, "S/N", "", "viridis", 0.0, 1.0))
+        legend = self.display.legend
+        self.assertEqual(legend.unit(), "")
+        self.assertEqual(legend._layout()["unit"].width(), 0.0)
+
+    def test_the_three_numbers_never_overlap_however_many_decimals(self) -> None:
+        from lspr_imaging_app.analysis.signal_map import SignalMapView
+
+        self.display.set_view(SignalMapView(6, {1: "#123456"}, {1: 0.5}, {1: 0.1}, {1: "ROI 1"}, "Shift", "nm", "viridis", -123456.789123, 123456.789123))
+        self.display.set_legend_decimals(6)
+        legend = self.display.legend
+        layout = legend._layout()
+        _title, low, mid, high = legend.labels()
+        metrics = QFontMetricsF(legend._font)
+        bar = layout["bar"]
+        low_end = bar.left() + metrics.horizontalAdvance(low)
+        mid_start = bar.center().x() - metrics.horizontalAdvance(mid) / 2.0
+        mid_end = bar.center().x() + metrics.horizontalAdvance(mid) / 2.0
+        high_start = bar.right() - metrics.horizontalAdvance(high)
+        self.assertLess(low_end, mid_start)
+        self.assertLess(mid_end, high_start)
+        self.assertGreater(layout["chip"].width(), 150.0 + 12.0, "the chip grew to make room")
+
+    def test_the_settings_have_a_decimals_control_for_the_legend(self) -> None:
+        group = SignalMapGroup()
+        seen: list[int] = []
+        group.legend_decimals_changed.connect(seen.append)
+        stepper = group.decimals_stepper
+        self.assertTrue(group._menu.isAncestorOf(stepper), "it is in the settings menu")
+        self.assertEqual(group.legend_decimals(), LEGEND_DECIMALS_DEFAULT)
+        stepper.more.click()
+        self.assertEqual((group.legend_decimals(), seen), (LEGEND_DECIMALS_DEFAULT + 1, [LEGEND_DECIMALS_DEFAULT + 1]))
+        group.set_legend_decimals(0)
+        self.assertFalse(stepper.fewer.isEnabled(), "nothing below the least")
+        group.set_legend_decimals(99)
+        self.assertEqual(group.legend_decimals(), LEGEND_DECIMALS_MAX)
+        self.assertFalse(stepper.more.isEnabled(), "nothing above the most")
+        self.assertEqual(seen[-1], LEGEND_DECIMALS_MAX)
+        before = len(seen)
+        group.set_legend_decimals(LEGEND_DECIMALS_MAX)  # no change: nothing is announced
+        self.assertEqual(len(seen), before)
+        group.deleteLater()
+
+    def test_the_wheel_over_the_decimals_control_steps_it(self) -> None:
+        group = SignalMapGroup()
+        stepper = group.decimals_stepper
+        start = group.legend_decimals()
+        point = QPointF(3.0, 3.0)
+        for delta, expected in ((120, start + 1), (-120, start), (-120, start - 1)):
+            event = QWheelEvent(point, point, QPoint(0, 0), QPoint(0, delta), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                Qt.ScrollPhase.NoScrollPhase, False)
+            QApplication.sendEvent(stepper, event)
+            self.assertEqual(group.legend_decimals(), expected)
+        group.deleteLater()
 
     def test_the_overlay_draws_the_override_colours_and_keeps_its_own_for_the_rest(self) -> None:
         from lspr_imaging_app.domain.roi_model import AreaRoi

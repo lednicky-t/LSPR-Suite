@@ -19,6 +19,22 @@ if str(APP_SRC) not in sys.path:
 from lspr_imaging_app.analysis import signal_map as sm  # noqa: E402
 
 
+class LegendDecimalsTest(unittest.TestCase):
+    def test_a_saved_number_is_brought_inside_the_range_and_anything_else_gets_the_default(self) -> None:
+        self.assertEqual(sm.legend_decimals(3), 3)
+        self.assertEqual(sm.legend_decimals(3.9), 3)
+        self.assertEqual(sm.legend_decimals(-4), sm.LEGEND_DECIMALS_MIN)
+        self.assertEqual(sm.legend_decimals(99), sm.LEGEND_DECIMALS_MAX)
+        for junk in (None, "3", True, float("nan"), float("inf"), [2]):
+            self.assertEqual(sm.legend_decimals(junk), sm.LEGEND_DECIMALS_DEFAULT, junk)
+
+    def test_the_remembered_value_has_the_same_default_as_the_control(self) -> None:
+        from lspr_imaging_app.storage.ui_state_keys import HAND_WIRED_KEYS, SIGNAL_MAP_LEGEND_DECIMALS
+
+        self.assertEqual(SIGNAL_MAP_LEGEND_DECIMALS.default, sm.LEGEND_DECIMALS_DEFAULT)
+        self.assertIn(SIGNAL_MAP_LEGEND_DECIMALS, HAND_WIRED_KEYS)
+
+
 class ValueRangeTest(unittest.TestCase):
     def test_full_range_is_min_to_max_even_with_a_little_noise_below_zero(self) -> None:
         values = np.array([-0.05, 0.0, 3.0, np.nan, 7.0])
