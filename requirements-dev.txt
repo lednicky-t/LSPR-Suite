@@ -7,4 +7,4 @@ pytest-cov
 vulture
 import-linter
 mypy
-hypothesis>=6.100,<7
+hypothesis>=6.177.1,<7
