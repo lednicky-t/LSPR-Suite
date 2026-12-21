@@ -53,6 +53,8 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
     skip_if_lspri_rewrite_absent(exc)
     raise
 
+from unittest.mock import patch  # noqa: E402
+
 import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
 
@@ -147,6 +149,23 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         entries = [label for label, _enabled in menu.call_args.args[1]]
         self.assertIn("Deselect", entries)
         self.assertIn("Invert selection", entries)
+        self.assertFalse(self.area.has_selection())
+
+    def test_deselect_is_offered_outside_the_selection_too_without_invert(self) -> None:
+        """2026-12-21 (maintainer): a right-click outside the selection still offers Deselect (as Photoshop); Invert stays inside-only."""
+        from unittest.mock import patch
+
+        from PyQt6.QtCore import QPointF
+
+        self.area.set_rectangle(5, 5, 20, 20)
+        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(40.5, 40.5))
+        self.assertFalse(self.image_panel._interaction._point_in_selection(scene))
+        with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value="Deselect") as menu:
+            self.image_panel._interaction._context_menu([], scene)
+        entries = [label for label, _enabled in menu.call_args.args[1]]
+        self.assertIn("Deselect", entries)
+        self.assertNotIn("Invert selection", entries)
+        self.assertIn("Deselect", menu.call_args.kwargs["separate_before"])
         self.assertFalse(self.area.has_selection())
 
     def test_the_right_click_menu_keeps_invert_and_deselect_together_and_exit_tool_last(self) -> None:
@@ -250,8 +269,8 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
             def exec(self, *_args):  # noqa: A003 - Qt's name
                 add_roi = next(a for a in self.actions() if a.text() == ADD_ROI_SUBMENU)
                 current = next(a for a in add_roi.menu().actions() if a.text() == "Current selection")
-                shown.append([a.text() for a in current.menu().actions()])
-                return next(a for a in current.menu().actions() if a.text() == pick["text"])
+                shown.append([a.text() for a in current.menu().actions()])  # (with the keys: `shortcuts.show_key`)
+                return next(a for a in current.menu().actions() if a.text().split("\t")[0] == pick["text"])
 
         with mock.patch.object(context_menu, "QMenu", Spy):
             chosen = context_menu.show_tool_context_menu(
@@ -261,7 +280,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
             chosen_one = context_menu.show_tool_context_menu(
                 QWidget(), [(ADD_ROI_SUBMENU, True), ("Exit tool", True)], submenus={ADD_ROI_SUBMENU: fill_add_roi_from_selection}
             )
-        self.assertEqual(shown[0], ["All together as one ROI", "Separate blobs"])
+        self.assertEqual(shown[0], ["All together as one ROI\tCtrl+R", "Separate blobs\tCtrl+Shift+R"])
         self.assertEqual(chosen, ADD_SELECTION_BLOBS)
         self.assertEqual(chosen_one, ADD_SELECTION_ONE)
 
@@ -552,6 +571,91 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         _, mask, _scope = self.mask.resolve_mask_source(_FRAME)
         self.assertGreater(int(mask[5:25, 5:25].sum()), 100)  # left block grew
         np.testing.assert_array_equal(mask[35:55, 45:65], base[35:55, 45:65])  # right block untouched
+
+    def test_ctrl_m_keys_add_and_subtract_the_selection_and_convert_the_mask(self) -> None:
+        """2026-12-21 (maintainer): Ctrl+M adds the selection to the mask, Ctrl+Shift+M takes it out (the selection stays), Ctrl+Alt+M makes the
+        mask the selection by the mode button alone: the key's own Alt must not read as "subtract"."""
+        from unittest.mock import patch
+
+        from PyQt6.QtCore import Qt as QtCore_Qt
+
+        menu = self.image_panel._interaction._mask_menu
+        self.assertEqual(menu.add_action.shortcut().toString(), "Ctrl+M")
+        self.assertEqual(menu.subtract_action.shortcut().toString(), "Ctrl+Shift+M")
+        self.assertEqual(menu.to_selection_action.shortcut().toString(), "Ctrl+Alt+M")
+        self.assertIn(menu.add_action, self.image_panel.actions())
+
+        base = np.zeros(_SHAPE, dtype=bool)
+        base[40:50, 50:60] = True
+        self.mask.set_mask_change(_FRAME, "persistent", base)
+        self.area.set_rectangle(0, 0, 20, 20)  # (x0, y0, x1, y1)
+        menu.add_action.trigger()
+        _, mask, _scope = self.mask.resolve_mask_source(_FRAME)
+        self.assertTrue(mask[5, 5] and mask[45, 55], "added; the old blob stays")
+        self.assertTrue(self.area.has_selection(), "the selection stays")
+        menu.subtract_action.trigger()
+        _, mask, _scope = self.mask.resolve_mask_source(_FRAME)
+        self.assertFalse(mask[5, 5])
+        self.assertTrue(mask[45, 55])
+
+        self.area.clear()
+        with patch(
+            "lspr_imaging_app.panels.mask_selection_editor.QGuiApplication.keyboardModifiers",
+            return_value=QtCore_Qt.KeyboardModifier.ControlModifier | QtCore_Qt.KeyboardModifier.AltModifier,
+        ):
+            menu.to_selection_action.trigger()
+        self.assertTrue(self.area.has_selection(), "Ctrl+Alt+M selected the mask instead of subtracting it from nothing")
+
+    def test_the_menu_keys_d_ctrl_shift_d_invert_and_lock_do_what_their_entries_do(self) -> None:
+        """2026-12-21 (maintainer): D deselects the area only, Ctrl+Shift+D the ROIs only (Ctrl+D both, as before); Ctrl+Shift+I inverts;
+        Ctrl+Alt+L locks to the selection, and again unlocks. A key that cannot act says why."""
+        keys = self.image_panel._interaction.menu_keys
+        self.assertEqual(keys.actions["selection.deselect_area"].shortcut().toString(), "D")
+        roi_id = self.roi_toolbox.add_roi(20.0, 20.0)
+        selection = self.image_panel._selection
+        selection.set_roi_selection({roi_id})
+        self.area.set_rectangle(5, 5, 20, 20)
+
+        keys.actions["selection.deselect_area"].trigger()
+        self.assertFalse(self.area.has_selection())
+        self.assertEqual(set(selection.selected_roi_ids()), {roi_id}, "D leaves the ROIs selected")
+        self.area.set_rectangle(5, 5, 20, 20)
+        keys.actions["selection.deselect_rois"].trigger()
+        self.assertEqual(set(selection.selected_roi_ids()), set())
+        self.assertTrue(self.area.has_selection(), "Ctrl+Shift+D leaves the area selection")
+
+        keys.actions["selection.lock_toggle"].trigger()
+        self.assertTrue(self.area.has_lock())
+        keys.actions["selection.lock_toggle"].trigger()
+        self.assertFalse(self.area.has_lock())
+
+        self.area.set_rectangle(5, 5, 20, 20)
+        keys.actions["selection.invert"].trigger()
+        self.assertTrue(self.area.is_inverted())
+
+        self.area.clear()
+        with patch.object(keys, "_notify") as notify:
+            keys.actions["selection.deselect_area"].trigger()
+        notify.assert_called_once()
+        self.assertIn("no area selection", notify.call_args.args[0])
+
+    def test_the_selection_menu_shows_each_entrys_key(self) -> None:
+        """2026-12-21: the selection's right-click menu shows the key beside Invert, Deselect, Select ROIs in selection, Lock and Exit tool;
+        Lock and Unlock share one key, shown on the one it does now."""
+        from PyQt6.QtCore import QPointF
+
+        self.area.set_rectangle(5, 5, 20, 20)
+        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        entries = [("Select ROIs in selection", True), ("Lock", True), ("Unlock", False), ("Exit tool", True)]
+        with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as menu:
+            self.image_panel._interaction._context_menu(entries, scene)
+        keys = menu.call_args.kwargs["keys"]
+        for label, binding_id in (
+            ("Invert selection", "selection.invert"), ("Deselect", "selection.deselect_area"), ("Select ROIs in selection", "selection.select_rois_inside"),
+            ("Lock", "selection.lock_toggle"), ("Exit tool", "tools.cancel"),
+        ):
+            self.assertEqual(keys.get(label), binding_id, label)
+        self.assertNotIn("Unlock", keys, "no lock yet: the key locks")
 
     # -- ROI --------------------------------------------------------------------------
 

@@ -106,9 +106,10 @@ def _menu_probe(pick: str | None = None):
     seen: list[list[tuple[str, bool, bool]]] = []
 
     def fake_exec(menu, *_args, **_kwargs):
-        seen.append([(a.text(), a.isEnabled(), a.isChecked()) for a in menu.actions() if not a.isSeparator()])
+        # (labels only: a shown key follows a tab, `shortcuts.show_key`)
+        seen.append([(a.text().split("\t")[0], a.isEnabled(), a.isChecked()) for a in menu.actions() if not a.isSeparator()])
         for action in menu.actions():
-            if pick is not None and action.text() == pick:
+            if pick is not None and action.text().split("\t")[0] == pick:
                 action.trigger()
                 return action
         return None

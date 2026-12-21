@@ -270,7 +270,7 @@ class RotateToolTest(unittest.TestCase):
             self._click(0.0, 0.0, Qt.MouseButton.RightButton)  # no point 1 pending
         self.assertEqual(len(seen_menus), 1)
         cancel_action = seen_menus[0].actions()[0]
-        self.assertEqual(cancel_action.text(), "Cancel rotation")
+        self.assertEqual(cancel_action.text(), "Cancel rotation\tEsc")  # no point placed: Esc leaves Rotate too, so the key is shown (2026-12-21)
         self.assertTrue(cancel_action.isEnabled())
         # The stand-in exec() above never returned an action, so nothing
         # was actually chosen - the tool must still be exactly as it was.

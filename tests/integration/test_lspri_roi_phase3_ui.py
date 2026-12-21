@@ -635,21 +635,21 @@ class ContextMenuTest(unittest.TestCase):
 
     @staticmethod
     def _texts(menu) -> list[str]:
-        """The entries of the menu itself (no separators), in order."""
-        return [a.text() for a in menu.actions() if not a.isSeparator()]
+        """The entries of the menu itself (no separators), in order; the label only (a shown key follows a tab: `shortcuts.show_key`)."""
+        return [_label(a) for a in menu.actions() if not a.isSeparator()]
 
     @staticmethod
     def _entry(menu, *path):
         for title in path[:-1]:
-            menu = next(a.menu() for a in menu.actions() if a.menu() is not None and a.text() == title)
-        return next(a for a in menu.actions() if a.text() == path[-1])
+            menu = next(a.menu() for a in menu.actions() if a.menu() is not None and _label(a) == title)
+        return next(a for a in menu.actions() if _label(a) == path[-1])
 
     def test_add_roi_is_a_submenu_with_circle_rectangle_and_current_selection(self) -> None:
         menu, _parent = self._build(can_add_from_selection=True)
         add = self._entry(menu, "Add ROI")
         self.assertIsNotNone(add.menu())
         self.assertEqual([a.text() for a in add.menu().actions()], ["Circle", "Rectangle", "Current selection"])
-        self.assertEqual([a.text() for a in self._entry(menu, "Add ROI", "Current selection").menu().actions()], ["All together as one ROI", "Separate blobs"])
+        self.assertEqual([_label(a) for a in self._entry(menu, "Add ROI", "Current selection").menu().actions()], ["All together as one ROI", "Separate blobs"])
 
     def test_add_roi_offers_only_what_can_be_done_and_is_left_out_when_nothing_can(self) -> None:
         """2026-11-19 (maintainer): an entry whose prerequisite is not met is not in the menu."""
@@ -702,7 +702,7 @@ class ContextMenuTest(unittest.TestCase):
         texts = self._texts(menu)
         first_separator = next(i for i, a in enumerate(menu.actions()) if a.isSeparator())
         self.assertEqual(
-            [a.text() for a in menu.actions()[:first_separator]],
+            [_label(a) for a in menu.actions()[:first_separator]],
             ["Add ROI", "Copy 2 ROIs", "Delete 2 ROIs", 'Select whole group "G" (3 ROIs)', "Deselect 2 ROIs", roi_selection_lock.MENU_TEXT],  # (Copy since a738508)
         )
         self.assertEqual(texts[6:], ["Make these ROIs", "Link references", "Unlink", "Group 2 selected ROIs...", "Add to group", "Ungroup"])
@@ -814,9 +814,40 @@ class ContextMenuTest(unittest.TestCase):
     def test_group_and_ungroup_show_their_keys(self) -> None:
         menu, _parent = self._build(selected_count=2, any_selected_grouped=True)
         group, ungroup = self._entry(menu, "Group 2 selected ROIs..."), self._entry(menu, "Ungroup")
-        self.assertEqual(group.shortcut(), QKeySequence(display("groups.group")))
-        self.assertEqual(ungroup.shortcut(), QKeySequence(display("groups.ungroup")))
-        self.assertTrue(group.isShortcutVisibleInContextMenu() and ungroup.isShortcutVisibleInContextMenu())
+        self.assertEqual(_key(group), display("groups.group"))
+        self.assertEqual(_key(ungroup), display("groups.ungroup"))
+        self.assertTrue(group.shortcut().isEmpty(), "shown only: the working key is the window's action (a live one would fire inside the open menu)")
+
+    def test_every_entry_shows_its_key_or_is_deliberately_without_one(self) -> None:
+        """2026-12-21 (maintainer): every entry of the menu shows the key that does the same, except the few decided to have none
+        (`menu_keys.py`'s docstring). A new entry fails here until it gets a key or a place on the list."""
+        no_key = {
+            "Circle", "Rectangle",  # Add ROI > shapes: not for now
+            "Sample", "Reference",  # Make this ROI > ...
+            "Add rim", "Turn rim off", "Rim as large as ROI", "Turn rim into linked reference", "Remove this cube's edit",
+            "Group A",  # Add to group > a group: needs the group picked
+        }
+        menu, _parent = self._build(
+            selected_count=2, groups=[("g1", "Group A")], any_selected_grouped=True, can_add=True, can_add_from_selection=True,
+            selected_roles=(1, 1), can_link=True, can_unlink=True, can_add_rim=True, can_turn_rim_off=True, can_rim_to_reference=True,
+            can_match_rim_area=True, can_deselect_area=True, paste_count=1, can_ignore=1, can_stop_ignoring=1, can_export_image=True,
+            can_remove_cube_edit=True, clicked_group=("Group A", 3), clicked_array=4,
+        )
+
+        def leaves(target):
+            for action in target.actions():
+                if action.isSeparator():
+                    continue
+                if action.menu() is not None:
+                    yield from leaves(action.menu())
+                else:
+                    yield action
+
+        unkeyed = [_label(a) for a in leaves(menu) if not _key(a) and _label(a) not in no_key]
+        self.assertEqual(unkeyed, [])
+        self.assertEqual(_key(self._entry(menu, "Add ROI", "Current selection", "All together as one ROI")), "Ctrl+R")
+        self.assertEqual(_key(self._entry(menu, "Deselect 2 ROIs")), "Ctrl+Shift+D")
+        self.assertEqual(_key(self._entry(menu, "Deselect area")), "D")
 
     def test_link_and_unlink_are_in_the_menu_only_when_the_selection_holds_something_to_link_or_unlink(self) -> None:
         menu, _parent = self._build(selected_count=2, selected_roles=(1, 1), can_link=True, can_unlink=False)
@@ -827,12 +858,20 @@ class ContextMenuTest(unittest.TestCase):
         texts = self._texts(menu)
         self.assertIn("Unlink", texts)
         self.assertNotIn("Link references", texts)
-        link, unlink = None, self._entry(menu, "Unlink")
-        self.assertEqual(unlink.shortcut(), QKeySequence(display("links.unlink")))
+        self.assertEqual(_key(self._entry(menu, "Unlink")), display("links.unlink"))
         menu, _parent = self._build(selected_count=2, selected_roles=(1, 1), can_link=True, can_unlink=True)
-        link = self._entry(menu, "Link references")
-        self.assertEqual(link.shortcut(), QKeySequence(display("links.link")))
-        self.assertTrue(link.isShortcutVisibleInContextMenu())
+        self.assertEqual(_key(self._entry(menu, "Link references")), display("links.link"))
+
+
+def _label(action) -> str:
+    """A menu entry's label, without the key `shortcuts.show_key` writes after a tab."""
+    return action.text().split("\t")[0]
+
+
+def _key(action) -> str:
+    """The key a menu entry shows ("" for none)."""
+    parts = action.text().split("\t")
+    return parts[1] if len(parts) > 1 else ""
 
 
 if __name__ == "__main__":

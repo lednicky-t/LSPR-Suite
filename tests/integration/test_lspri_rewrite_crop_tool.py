@@ -503,7 +503,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
             self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
         self.assertEqual(len(seen_menus), 1)
         (cancel_action,) = seen_menus[0].actions()  # nothing new to commit: no "Apply crop" in it
-        self.assertEqual(cancel_action.text(), "Cancel crop")
+        self.assertEqual(cancel_action.text(), "Cancel crop\tEsc")  # nothing pending: Esc leaves Crop too, so the key is shown (2026-12-21)
         self.assertTrue(cancel_action.isEnabled())
         self.assertIs(self.active_tool.active(), ImageTool.CROP)  # nothing chosen above, unaffected
 

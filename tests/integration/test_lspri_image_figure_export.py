@@ -92,21 +92,21 @@ class RoiMenuEntryTest(unittest.TestCase):
     def test_the_export_is_the_last_entry_and_wears_the_export_icon(self) -> None:
         menu, _parent = self._build(can_export_image=True, can_remove_cube_edit=True)
         entries = [a for a in menu.actions() if not a.isSeparator()]
-        self.assertEqual(entries[-1].text(), EXPORT_IMAGE_TEXT)
+        self.assertEqual(entries[-1].text(), f"{EXPORT_IMAGE_TEXT}\tCtrl+E", "with its key (2026-12-21)")
         self.assertFalse(entries[-1].icon().isNull())
         self.assertFalse(menu.actions()[-2].isSeparator() and menu.actions()[-3].isSeparator(), "no double separator above it")
         self.assertTrue(menu.actions()[-2].isSeparator() or entries[-2] is menu.actions()[-2])
 
     def test_without_an_image_the_entry_is_left_out(self) -> None:
         menu, _parent = self._build(can_export_image=False)
-        self.assertNotIn(EXPORT_IMAGE_TEXT, [a.text() for a in menu.actions()])
+        self.assertNotIn(EXPORT_IMAGE_TEXT, [a.text().split("\t")[0] for a in menu.actions()])
         menu, _parent = self._build()  # (the parent is kept: it owns the menu)
-        self.assertNotIn(EXPORT_IMAGE_TEXT, [a.text() for a in menu.actions()], "the default is left out too")
+        self.assertNotIn(EXPORT_IMAGE_TEXT, [a.text().split("\t")[0] for a in menu.actions()], "the default is left out too")
 
     def test_picking_it_returns_its_own_choice(self) -> None:
         class Picking(QMenu):
             def exec(self, *_args):  # noqa: A003 - Qt's name
-                return next(a for a in self.actions() if a.text() == EXPORT_IMAGE_TEXT)
+                return next(a for a in self.actions() if a.text().split("\t")[0] == EXPORT_IMAGE_TEXT)
 
         with mock.patch.object(menu_module, "QMenu", Picking):
             choice = menu_module.show_roi_context_menu(
