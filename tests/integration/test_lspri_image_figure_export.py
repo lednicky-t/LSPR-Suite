@@ -236,6 +236,37 @@ class ImagePanelExportTest(unittest.TestCase):
         self.assertIn("ROIs", labels)
         self.assertIn("Sample ROIs", labels)
 
+    def test_every_export_of_the_image_plot_is_the_picture_painted_without_the_cache(self) -> None:
+        """2026-12-21: the signal map's Export pasted the overlay's kept screen picture into the 2x figure (ROIs shifted, at the wrong scale)."""
+        folder = Path(self._tmp.name)
+        layers = self.panel._roi_overlay.layers
+        other = self.panel.image_figure.export_button("signal_map", self.panel, lambda: None)
+        other.hide()
+        for _ in range(20):  # until the overlay at rest is shown from a kept picture (the state in which the bug shows)
+            _pump(0.1)
+            self.panel.grab()
+            if layers.cached_states:
+                break
+        self.assertGreater(layers.cached_states, 0, "the overlay is cached, or this test proves nothing")
+        exported = [_pixels(button.save_figure(folder / f"{i}.png")) for i, button in enumerate((self.panel.image_export, other))]
+        bare = PlotExportButton("bare", lambda: self.panel._plot, None, self.panel)
+        bare.hide()
+        wrong = _pixels(bare.save_figure(folder / "bare.png"))
+        for effect in layers._effects:
+            effect.setEnabled(False)
+        plain = _pixels(bare.save_figure(folder / "plain.png"))
+        for pixels in exported:
+            np.testing.assert_array_equal(pixels, plain)
+        self.assertGreater(int(np.abs(wrong.astype(np.int16) - plain.astype(np.int16)).max()), 0, "the bug this guards against")
+
+
+class OneFigureDefinitionTest(unittest.TestCase):
+    def test_no_export_button_of_the_image_plot_is_made_by_hand(self) -> None:
+        package = APP_SRC / "lspr_imaging_app"
+        files = [package / "app_rewrite.py", *(p for p in (package / "panels" / "image").rglob("*.py") if p.name != "image_figure_export.py")]
+        made_by_hand = [p.name for p in files if "PlotExportButton(" in p.read_text(encoding="utf-8")]
+        self.assertEqual(made_by_hand, [], "use ImagePanel.image_figure.export_button(...)")
+
 
 if __name__ == "__main__":
     unittest.main()
