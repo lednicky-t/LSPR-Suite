@@ -1407,6 +1407,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         shown scope) and Clear whole mask; on another tab only a click on a mask pixel does. 2026-12-19: over an image the menu always ends with
         "Export image with overlays...", so a frame without a mask (and no selection) offers just that entry, never an empty menu."""
         export = "Export image with overlays..."
+        frame_only = "Image frame only"  # the switch under the export (2026-12-22)
         self._load()
         interaction = self.panel._interaction
         menu = interaction._mask_menu
@@ -1426,19 +1427,19 @@ class RewriteImagePanelTest(unittest.TestCase):
             return offered[0] if offered else None
 
         self.assertTrue(self.panel._tool_ribbon.set_category("Mask"))
-        self.assertEqual(right_click(30.5, 30.5), [export], "no mask and no selection: only the export")
+        self.assertEqual(right_click(30.5, 30.5), [export, frame_only], "no mask and no selection: only the export (and its switch)")
         mask = np.zeros((64, 80), dtype=bool)
         mask[10:20, 10:20] = True
         self.mask.set_mask_change((0, 500.0), "persistent", mask)
         _pump_until(lambda: menu.on_mask_pixel(15.5, 15.5))
 
-        self.assertEqual(right_click(30.5, 30.5), ["Mask", "Delete mask (from this frame on)", "Clear whole mask", export])
-        self.assertEqual(right_click(15.5, 15.5), ["Mask", "Remove blob", "Delete mask (from this frame on)", "Clear whole mask", export])
+        self.assertEqual(right_click(30.5, 30.5), ["Mask", "Delete mask (from this frame on)", "Clear whole mask", export, frame_only])
+        self.assertEqual(right_click(15.5, 15.5), ["Mask", "Remove blob", "Delete mask (from this frame on)", "Clear whole mask", export, frame_only])
 
         self.assertTrue(self.panel._tool_ribbon.set_category("Image tools"))
         # off the mask on another tab: no Delete / Clear entries as before; since the export opens the menu everywhere (2026-12-19) it also carries
         # the Mask submenu (Convert to selection) whenever the frame has a mask
-        self.assertEqual(right_click(30.5, 30.5), ["Mask", export])
+        self.assertEqual(right_click(30.5, 30.5), ["Mask", export, frame_only])
         self.assertIn("Delete mask (from this frame on)", right_click(15.5, 15.5))
 
         self.panel._tool_ribbon.set_category("Mask")

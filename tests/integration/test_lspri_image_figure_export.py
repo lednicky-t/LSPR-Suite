@@ -172,7 +172,9 @@ class PlainOverlayExportTest(_OverlayCase):
             self.assertTrue(all(effect.isEnabled() for effect in self.overlay.layers._effects))
 
 
-class ImagePanelExportTest(unittest.TestCase):
+class _PanelCase(unittest.TestCase):
+    """An Image panel with a small dataset and two ROIs, shown offscreen."""
+
     def setUp(self) -> None:
         undo_manager.clear()
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -204,6 +206,9 @@ class ImagePanelExportTest(unittest.TestCase):
     def right_click(self, x: float = 30.0, y: float = 30.0) -> None:
         self.panel._on_scene_clicked(_Click(self.scene(x, y), Qt.MouseButton.RightButton))
 
+
+
+class ImagePanelExportTest(_PanelCase):
     def test_a_right_click_on_another_tab_opens_a_menu_with_the_export_that_runs_the_dialog(self) -> None:
         self.panel._tool_ribbon.set_category("Background")
         with mock.patch(_TOOL_MENU, return_value=EXPORT_IMAGE_TEXT) as menu, mock.patch.object(PlotExportButton, "_ask_save_figure") as ask:
@@ -258,6 +263,75 @@ class ImagePanelExportTest(unittest.TestCase):
         for pixels in exported:
             np.testing.assert_array_equal(pixels, plain)
         self.assertGreater(int(np.abs(wrong.astype(np.int16) - plain.astype(np.int16)).max()), 0, "the bug this guards against")
+
+
+class FrameOnlyExportTest(_PanelCase):
+    """Image frame only (2026-12-22): the whole image at every zoom, no axes, no empty space; one remembered setting for every Image export."""
+
+    def zoom_in(self) -> tuple[list[float], list[float]]:
+        self.panel._plot.vb.setRange(xRange=(10.0, 30.0), yRange=(10.0, 26.0), padding=0.0)
+        _pump(0.1)
+        return [list(r) for r in self.panel._plot.vb.viewRange()]
+
+    def test_the_png_is_the_whole_image_and_the_view_is_put_back(self) -> None:
+        folder = Path(self._tmp.name)
+        before = self.zoom_in()
+        whole_plot = _pixels(self.panel.image_export.save_figure(folder / "plot.png"))
+        self.panel.image_figure.set_frame_only(True)
+        frame = _pixels(self.panel.image_export.save_figure(folder / "frame.png"))
+        height, width = frame.shape[:2]
+        self.assertAlmostEqual(width / height, 80 / 64, delta=0.03, msg="the image's own shape (80 x 64 px), not the plot's")
+        self.assertNotEqual(frame.shape, whole_plot.shape)
+        np.testing.assert_allclose(self.panel._plot.vb.viewRange(), before, atol=1e-9, err_msg="the zoom is put back")
+        self.assertGreater(len(np.unique(frame[:, :, 0])), 20, "the noisy image fills the picture")
+
+    def test_the_svg_has_the_frames_size(self) -> None:
+        self.zoom_in()
+        self.panel.image_figure.set_frame_only(True)
+        svg = self.panel.image_export.save_figure(Path(self._tmp.name) / "frame.svg")
+        root = ET.parse(svg).getroot()
+        self.assertAlmostEqual(float(root.get("width")) / float(root.get("height")), 80 / 64, delta=0.05)
+        labels = {el.get("{http://www.inkscape.org/namespaces/inkscape}label") for el in root.iter() if el.tag.endswith("}g")}
+        self.assertNotIn("Left axis", labels)
+
+    def test_the_scale_bar_is_placed_inside_the_image_for_the_export_only(self) -> None:
+        self.zoom_in()
+        bar = self.panel._scale_bar_item
+        with self.panel.image_figure.frame_area() as area:
+            if bar.isVisible():
+                self.assertTrue(area.adjusted(-1, -1, 1, 1).contains(bar.sceneBoundingRect()))
+        self.assertFalse(bar._frame_only)
+
+    def test_one_setting_for_every_button_and_it_is_remembered(self) -> None:
+        from lspr_imaging_app.panels.ui_state import UiStateStore
+
+        other = self.panel.image_figure.export_button("signal_map", self.panel, lambda: None)
+        other.hide()
+        saved: list[dict] = []
+        store = UiStateStore({"image/export_frame_only": True}, on_changed=saved.append)
+        self.panel.image_figure.bind_ui_state(store)
+        self.assertTrue(self.panel.image_export.frame_only() and other.frame_only())
+        other.frame_only_action.trigger()  # the user switches it off in one menu
+        self.assertFalse(self.panel.image_figure.frame_only())
+        self.assertFalse(self.panel.image_export.frame_only_action.isChecked())
+        store.flush()
+        self.assertIs(saved[-1]["image/export_frame_only"], False)
+
+    def test_the_right_click_menus_show_the_switch_and_flip_it(self) -> None:
+        from lspr_imaging_app.panels.image.roi_context_menu import FRAME_ONLY, FRAME_ONLY_TEXT
+
+        self.panel._tool_ribbon.set_category("Background")
+        with mock.patch(_TOOL_MENU, return_value=FRAME_ONLY_TEXT) as menu, mock.patch.object(PlotExportButton, "_ask_save_figure") as ask:
+            self.right_click()
+        self.assertIn(FRAME_ONLY_TEXT, [label for label, _on in menu.call_args.args[1]])
+        self.assertEqual(menu.call_args.kwargs["checked"], {FRAME_ONLY_TEXT: False})
+        ask.assert_not_called()
+        self.assertTrue(self.panel.image_figure.frame_only())
+        self.panel._tool_ribbon.set_category("ROIs")
+        with mock.patch(_ROI_MENU, return_value=RoiMenuChoice(FRAME_ONLY)) as menu:
+            self.right_click()
+        self.assertTrue(menu.call_args.kwargs["frame_only"])
+        self.assertFalse(self.panel.image_figure.frame_only())
 
 
 class OneFigureDefinitionTest(unittest.TestCase):

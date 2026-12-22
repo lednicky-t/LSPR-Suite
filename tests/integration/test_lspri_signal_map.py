@@ -237,6 +237,45 @@ class SignalMapDrawingTest(unittest.TestCase):
         self.display.set_view(None)
         self.assertIsNone(self.display.colors())
 
+    def test_the_hover_value_stays_when_the_mouse_rests(self) -> None:
+        # 2026-12-22: the value showed for about a second. Resting the mouse makes Qt send a tooltip request; the scene answered it with an empty text (no item
+        # under the cursor has a tooltip of its own), which hides any tooltip.
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtGui import QHelpEvent
+        from PyQt6.QtWidgets import QToolTip
+        from lspr_imaging_app.panels.image import signal_map_display
+
+        self.widget.resize(400, 300)
+        self.widget.show()
+        self.plot.setRange(xRange=(0, 10), yRange=(0, 10), padding=0)
+        QApplication.processEvents()
+        self.display.set_view(self.view)
+        self.display.hover(self.plot.vb.mapViewToScene(QPointF(2.0, 5.0)))  # over ROI 1 (x < 5)
+        text = self.view.describe(1)
+        self.assertEqual(self.display.hover_text(), text)
+        viewport = self.widget.viewport()
+        rest = QHelpEvent(QEvent.Type.ToolTip, QPoint(50, 150), viewport.mapToGlobal(QPoint(50, 150)))
+        shown: list[tuple] = []
+        real_show = QToolTip.showText
+        signal_map_display.QToolTip.showText = lambda *args: shown.append(args)  # type: ignore[method-assign]
+        try:
+            self.assertTrue(QApplication.sendEvent(viewport, rest), "the request is answered here, not by the scene")
+        finally:
+            signal_map_display.QToolTip.showText = real_show  # type: ignore[method-assign]
+        self.assertEqual(shown[-1][1], text)
+        self.assertEqual(shown[-1][4], signal_map_display.HOVER_TIP_MS, "shown for long, not Qt's ~10 s")
+        # off the ROI: no value, and the request goes to the scene again (the legend and scale bar keep their own tooltips)
+        self.display.hover(self.plot.vb.mapViewToScene(QPointF(8.0, 5.0)))
+        self.assertEqual(self.display.hover_text(), "")
+        QApplication.sendEvent(viewport, QHelpEvent(QEvent.Type.ToolTip, QPoint(300, 150), viewport.mapToGlobal(QPoint(300, 150))))
+        # leaving the image forgets the ROI, so coming back to it shows its value again
+        self.display.hover(self.plot.vb.mapViewToScene(QPointF(2.0, 5.0)))
+        QApplication.sendEvent(viewport, QEvent(QEvent.Type.Leave))
+        self.assertEqual(self.display.hover_text(), "")
+        self.display.hover(self.plot.vb.mapViewToScene(QPointF(2.0, 5.0)))
+        self.assertEqual(self.display.hover_text(), text)
+        self.widget.hide()
+
     def test_the_legends_decimals_are_the_users_and_stay_inside_the_range(self) -> None:
         self.display.set_view(self.view)
         legend = self.display.legend

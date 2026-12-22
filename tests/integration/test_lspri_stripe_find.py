@@ -160,6 +160,35 @@ class ControllerTest(unittest.TestCase):
         store.flush()
         self.assertIs(saved[-1]["stripes/use_cut_bands"], False)
 
+    def test_radius_fields_are_used_only_with_within_radius_and_are_remembered(self) -> None:
+        panel = self.controller.panel
+        self.assertFalse(panel.link_radius.isEnabled())
+        self.assertFalse(panel.link_max.isEnabled())
+        saved: list[dict] = []
+        store = UiStateStore({"stripes/references": "radius", "stripes/link_radius_px": 30.0, "stripes/link_max": 3, "stripes/align_columns": True},
+                             on_changed=saved.append)
+        self.controller.bind_ui_state(store)
+        self.assertTrue(panel.link_radius.isEnabled() and panel.link_max.isEnabled())
+        settings = panel.settings()
+        self.assertEqual((settings.references, settings.link_radius_px, settings.link_max, settings.align_columns), ("radius", 30.0, 3, True))
+        panel.link_max.setValue(0)
+        self.assertEqual(panel.link_max.text(), "No limit")
+        panel.align.setChecked(False)
+        store.flush()
+        self.assertEqual(saved[-1]["stripes/link_max"], 0)
+        self.assertIs(saved[-1]["stripes/align_columns"], False)
+
+    def test_within_radius_applies_links_across_columns(self) -> None:
+        panel = self.controller.panel
+        panel.references.setCurrentIndex(panel.references.findData("radius"))
+        panel.link_radius.setValue(200.0)
+        self.controller.open()
+        _wait(self.controller)
+        self.controller.apply()
+        samples = [roi for roi in self.toolbox.rois() if roi.role == "sample"]
+        self.assertTrue(samples)
+        self.assertTrue(all(len(roi.reference_roi_ids) > 2 for roi in samples))  # more than the two neighbouring gaps
+
 
 if __name__ == "__main__":
     unittest.main()

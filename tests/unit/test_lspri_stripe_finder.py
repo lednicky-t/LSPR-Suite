@@ -22,13 +22,20 @@ try:
     from lspr_imaging_app.domain.roi_shapes import NO_BORDER, Rectangle
     from lspr_imaging_app.roi import RoiToolbox
     from lspr_imaging_app.roi.array_layout import ArraySpec
-    from lspr_imaging_app.roi.stripe_finder import CUT, EDGE, ODD, StripeError, StripeSettings, find_stripes
+    from lspr_imaging_app.roi.stripe_finder import CUT, EDGE, ODD, REFERENCE, StripeError, StripeSettings, find_stripes
     from lspr_imaging_app.roi.stripe_plan import plan_stripes
     from lspr_imaging_app.undo import undo_manager
     from _stripe_synth import striped
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
+
+
+def gaps_of(result, stripe: int, column: int = 0) -> tuple[int, ...]:
+    """The reference gaps a sample stripe is linked to in ``column`` (neighbour modes: always its own column)."""
+    cells = result.links[stripe][column]
+    assert all(c == column for _g, c in cells)
+    return tuple(g for g, _c in cells)
 
 
 class BandsTest(unittest.TestCase):
@@ -46,15 +53,15 @@ class BandsTest(unittest.TestCase):
         for value in (box[1], box[3]):
             self.assertEqual(value * 2, round(value * 2))  # whole or half pixels: a rectangle never ends on a pixel centre
         self.assertEqual(result.reference_boxes.shape[:2], (8, 5))  # the 8 gaps between 9 stripes; the outer ones are cut by the image
-        self.assertEqual(result.links[0], (0,))
-        self.assertEqual(result.links[4], (3, 4))
+        self.assertEqual(gaps_of(result, 0), (0,))
+        self.assertEqual(gaps_of(result, 4), (3, 4))
         self.assertEqual(result.counts()[CUT], 2)
 
     def test_skip_edge_stripes_leaves_out_the_first_and_last(self) -> None:
         result = find_stripes(striped(), StripeSettings())
         self.assertEqual(result.stripe_count, 7)
         self.assertEqual(result.counts()[EDGE], 2)
-        self.assertEqual(result.links[0], (0, 1))  # the gap above the first used stripe (beside the skipped one) is still its reference
+        self.assertEqual(gaps_of(result, 0), (0, 1))  # the gap above the first used stripe (beside the skipped one) is still its reference
 
     def test_a_stripe_touching_the_image_border_is_left_out_unless_cut_bands_are_used(self) -> None:
         image = striped(first=-6.0, count=10)  # the first stripe shows rows 0 .. 14 only; the last one ends 26 px above the bottom
@@ -97,7 +104,7 @@ class BandsTest(unittest.TestCase):
         image = striped(first=20.0, count=9, height=400)  # the gap above the first stripe is rows 0 .. 19: as high as the others
         result = find_stripes(image, StripeSettings(skip_edge_stripes=False, use_cut_bands=True))
         self.assertEqual(result.reference_boxes.shape[0], 9)
-        self.assertEqual(result.links[0], (0, 1))
+        self.assertEqual(gaps_of(result, 0), (0, 1))
         top = result.reference_boxes[0, 0]
         self.assertEqual((top[1], top[3]), (7.5, 16.0))  # rows 0 .. 15: from the image border (no margin) to 4 px inside the real edge at 19.5
 
@@ -106,7 +113,7 @@ class BandsTest(unittest.TestCase):
         odd = [b for b in result.bands if b.status == ODD]
         self.assertEqual(len(odd), 1)
         self.assertIn("contrast", odd[0].reason)
-        self.assertEqual([len(links) for links in result.links], [1, 2, 2, 2, 1, 1, 2, 2, 1])
+        self.assertEqual([len(gaps_of(result, s)) for s in range(result.stripe_count)], [1, 2, 2, 2, 1, 1, 2, 2, 1])
 
     def test_each_column_follows_a_tilt(self) -> None:
         result = find_stripes(striped(tilt_px=6.0), StripeSettings(column_width_px=20, skip_edge_stripes=False))
@@ -160,6 +167,73 @@ class BandsTest(unittest.TestCase):
         image[200:203, :] = np.nan
         result = find_stripes(image, StripeSettings(skip_edge_stripes=False))
         self.assertEqual(result.stripe_count, 9)
+
+
+class AlignColumnsTest(unittest.TestCase):
+    def test_aligned_rois_share_rows_inside_every_columns_band(self) -> None:
+        settings = StripeSettings(column_width_px=20, skip_edge_stripes=False)
+        own = find_stripes(striped(tilt_px=6.0), settings)
+        aligned = find_stripes(striped(tilt_px=6.0), StripeSettings(column_width_px=20, skip_edge_stripes=False, align_columns=True))
+        for boxes, own_boxes in ((aligned.sample_boxes, own.sample_boxes), (aligned.reference_boxes, own.reference_boxes)):
+            self.assertTrue(np.all(boxes[:, :, 1] == boxes[:, :1, 1]))  # one centre and one height per band, in every column
+            self.assertTrue(np.all(boxes[:, :, 3] == boxes[:, :1, 3]))
+            top, bottom = boxes[:, :, 1] - boxes[:, :, 3] / 2, boxes[:, :, 1] + boxes[:, :, 3] / 2
+            own_top, own_bottom = own_boxes[:, :, 1] - own_boxes[:, :, 3] / 2, own_boxes[:, :, 1] + own_boxes[:, :, 3] / 2
+            self.assertTrue(np.all(top >= own_top) and np.all(bottom <= own_bottom))  # never past the rows a column finds inside its band
+        self.assertTrue(np.all(aligned.sample_boxes[:, :, 3] <= own.sample_boxes[:, :, 3].min() - 4))  # the tilt (~5.6 px over the columns) is lost
+        self.assertTrue(any("Align columns" in text for text in aligned.warnings))
+
+    def test_aligned_fixed_height_keeps_the_height(self) -> None:
+        result = find_stripes(striped(tilt_px=6.0), StripeSettings(column_width_px=20, skip_edge_stripes=False, align_columns=True, height_mode="fixed",
+                                                                   sample_height_px=10))
+        self.assertTrue(np.all(result.sample_boxes[:, :, 3] == 10.0))
+        self.assertTrue(np.all(result.sample_boxes[:, :, 1] == result.sample_boxes[:, :1, 1]))
+
+    def test_a_tilt_larger_than_the_band_is_refused(self) -> None:
+        with self.assertRaisesRegex(StripeError, "Align columns: no row"):
+            find_stripes(striped(tilt_px=20.0), StripeSettings(column_width_px=20, skip_edge_stripes=False, align_columns=True))
+
+
+class RadiusLinksTest(unittest.TestCase):
+    # 9 stripes 20 px high every 40 px, 3 columns 100 px wide (centres 100 px apart along x): a gap's centre is 20 px from each neighbouring stripe's
+    def find(self, **kwargs):
+        return find_stripes(striped(), StripeSettings(column_width_px=100, skip_edge_stripes=False, references="radius", **kwargs))
+
+    def test_a_small_radius_links_the_neighbouring_gaps_like_both(self) -> None:
+        both = find_stripes(striped(), StripeSettings(column_width_px=100, skip_edge_stripes=False))
+        radius = self.find(link_radius_px=25.0)
+        self.assertEqual(radius.links, both.links)
+        self.assertEqual(radius.reference_bands, both.reference_bands)
+
+    def test_a_larger_radius_reaches_other_gaps_and_columns(self) -> None:
+        result = self.find(link_radius_px=105.0)
+        # stripe 4, middle column: gaps 1 .. 6 of its own column (20, 60, 100 px) and gaps 3, 4 of both other columns (~102 px)
+        expected = {(g, 1) for g in range(1, 7)} | {(g, c) for g in (3, 4) for c in (0, 2)}
+        self.assertEqual(set(result.links[4][1]), expected)
+        self.assertEqual(list(result.links[4][1]), sorted(expected))
+
+    def test_max_keeps_the_nearest(self) -> None:
+        result = self.find(link_radius_px=105.0, link_max=2)
+        self.assertEqual(result.links[4][1], ((3, 1), (4, 1)))
+
+    def test_gaps_no_sample_reaches_are_not_made(self) -> None:
+        result = self.find(link_radius_px=5.0)
+        self.assertEqual(result.reference_boxes.shape[0], 0)
+        self.assertTrue(all(not cell for row in result.links for cell in row))
+        self.assertNotIn(REFERENCE, result.counts())
+
+    def test_the_toolbox_links_what_the_result_says(self) -> None:
+        undo_manager.clear()
+        toolbox = RoiToolbox()
+        result = self.find(link_radius_px=105.0)
+        toolbox.place_stripe_array(result, ArraySpec())
+        samples = sorted(r.area_roi_id for r in toolbox.rois() if r.role == ROLE_SAMPLE)
+        self.assertEqual(sorted(len(toolbox.references_of(i)) for i in samples), sorted(len(cell) for row in result.links for cell in row))
+        undo_manager.clear()
+
+    def test_a_radius_of_zero_is_refused(self) -> None:
+        with self.assertRaisesRegex(StripeError, "radius"):
+            self.find(link_radius_px=0.0)
 
 
 class PlanTest(unittest.TestCase):
