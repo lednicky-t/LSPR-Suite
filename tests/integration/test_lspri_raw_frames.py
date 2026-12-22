@@ -31,9 +31,9 @@ from lspr_imaging_app.dataset.io import (  # noqa: E402
     dataset_load_plane,
     dataset_load_plane_roi,
     dataset_plane_shape,
-    export_ome_zarr_dataset,
     load_dataset,
 )
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset  # noqa: E402
 from lspr_imaging_app.dataset.model import compact_dataset_image_timings  # noqa: E402
 from lspr_imaging_app.dataset.raw_stack import RawStackError, load_raw_stack_dataset  # noqa: E402
 from lspr_imaging_app.io.evaluation_results_csv import (  # noqa: E402

@@ -35,7 +35,8 @@ try:
 
     from lspr_imaging_app.dataset import DatasetModule
     from lspr_imaging_app.dataset import export_destination as ed
-    from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_ome_zarr_dataset
+    from lspr_imaging_app.dataset.io import load_ome_zarr_dataset
+    from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.image import export_destination_dialogs as dd
     from lspr_imaging_app.panels.image.export_tab import ExportTab

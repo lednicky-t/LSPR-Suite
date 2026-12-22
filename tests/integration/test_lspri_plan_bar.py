@@ -34,6 +34,7 @@ _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 try:
     from lspr_core import ImagingAcquisitionMetadata, ImagingCubeTiming, ImagingPlan, ImagingPlanStep
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.analysis.scan_trace import Series
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
@@ -635,7 +636,7 @@ class PlanBarPanelTest(unittest.TestCase):
         scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
         self.m.scan_results._timer.setInterval(30)
         self.panel = SensorgramPanel(
             self.m.scan_results, self.m.roi_toolbox, self.m.dataset, self.m.selection, self.m.analysis_settings, self.m.cube_display,

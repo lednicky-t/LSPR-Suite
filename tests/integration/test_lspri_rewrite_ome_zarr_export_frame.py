@@ -5,7 +5,7 @@ The frame moves the chunk grid onto the ROI layout (`dataset/chunk_plan.py`): st
 fast shard reader, which must understand rectangular chunks), the NGFF translation (in um when calibrated), the
 `lspr` attributes, the export summary and the folder name.
 
-Rewrite-only (`dataset/io.py`); skipped when the `apps/LSPRi/eva` submodule is not on its `rewrite` branch.
+Rewrite-only (`dataset/ome_zarr_export.py`); skipped when the `apps/LSPRi/eva` submodule is not on its `rewrite` branch.
 """
 
 from __future__ import annotations
@@ -27,7 +27,8 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    import lspr_imaging_app.dataset.io as dio
+    import lspr_imaging_app.dataset.ome_zarr_export as ome_zarr_export
+    import lspr_imaging_app.dataset.ome_zarr_export_summary as ome_zarr_export_summary
     from lspr_imaging_app import plane_reader
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.version import APP_VERSION
@@ -76,7 +77,7 @@ class ExportFrameTests(unittest.TestCase):
         self.dataset = ImageDataset(folder=source, records=records)
 
     def export(self, name: str, frame, **kwargs) -> Path:
-        return dio.export_ome_zarr_dataset(self.dataset, self.root / f"{name}.ome.zarr", chunk_shape=CHUNK, frame=frame,
+        return ome_zarr_export.export_ome_zarr_dataset(self.dataset, self.root / f"{name}.ome.zarr", chunk_shape=CHUNK, frame=frame,
                                            compression_enabled=True, **kwargs)
 
     def stored_planes(self, destination: Path) -> list[np.ndarray]:
@@ -132,14 +133,14 @@ class ExportFrameTests(unittest.TestCase):
     def test_no_frame_writes_no_translation(self) -> None:
         import zarr
 
-        destination = dio.export_ome_zarr_dataset(self.dataset, self.root / "plain.ome.zarr", chunk_size_px=16)
+        destination = ome_zarr_export.export_ome_zarr_dataset(self.dataset, self.root / "plain.ome.zarr", chunk_size_px=16)
         self.assertIsNone(find_translation(dict(zarr.open_group(str(destination), mode="r").attrs)))
         attrs = self.lspr_attrs(destination)
         self.assertEqual((attrs["chunk_size_px"], attrs["chunk_shape_px"]), (16, [16, 16]))
         self.assertNotIn("export_frame", attrs)
 
     def test_the_export_carries_how_to_cite_the_software_that_wrote_it(self) -> None:
-        destination = dio.export_ome_zarr_dataset(self.dataset, self.root / "cite.ome.zarr", chunk_size_px=16)
+        destination = ome_zarr_export.export_ome_zarr_dataset(self.dataset, self.root / "cite.ome.zarr", chunk_size_px=16)
         stamp = self.lspr_attrs(destination)["software"]
         self.assertEqual(stamp["name"], "LSPR Suite - LSPRimaging Evaluation")
         self.assertEqual((stamp["version"], stamp["doi"]), (APP_VERSION, SUITE_DOI))
@@ -148,13 +149,13 @@ class ExportFrameTests(unittest.TestCase):
     def test_summary_round_trip_and_folder_name(self) -> None:
         frame = (-5, -3, W + 5, H + 3)
         destination = self.export("summary", frame)
-        new = dio.describe_new_ome_zarr_export(self.dataset, None, chunk_size_px=64, compression_enabled=True,
+        new = ome_zarr_export_summary.describe_new_ome_zarr_export(self.dataset, None, chunk_size_px=64, compression_enabled=True,
                                                shard_mode="per_image", chunk_shape=CHUNK, frame=frame)
-        existing = dio.read_existing_ome_zarr_summary(destination)
+        existing = ome_zarr_export_summary.read_existing_ome_zarr_summary(destination)
         self.assertEqual((existing.chunk_shape, existing.frame), (CHUNK, frame))
-        same, rows = dio.compare_ome_zarr_summaries(existing, new)
+        same, rows = ome_zarr_export_summary.compare_ome_zarr_summaries(existing, new)
         self.assertTrue(same, rows)
-        name = dio.build_ome_zarr_export_folder_name("x", width=new.width, height=new.height, spectral_cube_count=1,
+        name = ome_zarr_export_summary.build_ome_zarr_export_folder_name("x", width=new.width, height=new.height, spectral_cube_count=1,
                                                      wavelength_count=2, chunk_size_px=64, shard_mode="per_image",
                                                      compression_enabled=True, dtype=np.uint16, chunk_shape=CHUNK)
         self.assertIn("_c12x16IZ_", name)

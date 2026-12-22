@@ -36,6 +36,7 @@ try:
     from PyQt6 import QtWidgets
 
     import lspr_imaging_app.dataset.io as dio
+    import lspr_imaging_app.dataset.ome_zarr_export as ome_zarr_export
     from lspr_imaging_app import plane_reader
     from lspr_imaging_app.analysis.scan import PARTIAL_READ_MAX_SHARE, scan_cubes
     from lspr_imaging_app.analysis.scan_jobs import ScanSource, build_scan_plan, snapshot_source
@@ -90,7 +91,7 @@ class _Exports:
         for name, options in self.VARIANTS.items():
             options = dict(options)
             rotate = options.pop("rotate", None)
-            self.exports[name] = dio.export_ome_zarr_dataset(
+            self.exports[name] = ome_zarr_export.export_ome_zarr_dataset(
                 self.dataset, self.root / f"{name}.ome.zarr", preprocessing=GeometrySettings(rotation_angle_deg=rotate) if rotate else None,
                 adaptive_workers_enabled=False, **options,
             )

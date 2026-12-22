@@ -2,7 +2,7 @@
 dataset (2026-10-23; moved from the Workflow panel 2026-10-24; Scan + Fast scan buttons and the Mode pick-up became one Update button 2026-12-04).
 
 Driven through `QToolButton.click()`, never by screen coordinate. The window is not shown: the modules of the app are built
-(`app_rewrite._build_modules`), an `AnalysisTab` is made and `_wire_analysis_scan` connects it, exactly as `build_main_window` does. Design: apps/LSPRi/eva/docs/analysis_redesign_plan_2026-10-19.md, section 18.
+(`app_rewrite._build_modules`), an `AnalysisTab` is made and `wire_analysis_scan` connects it, exactly as `build_main_window` does. Design: apps/LSPRi/eva/docs/analysis_redesign_plan_2026-10-19.md, section 18.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.analysis import scan_store
     from lspr_imaging_app.analysis.scan_pool import WarmPool
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
@@ -78,7 +79,7 @@ class ScanRowTests(unittest.TestCase):
         scan_in_process(self)
         self.row = AnalysisTab()
         self.ui_state = UiStateStore({})
-        app_rewrite._wire_analysis_scan(self.m, self.row, self.ui_state)
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.row, self.ui_state)
         self.finished: list[tuple] = []
         self.m.analysis_scan.task_finished.connect(lambda *args: self.finished.append(args))
 
@@ -255,7 +256,7 @@ class ScanRowTests(unittest.TestCase):
     def test_the_follow_tick_is_restored_and_does_nothing_without_a_range(self) -> None:
         row = AnalysisTab()
         self.addCleanup(row.deleteLater)
-        app_rewrite._wire_analysis_scan(self.m, row, UiStateStore({"analysis/follow_range": True}))
+        analysis_scan_wiring.wire_analysis_scan(self.m, row, UiStateStore({"analysis/follow_range": True}))
         self.assertTrue(row.follows_range())
         self.assertEqual(row.scope_line(), "")
 
@@ -282,7 +283,7 @@ class ScanRowTests(unittest.TestCase):
         self.addCleanup(m2.analysis_scan.shutdown)
         row2 = AnalysisTab()
         self.addCleanup(row2.deleteLater)
-        app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({"analysis/mode": "performance"}))
+        analysis_scan_wiring.wire_analysis_scan(m2, row2, UiStateStore({"analysis/mode": "performance"}))
         self.assertEqual(m2.analysis_scan.mode(), "normal")
         self.assertEqual(row2.pool_state_line(), "")
 
@@ -313,7 +314,7 @@ class ScanRowTests(unittest.TestCase):
                 pass
 
         with mock.patch.object(WarmPool, "start", return_value={7, 8}) as start:
-            app_rewrite._wire_analysis_scan(m2, row2, UiStateStore({}))
+            analysis_scan_wiring.wire_analysis_scan(m2, row2, UiStateStore({}))
             m2.analysis_scan.set_mode("performance", start_pool=False)  # what `main()` does
             # Since 2026-11-11 the workers are started by the start-up calculation's wiring, once the ROI / Groups calculation has ended.
             app_rewrite._wire_startup_calculation(startup, _IdleTable(), m2.analysis_scan.start_pool)
@@ -327,9 +328,9 @@ class ScanRowTests(unittest.TestCase):
 
     def test_the_scan_file_button_shows_only_while_there_is_a_file_and_opens_its_folder(self) -> None:
         opened: list[str] = []
-        real = app_rewrite.QDesktopServices.openUrl
-        app_rewrite.QDesktopServices.openUrl = staticmethod(lambda url: opened.append(url.toLocalFile()) or True)
-        self.addCleanup(lambda: setattr(app_rewrite.QDesktopServices, "openUrl", real))
+        real = analysis_scan_wiring.QDesktopServices.openUrl
+        analysis_scan_wiring.QDesktopServices.openUrl = staticmethod(lambda url: opened.append(url.toLocalFile()) or True)
+        self.addCleanup(lambda: setattr(analysis_scan_wiring.QDesktopServices, "openUrl", real))
         self.assertFalse(self.row.scan_file_button_visible())
         self._open_dataset()
         self.assertFalse(self.row.scan_file_button_visible())  # a session, but no scan yet

@@ -1,5 +1,5 @@
 """Sensorgram panel (2026-10-23): the real scan on a small real dataset whose ROIs carry an absorption band that drifts to longer wavelengths from
-cube to cube, the real wiring (`app_rewrite._wire_analysis_scan`), the real panel. Driven through signals and widget methods, never by screen
+cube to cube, the real wiring (`app_wiring.analysis_scan.wire_analysis_scan`), the real panel. Driven through signals and widget methods, never by screen
 coordinate; the window is not shown.
 
 Pinned: the metric of the selected ROIs is plotted against the cube and follows the drift; the work is done on a worker thread; statistics changes and
@@ -36,6 +36,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.panels.image.mark_colors import cube_color
     from lspr_imaging_app.analysis import scan_trace
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
@@ -86,7 +87,7 @@ class SensorgramPanelTests(unittest.TestCase):
         scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()  # the Image panel's Analysis tab: Scan button, wired like the app does
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
         self.m.scan_results._timer.setInterval(30)
         self.panel = SensorgramPanel(
             self.m.scan_results, self.m.roi_toolbox, self.m.dataset, self.m.selection, self.m.analysis_settings, self.m.cube_display,

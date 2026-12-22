@@ -33,7 +33,8 @@ try:
     from PyQt6.QtCore import QCoreApplication, QObject
 
     from lspr_imaging_app.frame_naming import FrameNamingScheme
-    from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_image_array, load_ome_zarr_dataset
+    from lspr_imaging_app.dataset.io import load_image_array, load_ome_zarr_dataset
+    from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.image_tools.geometry.model import CropDefinition, GeometrySettings
     from lspr_imaging_app.image_tools.geometry.transform import apply_spatial_preprocessing

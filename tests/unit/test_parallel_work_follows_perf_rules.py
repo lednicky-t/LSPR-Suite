@@ -32,7 +32,7 @@ SIZE_FROM_CALLER = "size_from_caller"  # infrastructure: the size is a parameter
 THE_PROBE = "the_probe"  # the one place that reads the machine
 
 REGISTERED: dict[str, tuple[str, str]] = {
-    "apps/LSPRi/eva/src/lspr_imaging_app/dataset/io.py": (TUNED, "OME-Zarr export (`export.ome_zarr`)"),
+    "apps/LSPRi/eva/src/lspr_imaging_app/dataset/ome_zarr_export.py": (TUNED, "OME-Zarr export (`export.ome_zarr`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan.py": (TUNED, "analysis scan (`analysis.scan`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/position_check.py": (TUNED, "position check (`analysis.position`)"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/trace_pool.py": (TUNED, "Sensorgram fits (`sensorgram.fits`)"),

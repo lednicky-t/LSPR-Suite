@@ -1,4 +1,4 @@
-"""OME-Zarr export from the rewrite (`dataset/io.py`).
+"""OME-Zarr export from the rewrite (`dataset/ome_zarr_export.py`).
 
 1. Plain export: pixels are exact uint16, metadata has typed axes (never a time axis; a per-plane time array instead), one omero
    channel per wavelength, and the pixel size when a calibration is passed.
@@ -34,12 +34,8 @@ if str(APP_SRC) not in sys.path:
 try:
     import zarr
 
-    from lspr_imaging_app.dataset.io import (
-        dataset_load_plane_roi,
-        export_ome_zarr_dataset,
-        load_image_array,
-        load_ome_zarr_dataset,
-    )
+    from lspr_imaging_app.dataset.io import dataset_load_plane_roi, load_image_array, load_ome_zarr_dataset
+    from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
     from lspr_core.imaging_models import ImagingAcquisitionMetadata, ImagingCubeTiming
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.image_tools.geometry.model import CropDefinition, GeometrySettings

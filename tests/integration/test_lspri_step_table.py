@@ -35,6 +35,7 @@ _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.analysis import scan_trace
     from lspr_imaging_app.analysis import step_stats
     from lspr_imaging_app.analysis import step_table as st
@@ -71,7 +72,7 @@ class StepTableBase(unittest.TestCase):
         scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
         self.m.scan_results._timer.setInterval(30)
         self.m.cube_display.set_mode(MODE_CUBE)
         # The fits run in this process so a test can count them; the app's own store (with its helper process) is never started.

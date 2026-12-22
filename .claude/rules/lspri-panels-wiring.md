@@ -13,7 +13,7 @@ paths:
 ## Launch and task indicator
 
 - `src/main.py` shows the launch card before heavy imports, so **`launch.py` imports only PyQt6 and `applog`**. `build_main_window` logs `app.build_stage`: add `stages.done(...)` after a new slow step. A new thing loaded at launch adds a `StartupStep` to `startup_tracker.py` `StartupTracker` (`app_rewrite._build_startup_tracker`). (`docs/startup_gui_thread_audit_2026-10-24.md`)
-- `panels/task_indicator.py` `TaskIndicator` (status-bar row): a task emits `task_progress(task_id, label, fraction, message)` (fraction < 0 = unknown) and exactly once `task_finished(task_id, outcome, message)` (`completed` / `failed` / `cancelled`), plus three connects in `app_rewrite.py` (report, finish, cancel). Reference: `ChromaticAutoDetect`. Migrate the old `analysis_progress` / `export_progress` shapes when touched.
+- `panels/task_indicator.py` `TaskIndicator` (status-bar row): a task emits `task_progress(task_id, label, fraction, message)` (fraction < 0 = unknown) and exactly once `task_finished(task_id, outcome, message)` (`completed` / `failed` / `cancelled`), plus three connects in `app_wiring/status_bar.py` `build_status_bar` (report, finish, cancel). Reference: `ChromaticAutoDetect`. Migrate the old `analysis_progress` / `export_progress` shapes when touched.
 - **Dataset-folder disk work is a task, never the GUI thread, and never a `stat` per entry** (`is_file` / `is_dir` / `exists` before the cheap name test froze the window ~30 min on a 79,000-file stack, twice: 2026-11-20, 2026-12-18). Pattern: `ThreadedTask` + status-bar wiring, the RIs.txt look (`selection/ri_file_look_task.py`, `docs/dataset_open_freeze_ri_file_2026-12-18.md`).
 
 ## Display panels

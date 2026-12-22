@@ -23,7 +23,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app import parent_watch
     from lspr_imaging_app.analysis import scan, trace_pool
-    from lspr_imaging_app.dataset import io as dataset_io
+    import lspr_imaging_app.dataset.ome_zarr_export as ome_zarr_export
     from lspr_imaging_app.image_tools.mask import feature_map_run
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -88,13 +88,13 @@ class ParentWatchTests(unittest.TestCase):
 
     def test_the_export_pool_gets_the_watch(self) -> None:
         run = mock.Mock(maximum=3, low_priority=True)
-        with mock.patch.object(dataset_io, "ProcessPoolExecutor") as executor:
-            dataset_io._export_executor(run)
+        with mock.patch.object(ome_zarr_export, "ProcessPoolExecutor") as executor:
+            ome_zarr_export._export_executor(run)
         self.assertEqual(executor.call_args.kwargs["max_workers"], 3)
-        self.assertIs(executor.call_args.kwargs["initializer"], dataset_io._export_worker_init)
+        self.assertIs(executor.call_args.kwargs["initializer"], ome_zarr_export._export_worker_init)
         self.assertEqual(executor.call_args.kwargs["initargs"], (True, parent_watch.parent_info()))
-        with mock.patch.object(dataset_io, "start_parent_watch") as start, mock.patch.object(dataset_io, "lower_process_priority") as lower:
-            dataset_io._export_worker_init(False, (123, 4.5))
+        with mock.patch.object(ome_zarr_export, "start_parent_watch") as start, mock.patch.object(ome_zarr_export, "lower_process_priority") as lower:
+            ome_zarr_export._export_worker_init(False, (123, 4.5))
         start.assert_called_once_with(123, 4.5)
         lower.assert_not_called()
 

@@ -27,7 +27,7 @@ if str(APP_SRC) not in sys.path:
 
 from lspr_imaging_app import plane_reader  # noqa: E402
 from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord  # noqa: E402
-from lspr_imaging_app.dataset.io import export_ome_zarr_dataset  # noqa: E402
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset  # noqa: E402
 from lspr_imaging_app.plane_reader import OME_ZARR_ARRAY_DIRNAME  # noqa: E402
 
 SIZE = 64

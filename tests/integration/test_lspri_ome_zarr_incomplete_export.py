@@ -31,7 +31,8 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord  # noqa: E402
-from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_ome_zarr_dataset
+from lspr_imaging_app.dataset.io import load_ome_zarr_dataset
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
 from lspr_imaging_app.plane_reader import OME_ZARR_LSPR_KEY
 
 IMAGE_SIZE = 32

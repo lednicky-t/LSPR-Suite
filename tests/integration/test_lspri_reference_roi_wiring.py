@@ -1,5 +1,5 @@
 """Reference ROIs in the running app (phase 1.2c of apps/LSPRi/eva/docs/roi_shapes_and_linking_plan_2026-11-18.md): the real scan on a small real
-dataset, the real wiring (`app_rewrite._wire_analysis_scan`), the real Spectra panel. Driven through module methods and signals, never by screen
+dataset, the real wiring (`app_wiring.analysis_scan.wire_analysis_scan`), the real Spectra panel. Driven through module methods and signals, never by screen
 coordinate; the window is not shown.
 
 Pinned: a reference ROI is scanned as one region and has no row in the display's view; linking and unlinking change the numbers a sample is
@@ -31,6 +31,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.analysis.reference_pairing import REFERENCE, SAMPLE
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
@@ -79,7 +80,7 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         scan_in_process(self)
         self.workflow = AnalysisTab()
         self.ui_state = UiStateStore({})
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, self.ui_state)
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, self.ui_state)
         self.m.scan_results._timer.setInterval(30)  # the debounce is 1.5 s in the app
         self.panel = SpectraPanel(self.m.scan_results, self.m.roi_toolbox, self.m.selection, self.m.analysis_settings, live=self.m.analysis_live)
         self.panel.restore_ui_state(self.ui_state)

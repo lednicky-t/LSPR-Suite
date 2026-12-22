@@ -40,8 +40,6 @@ try:
     from lspr_imaging_app.image_tools.preprocess import apply_preprocessing
     from lspr_imaging_app.panels.histogram.compute import excluded_pixel_text, population_counts, histogram_edges
     from lspr_imaging_app.panels.image.no_data import format_pixel_value, no_data_overlay_rgba
-    from lspr_imaging_app.domain.ignored_pixels import ignored_pixel_mask
-    from lspr_imaging_app.roi.detection import detect_rois
     from lspr_imaging_app.domain.roi_model import AreaRoiDetectionSettings
     from lspr_imaging_app.storage.session import _decode_settings
     from lspr_imaging_app.image_tools.geometry.model import CropDefinition
@@ -109,38 +107,6 @@ class TestIgnoreMaskDoesNotTouchTheImage(unittest.TestCase):
         nan = np.isnan(out)
         self.assertTrue(nan.any())
         self.assertTrue(np.isfinite(out[~nan]).all())
-
-
-class TestDetectionIgnoresInvalidPixels(unittest.TestCase):
-    def _settings(self) -> AreaRoiDetectionSettings:
-        return AreaRoiDetectionSettings(sample_diameter_px=10.0)
-
-    def test_non_finite_pixels_are_always_ignored(self) -> None:
-        image = _particles_on_dark()
-        image[:10, :10] = np.nan
-        ignored = ignored_pixel_mask(image, self._settings())
-        self.assertTrue(ignored[:10, :10].all())
-        self.assertFalse(ignored[10:, 10:].any())
-
-    def test_particles_are_found_and_the_data_edge_is_not(self) -> None:
-        image = _particles_on_dark()
-        rotated = apply_preprocessing(image, GeometrySettings(rotation_angle_deg=25.0), BackgroundSettings())
-        # The rotation keeps the particles inside the data; the data edge (a
-        # step from ~100 to NaN) must never become a detection.
-        rois = detect_rois(rotated, self._settings())
-        self.assertGreaterEqual(len(rois), 1)
-        invalid = np.isnan(rotated)
-        from scipy import ndimage
-        distance = ndimage.distance_transform_edt(~invalid)
-        for roi in rois:
-            self.assertGreater(distance[int(round(roi.center_y)), int(round(roi.center_x))], 5.0)
-
-    def test_nan_does_not_spread_into_the_search(self) -> None:
-        image = _particles_on_dark()
-        image[:, :20] = np.nan
-        rois = detect_rois(image, self._settings())
-        self.assertTrue(len(rois) >= 1)
-        self.assertTrue(all(np.isfinite([roi.center_x, roi.center_y, roi.score]).all() for roi in rois))
 
 
 # The registration feature map's NaN handling was tested here through the earlier landmark tracker

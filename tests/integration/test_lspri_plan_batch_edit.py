@@ -29,6 +29,7 @@ try:
 
     from lspr_core import ImagingAcquisitionMetadata, ImagingPlan, ImagingPlanStep
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
     from lspr_imaging_app.panels.sensorgram.batch_group import BatchEditControls
     from lspr_imaging_app.panels.sensorgram.panel import SensorgramPanel
@@ -227,7 +228,7 @@ class PanelTest(unittest.TestCase):
         scan_in_process(self)
         self.m.session_autosave._suspended = True
         self.workflow = AnalysisTab()
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, UiStateStore({}))
         self.m.scan_results._timer.setInterval(30)
         self.m.cube_display.set_mode(MODE_CUBE)
         self.panel = SensorgramPanel(

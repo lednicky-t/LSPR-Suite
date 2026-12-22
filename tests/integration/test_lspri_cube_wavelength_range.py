@@ -21,11 +21,13 @@ from tests.integration import test_lspri_analysis_scan_row as rows
 from tests.integration import test_lspri_slider_skip_panel as base
 from tests._scan_in_process import scan_in_process
 from lspr_imaging_app import app_rewrite
+from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
 from lspr_imaging_app.analysis import scan_store
 from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
 from lspr_imaging_app.panels.ui_state import UiStateStore
 from lspr_imaging_app.storage.session_carry import ExportTransform
-from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_image_array, load_ome_zarr_dataset
+from lspr_imaging_app.dataset.io import load_image_array, load_ome_zarr_dataset
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
 from lspr_imaging_app.panels.image.export_tab import ExportTab
 from lspr_imaging_app.panels.image.data_axis_slider import AxisWindow
 from lspr_imaging_app.panels.image.range_controls import add_range_actions, padded_bounds
@@ -433,7 +435,7 @@ class ExportedPartTests(unittest.TestCase):
     def _modules(self):
         m = app_rewrite._build_modules()
         row, finished = AnalysisTab(), []
-        app_rewrite._wire_analysis_scan(m, row, UiStateStore({}))
+        analysis_scan_wiring.wire_analysis_scan(m, row, UiStateStore({}))
         m.analysis_scan.task_finished.connect(lambda *args: finished.append(args))
         self.addCleanup(m.analysis_scan.shutdown)
         self.addCleanup(row.deleteLater)

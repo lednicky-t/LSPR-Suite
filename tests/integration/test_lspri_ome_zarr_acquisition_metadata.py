@@ -39,7 +39,8 @@ from lspr_core import (  # noqa: E402
 import lspr_imaging_app.dataset.io as dataset_module  # noqa: E402
 from lspr_imaging_app import plane_reader  # noqa: E402
 from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord  # noqa: E402
-from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_ome_zarr_dataset  # noqa: E402
+from lspr_imaging_app.dataset.io import load_ome_zarr_dataset  # noqa: E402
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset  # noqa: E402
 
 IMAGE_SIZE = 16
 SPECTRAL_CUBE_COUNT = 2

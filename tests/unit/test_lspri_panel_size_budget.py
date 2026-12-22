@@ -46,8 +46,10 @@ BUDGETS = (
     # Measured 2026-11-25: 2,483 lines, 47 top-level functions (1,983 lines on 2026-11-02). Lowered 2026-11-30 to 2,545 / 48: the Keyboard shortcuts
     # wiring moved to panels/help_menu.py (2,533 lines, 48 functions). Lowered 2026-12-17 to 1,645 / 31 after the whole-file audit
     # (apps/LSPRi/eva/docs/app_rewrite_audit_2026-12-17.md): the session wiring, dock layout, Preferences and Theme menu moved to app_wiring/,
-    # the floating S_bulk / LbL plots to panels/sensorgram/floating_plots.py (1,597 lines, 30 functions).
-    Budget("app_rewrite.py", 1645, None, 31,
+    # the floating S_bulk / LbL plots to panels/sensorgram/floating_plots.py (1,597 lines, 30 functions). Lowered 2026-12-22 to 1,240 / 29
+    # (maintainability audit F4): the module record, the Analysis-tab scan, the signal map, the status bar and the plot-export context moved to
+    # app_wiring/; build_main_window split into named steps (1,188 lines, 28 functions).
+    Budget("app_rewrite.py", 1240, None, 29,
            "a module of app_wiring/ (one concern of the main window's wiring each), called from build_main_window"),
     # Measured 2026-11-25: 1,492 lines, 97 methods (1,120 lines on 2026-11-02).
     Budget("panels/roi_table/panel.py", 1540, "RoiTablePanel", 100,

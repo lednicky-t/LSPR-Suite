@@ -30,7 +30,8 @@ try:
     from lspr_core.imaging_models import ImagingCubeTiming, ImagingPlan, ImagingPlanStep
 
     from lspr_imaging_app import app_rewrite
-    from lspr_imaging_app.dataset.io import export_ome_zarr_dataset, load_dataset
+    from lspr_imaging_app.dataset.io import load_dataset
+    from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
     from lspr_imaging_app.dataset.session_search import describe_home, search_sessions
     from lspr_imaging_app.domain.roi_model import AreaRoi, AreaRoiGroup
     from lspr_imaging_app.frame_naming import FrameNamingScheme

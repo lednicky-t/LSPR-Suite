@@ -26,6 +26,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring.modules import analysis_scan_source
     from lspr_imaging_app.frame_naming import FrameNamingScheme
     from lspr_imaging_app.image_tools.chromatic import ChromaticModule
     from lspr_imaging_app.image_tools.corrections.module import CorrectionsModule
@@ -128,12 +129,12 @@ class ScanReadsCorrectionsTest(unittest.TestCase):
         m.session_autosave._suspended = True
         m.dataset.record_map = lambda: {}  # no dataset: the source only needs the frame list, and this test only reads its transforms
         try:
-            before = np.asarray(app_rewrite.analysis_scan_source(m).chromatic_affine(1, 500.0)).tobytes()
+            before = np.asarray(analysis_scan_source(m).chromatic_affine(1, 500.0)).tobytes()
             m.corrections.restore_state(_table(), enabled=True)
-            after = np.asarray(app_rewrite.analysis_scan_source(m).chromatic_affine(1, 500.0))
+            after = np.asarray(analysis_scan_source(m).chromatic_affine(1, 500.0))
             self.assertNotEqual(after.tobytes(), before)
             self.assertEqual(after.tobytes(), m.corrections.affine_for((1, 500.0)).tobytes())
-            same = np.asarray(app_rewrite.analysis_scan_source(m).chromatic_affine(0, 500.0)).tobytes()  # the reference cube does not move
+            same = np.asarray(analysis_scan_source(m).chromatic_affine(0, 500.0)).tobytes()  # the reference cube does not move
             self.assertEqual(same, before)
         finally:
             undo_manager.clear()

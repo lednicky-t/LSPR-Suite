@@ -1,4 +1,4 @@
-"""The OME-Zarr export's worker count (`dataset/io.py`, `lspr_core.perf`): it may change the speed, never the files.
+"""The OME-Zarr export's worker count (`dataset/ome_zarr_export.py`, `lspr_core.perf`): it may change the speed, never the files.
 
 * The same dataset exported with one worker, three workers and the automatic count gives byte-identical shards, index files
   and metadata (the rule in the root CLAUDE.md: tuning changes scheduling, never results).
@@ -31,7 +31,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_core.perf import PerfPreferences, PerfRuntime, ProfileStore, SystemProfile, set_runtime
     from lspr_imaging_app.export_stats import ExportStats
-    from lspr_imaging_app.dataset.io import export_ome_zarr_dataset
+    from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)

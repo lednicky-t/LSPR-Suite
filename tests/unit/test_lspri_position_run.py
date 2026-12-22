@@ -20,6 +20,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     import lspr_imaging_app.dataset.io as dio
+    import lspr_imaging_app.dataset.ome_zarr_export as ome_zarr_export
     from lspr_imaging_app import plane_reader
     from lspr_imaging_app.analysis import position_check, position_store, position_summary
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
@@ -62,7 +63,7 @@ class RunPositionTests(unittest.TestCase):
         source = cls.root / "tif"
         source.mkdir()
         cls.dataset = made.write_dataset(source)
-        export = dio.export_ome_zarr_dataset(cls.dataset, cls.root / "made.ome.zarr", chunk_shape=(16, 16), adaptive_workers_enabled=False)
+        export = ome_zarr_export.export_ome_zarr_dataset(cls.dataset, cls.root / "made.ome.zarr", chunk_shape=(16, 16), adaptive_workers_enabled=False)
         cls.zarr = dio.load_ome_zarr_dataset(export)
         cls.serial = position_check.run_position_check(_request(cls.dataset), processes=1)
 

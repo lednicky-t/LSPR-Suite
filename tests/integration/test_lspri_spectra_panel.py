@@ -1,5 +1,5 @@
 """Spectra panel and the scan-results module behind it (2026-10-23): the real scan on a small real dataset, the real wiring
-(`app_rewrite._wire_analysis_scan`), the real panel. Driven through signals and widget methods (`QPushButton.click()`, combo and check
+(`app_wiring.analysis_scan.wire_analysis_scan`), the real panel. Driven through signals and widget methods (`QPushButton.click()`, combo and check
 boxes), never by screen coordinate. The window is not shown.
 
 Pinned: the panel draws the selected ROIs' spectra of the current cube from `scan.h5`; the work is done on a worker thread; a hidden panel
@@ -35,6 +35,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.change_events import RoiCosmeticChange
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring import analysis_scan as analysis_scan_wiring
     from lspr_imaging_app.panels.image.mark_colors import wavelength_color
     from lspr_imaging_app.analysis import scan_store
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
@@ -81,7 +82,7 @@ class SpectraPanelTests(unittest.TestCase):
         scan_in_process(self)
         self.workflow = AnalysisTab()  # the Image panel's Analysis tab: Scan button, wired like the app does
         self.ui_state = UiStateStore({})
-        app_rewrite._wire_analysis_scan(self.m, self.workflow, self.ui_state)
+        analysis_scan_wiring.wire_analysis_scan(self.m, self.workflow, self.ui_state)
         self.m.scan_results._timer.setInterval(30)  # the debounce is 1.5 s in the app
         self.panel = SpectraPanel(self.m.scan_results, self.m.roi_toolbox, self.m.selection, self.m.analysis_settings, live=self.m.analysis_live)
         self.panel.restore_ui_state(self.ui_state)

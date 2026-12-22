@@ -39,12 +39,12 @@ from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord  
 from lspr_imaging_app.dataset.io import (  # noqa: E402
     DatasetLoadChoice,
     discover_dataset_candidates,
-    export_ome_zarr_dataset,
     load_dataset,
     resolve_remembered_dataset_choice,
     save_dataset_choice,
     summarize_dataset_candidate,
 )
+from lspr_imaging_app.dataset.ome_zarr_export import export_ome_zarr_dataset  # noqa: E402
 
 # Small synthetic subset in the real legacy format - not real measurement data.
 _META_DATA_TXT = """User: testuser

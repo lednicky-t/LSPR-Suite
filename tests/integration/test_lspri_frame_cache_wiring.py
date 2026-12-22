@@ -31,6 +31,7 @@ _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.app_wiring.modules import analysis_scan_source
     from lspr_imaging_app.analysis.scan_jobs import FrameTableCache, _CubeTable
     from lspr_imaging_app.image_tools.chromatic.model import ChromaticModelChange
     from lspr_imaging_app.image_tools.mask.model import MaskComputationalChange
@@ -53,7 +54,7 @@ class FrameCacheWiringTests(unittest.TestCase):
     def test_the_source_of_the_app_carries_the_cache(self) -> None:
         self.assertIsInstance(self.cache, FrameTableCache)
         with mock.patch.object(self.m.dataset, "record_map", return_value={}):  # no dataset is loaded here
-            self.assertIs(app_rewrite.analysis_scan_source(self.m).frame_cache, self.cache)
+            self.assertIs(analysis_scan_source(self.m).frame_cache, self.cache)
 
     def _emptied_by(self, name: str, emit) -> None:
         _filled(self.cache)
