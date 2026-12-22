@@ -150,8 +150,8 @@ class VisualSettingsRestoreTests(unittest.TestCase):
             on_settings_changed=saved.append,
         )
         panel = _panel(window, "Image", ImagePanel)
-        self.assertEqual(panel.active_ribbon_category(), "ROIs")
-        panel._tool_ribbon.set_category("Mask")
+        self.assertEqual(panel.ribbon.current_category(), "ROIs")
+        panel.ribbon.tool_ribbon.set_category("Mask")
         _flushed(saved)
         self.assertEqual(saved[-1].ui_state["image/ribbon_category"], "Mask")
 
@@ -164,13 +164,13 @@ class VisualSettingsRestoreTests(unittest.TestCase):
                 "Image",
                 ImagePanel,
             )
-            self.assertEqual(panel.active_ribbon_category(), "Image tools", saved)
+            self.assertEqual(panel.ribbon.current_category(), "Image tools", saved)
 
     def test_an_unknown_saved_ribbon_tab_leaves_the_first_tab_open(self) -> None:
         panel = _panel(
             self._build(initial_settings=AppSettings(ui_state={"image/ribbon_category": "Gone"})), "Image", ImagePanel
         )
-        self.assertEqual(panel.active_ribbon_category(), "Image tools")
+        self.assertEqual(panel.ribbon.current_category(), "Image tools")
 
     def test_saved_overlay_looks_are_applied_at_launch(self) -> None:
         window = self._build(
@@ -195,9 +195,9 @@ class VisualSettingsRestoreTests(unittest.TestCase):
         saved: list[AppSettings] = []
         window = self._build(on_settings_changed=saved.append)
         panel = _panel(window, "Image", ImagePanel)
-        panel._view_tab.highlight_controls.visibility_changed.emit(False)
-        panel._view_tab.highlight_controls.alpha_changed.emit(0.9)
-        panel._view_tab.highlight_controls.alpha_changed.emit(0.8)
+        panel.ribbon.view_tab.highlight_controls.visibility_changed.emit(False)
+        panel.ribbon.view_tab.highlight_controls.alpha_changed.emit(0.9)
+        panel.ribbon.view_tab.highlight_controls.alpha_changed.emit(0.8)
         self.assertEqual(saved, [])  # debounced: nothing written mid-burst
         _flushed(saved)
         self.assertFalse(saved[-1].ui_state["image/highlight_overlay_visible"])

@@ -101,7 +101,7 @@ class MaskScanUiTest(unittest.TestCase):
         self.panel.show()
         self.events = self.panel._mask_pointers
         self.scan = self.panel._transient_scan
-        self.controls = self.panel._mask_tab.scan_controls
+        self.controls = self.panel.ribbon.mask_tab.scan_controls
         self.rows = self.panel.navigation.mask_rows
         self.ribbon = self.panel.navigation.slider_ribbon
         self.messages: list[str] = []
@@ -155,8 +155,8 @@ class MaskScanUiTest(unittest.TestCase):
     # -- the group ----------------------------------------------------------------------------------------
 
     def test_the_scan_group_sits_between_the_feature_map_and_png_behind_dividers(self) -> None:
-        tab = self.panel._mask_tab
-        page = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
+        page = self.panel.ribbon.mask_tab
         scan_group = tab._scan_controls.parentWidget()
         self.assertIs(scan_group.parentWidget(), page)
         self.assertEqual(tab._scan_label.text(), "Scan")
@@ -220,7 +220,7 @@ class MaskScanUiTest(unittest.TestCase):
         self.assertIn("particle at rest 500-600 nm (3 frames)", cube_tip)
         self.assertNotIn("px per frame", cube_tip)
         self.assertIn("at rest (passage 7)", self.rows.wavelength_strip.event_marks()[1].tip)
-        self.panel._mask_tab.auto_controls._apply_button.click()
+        self.panel.ribbon.mask_tab.auto_controls._apply_button.click()
         self.wait_for_auto_mask()
         self.assertEqual(self.mask.individual_cubes(), {3: _WAVELENGTHS})  # all three frames
 
@@ -371,8 +371,8 @@ class MaskScanUiTest(unittest.TestCase):
         _pump(0.3)
 
     def test_the_auto_mask_group_sits_after_scan_and_before_png(self) -> None:
-        tab = self.panel._mask_tab
-        page = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
+        page = self.panel.ribbon.mask_tab
         auto_group = tab._auto_controls.parentWidget()
         self.assertEqual(tab._auto_label.text(), "Auto mask")
         layout = page.layout()
@@ -384,7 +384,7 @@ class MaskScanUiTest(unittest.TestCase):
 
     def test_nothing_to_mask_before_a_scan_and_the_tooltip_says_why(self) -> None:
         self.load()
-        auto = self.panel._mask_tab.auto_controls
+        auto = self.panel.ribbon.mask_tab.auto_controls
         self.assertFalse(auto._apply_button.isEnabled())
         self.assertIn("scan first", auto._apply_button.toolTip())
         self.run_scan_loaded()
@@ -406,7 +406,7 @@ class MaskScanUiTest(unittest.TestCase):
         persistent[140:150, 10:30] = True
         self.mask.set_mask_change((0, 500.0), "persistent", persistent)
         undo_manager.clear()
-        self.panel._mask_tab.auto_controls._apply_button.click()
+        self.panel.ribbon.mask_tab.auto_controls._apply_button.click()
         self.wait_for_auto_mask()
         self.assertEqual(self.mask.individual_cubes(), {3: _WAVELENGTHS})
         for wavelength, x in _BLOB_X.items():
@@ -427,7 +427,7 @@ class MaskScanUiTest(unittest.TestCase):
     def test_the_feathering_box_grows_the_masks_and_is_remembered(self) -> None:
         store = UiStateStore({"image/mask_auto/dilate_px": 0})
         self.panel.restore_ui_state(store)
-        auto = self.panel._mask_tab.auto_controls
+        auto = self.panel.ribbon.mask_tab.auto_controls
         self.assertEqual(auto.dilate_px(), 0)
         self.run_scan()
         auto._apply_button.click()
@@ -445,10 +445,10 @@ class MaskScanUiTest(unittest.TestCase):
         middle = [r.id for r in self.events.records() if r.event.frame[1] == 550.0]
         self.events.dismiss(middle)
         _pump(0.2)
-        self.panel._mask_tab.auto_controls._apply_button.click()
+        self.panel.ribbon.mask_tab.auto_controls._apply_button.click()
         self.wait_for_auto_mask()
         self.assertEqual(self.mask.individual_cubes(), {3: (500.0, 600.0)})
-        self.assertIn("2 particle pointers", self.panel._mask_tab.auto_controls._apply_button.toolTip())
+        self.assertIn("2 particle pointers", self.panel.ribbon.mask_tab.auto_controls._apply_button.toolTip())
 
     def test_the_cube_pointer_menu_masks_the_events_of_that_cube(self) -> None:
         self.run_scan()
@@ -483,14 +483,14 @@ class MaskScanUiTest(unittest.TestCase):
             for i, r in enumerate(records)
         )
         self.events.restore_state(MaskPointersState(self.events.info(), changed))
-        self.panel._mask_tab.auto_controls._apply_button.click()
+        self.panel.ribbon.mask_tab.auto_controls._apply_button.click()
         self.wait_for_auto_mask()
         self.assertEqual(len(self.mask.individual_cubes()[3]), 1)
 
     def test_the_wand_is_locked_while_a_scan_runs_and_without_a_dataset(self) -> None:
-        self.assertFalse(self.panel._mask_tab.auto_controls._apply_button.isEnabled())
+        self.assertFalse(self.panel.ribbon.mask_tab.auto_controls._apply_button.isEnabled())
         self.run_scan()
-        auto = self.panel._mask_tab.auto_controls
+        auto = self.panel.ribbon.mask_tab.auto_controls
         with mock.patch.object(self.scan, "is_running", return_value=True):
             self.scan.running_changed.emit(True)
             self.assertFalse(auto._apply_button.isEnabled())
@@ -572,7 +572,7 @@ class MaskScanUiTest(unittest.TestCase):
             return real(*args, **kwargs)
 
         with mock.patch.object(mask_auto_task, "frame_mask", side_effect=held):
-            self.panel._mask_tab.auto_controls._apply_button.click()
+            self.panel.ribbon.mask_tab.auto_controls._apply_button.click()
             self._pump_until(reached)
             self.dataset.clear_dataset()
             gate.set()

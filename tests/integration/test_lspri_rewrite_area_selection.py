@@ -426,9 +426,9 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.assertLess(
             toolbar.mapTo(panel, toolbar.rect().topRight()).x(), panel._view.mapTo(panel, panel._view.rect().topLeft()).x() + 1, "left of the image"
         )
-        for tab in (panel._mask_tab, panel._roi_tab, panel._view_tab):
+        for tab in (panel.ribbon.mask_tab, panel.ribbon.roi_tab, panel.ribbon.view_tab):
             self.assertFalse(tab.isAncestorOf(toolbar))
-        self.assertIs(panel._cursor_overlay.icon_label.parent(), panel._view_tab._display_range_controls)
+        self.assertIs(panel._cursor_overlay.icon_label.parent(), panel.ribbon.view_tab._display_range_controls)
 
     def test_cursor_readout_text_goes_to_the_canvas_not_the_button(self) -> None:
         overlay = self.image_panel._cursor_overlay
@@ -442,7 +442,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def _open_tab(self, name: str) -> None:
         """Click the ribbon tab by its name: the tab order has changed before and will again."""
-        ribbon = self.image_panel._tool_ribbon
+        ribbon = self.image_panel.ribbon.tool_ribbon
         ribbon._tab_buttons[ribbon._category_names.index(name)].click()
 
     def test_ribbon_announces_category_changes(self) -> None:
@@ -450,7 +450,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.image_panel.ribbon_category_changed.connect(seen.append)
         self._open_tab("Mask")
         self.assertEqual(seen, ["Mask"])
-        self.assertEqual(self.image_panel.active_ribbon_category(), "Mask")
+        self.assertEqual(self.image_panel.ribbon.current_category(), "Mask")
 
     # -- histogram -----------------------------------------------------------------
 
@@ -470,7 +470,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.image_panel.side_rails.rail("view").set_expanded(False)
         self.area.set_rectangle(0, 0, 40, 64)
         _pump()
-        self.assertEqual(self.image_panel.active_ribbon_category(), "Mask")
+        self.assertEqual(self.image_panel.ribbon.current_category(), "Mask")
         self.assertAlmostEqual(self._all_total(), float(_SHAPE[0] * _SHAPE[1]))
         self.image_panel.side_rails.rail("view").set_expanded(True)  # rolled down again: the Histogram catches up
         _pump()
@@ -564,7 +564,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.mask.set_mask_change(_FRAME, "persistent", base)
         self.area.set_rectangle(0, 0, 40, 64)  # left block only (x0, y0, x1, y1)
         self.image_panel.selection_regions.lock_to_selection()
-        editor = self.image_panel._mask_tab._selection_editor
+        editor = self.image_panel.ribbon.mask_tab._selection_editor
         self.assertGreater(editor.from_mask("replace"), 0)
         self.image_panel._selection_tools.modify_menu.radius_spin.setValue(3)
         self.image_panel._selection_tools.modify_menu.apply("dilate")

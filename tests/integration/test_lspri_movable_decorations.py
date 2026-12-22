@@ -141,7 +141,7 @@ class OnTheImageTest(unittest.TestCase):
         self._send(QEvent.Type.MouseButtonRelease, start + by, _LEFT, _NONE)
 
     def test_a_drag_moves_the_scale_bar_and_nothing_else(self) -> None:
-        self.panel._tool_ribbon.set_category("ROIs")  # where a left drag on the image selects ROIs
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")  # where a left drag on the image selects ROIs
         self.rois.add_roi(40.0, 30.0, sample_diameter_px=60.0)
         self.selection.set_roi_selection(set(self.rois.sample_ids(r.area_roi_id for r in self.rois.rois())))
         _pump(0.2)

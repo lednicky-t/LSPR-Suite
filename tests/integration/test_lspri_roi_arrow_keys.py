@@ -108,10 +108,10 @@ class RoiArrowKeyTests(unittest.TestCase):
 
     def test_the_keys_are_left_alone_off_the_rois_tab_and_with_a_tool_armed(self) -> None:
         self.selection.set_roi_selection({1})
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         self.assertFalse(self.press("right"))
         self.assertFalse(self.press("right", Qt.KeyboardModifier.ControlModifier))
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self.assertFalse(self.press("right"))
         self.assertEqual((self.selection.selected_roi_ids(), self.centre(1)), (frozenset({1}), (20.0, 20.0)))

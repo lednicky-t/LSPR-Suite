@@ -131,7 +131,7 @@ class ThresholdLivePreviewTest(unittest.TestCase):
         self.toolbar = self.panel._selection_tools.toolbar
         self.selector = self.panel._selection_tools.value_selector
         self.form = self.selector.form
-        self.preview = self.panel._mask_tab.edit_preview
+        self.preview = self.panel.ribbon.mask_tab.edit_preview
         self.layer = self.panel._edit_preview_layer
         self.button = self.toolbar.tool_button(AreaSelectionMode.THRESHOLD)
         self.form.threshold_spin.setValue(PERCENT)

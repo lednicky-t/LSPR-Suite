@@ -445,7 +445,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         np.testing.assert_array_equal(self._selected(), small)
 
     def test_the_selection_and_the_mask_undo_in_the_order_they_were_made(self) -> None:
-        actions = self.panel._mask_tab.selection_actions
+        actions = self.panel.ribbon.mask_tab.selection_actions
         self._arm_wand()
         self._click(*BRIGHT[:2])
         actions.add_button.click()
@@ -463,7 +463,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         return None if source is None else source[1]
 
     def test_add_selection_puts_it_in_the_mask_and_ctrl_z_takes_it_back(self) -> None:
-        actions = self.panel._mask_tab.selection_actions
+        actions = self.panel.ribbon.mask_tab.selection_actions
         self.assertFalse(actions.add_button.isEnabled(), "nothing selected yet")
         self._arm_wand()
         self._click(*BRIGHT[:2])
@@ -479,7 +479,7 @@ class SelectionWandPanelTest(unittest.TestCase):
     def test_subtract_selection_takes_it_out_of_the_mask(self) -> None:
         self.mask.set_mask_change(FRAME, "persistent", np.ones(SHAPE, dtype=bool))
         self.area.set_rectangle(10, 20, 30, 40)  # cols 10..29, rows 20..39
-        self.panel._mask_tab.selection_actions.subtract_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.subtract_button.click()
         expected = np.ones(SHAPE, dtype=bool)
         expected[20:40, 10:30] = False
         np.testing.assert_array_equal(self._mask_now(), expected)
@@ -490,7 +490,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         skipped: list[str] = []
         self.mask.undo_skipped.connect(skipped.append)
         self.area.set_rectangle(0, 0, 10, 10)
-        self.panel._mask_tab.selection_actions.add_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.add_button.click()
         self.mask.set_mask_change(FRAME, "persistent", np.zeros(SHAPE, dtype=bool) | _disk(*DARK))  # e.g. a PNG load
         undo_manager.undo()
         np.testing.assert_array_equal(self._mask_now(), _disk(*DARK))  # the newer mask is kept

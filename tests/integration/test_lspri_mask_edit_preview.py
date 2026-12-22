@@ -277,7 +277,7 @@ class MaskEditPreviewPanelTest(unittest.TestCase):
             SelectionModule(), ActiveToolModule(), ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tab = self.panel._mask_tab
+        self.tab = self.panel.ribbon.mask_tab
         self.preview = self.tab.edit_preview
         self.layer = self.panel._edit_preview_layer
         # A threshold that picks out the bright patch and nothing of the noise (sigma 10 px, 300 % of the local background).
@@ -330,7 +330,7 @@ class MaskEditPreviewPanelTest(unittest.TestCase):
         """The Mask tab is open and no live tool (the toolbar's Threshold) is armed: there is nothing to show. The Feature map has no tint
         since 2026-11-23: it makes a selection, and the selection's own outline is its picture."""
         self._load()
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         _pump(0.3)
         self.assertIsNone(self.preview.current())
         self.assertFalse(self.layer.item.isVisible())

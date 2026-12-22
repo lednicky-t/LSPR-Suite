@@ -475,7 +475,7 @@ class ModifyBrushTest(unittest.TestCase):
         self.mask.set_mask_change(FRAME, "persistent", _box(10, 30, 10, 30))
         selection = _disk(60, 80, 10)
         self.area.combine_region(selection, REPLACE)
-        self.panel._mask_tab.selection_actions.replace_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.replace_button.click()
         np.testing.assert_array_equal(self._mask_now(), selection)
         self.assertEqual(undo_manager.undo_label, "Replace mask with selection")
         undo_manager.undo()
@@ -484,8 +484,8 @@ class ModifyBrushTest(unittest.TestCase):
     def test_replace_with_nothing_selected_leaves_the_mask_alone(self) -> None:
         old = _box(10, 30, 10, 30)
         self.mask.set_mask_change(FRAME, "persistent", old)
-        self.assertFalse(self.panel._mask_tab.selection_actions.replace_button.isEnabled())
-        self.assertEqual(self.panel._mask_tab._selection_editor.replace(), 0)
+        self.assertFalse(self.panel.ribbon.mask_tab.selection_actions.replace_button.isEnabled())
+        self.assertEqual(self.panel.ribbon.mask_tab._selection_editor.replace(), 0)
         np.testing.assert_array_equal(self._mask_now(), old)
         self.assertIn("nothing is selected", self.messages[-1])
 
@@ -495,7 +495,7 @@ class ModifyBrushTest(unittest.TestCase):
         self._lock_box(30, 90, 30, 90)
         selection = _box(45, 55, 45, 55)  # smaller than the block inside the lock
         self.area.combine_region(selection, REPLACE)
-        self.panel._mask_tab.selection_actions.replace_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.replace_button.click()
         np.testing.assert_array_equal(self._mask_now(), outside | selection)
         self.assertIn("inside the lock", self.messages[-1])
 
@@ -503,20 +503,20 @@ class ModifyBrushTest(unittest.TestCase):
         old = _box(10, 30, 10, 30)
         self.mask.set_mask_change(FRAME, "persistent", old)
         self._lock_box()
-        self.assertEqual(self.panel._mask_tab._selection_editor.replace(), 0)
+        self.assertEqual(self.panel.ribbon.mask_tab._selection_editor.replace(), 0)
         np.testing.assert_array_equal(self._mask_now(), old)
 
     def test_selection_from_mask_makes_the_mask_the_selection(self) -> None:
         box = _box(10, 30, 10, 30)
         self.mask.set_mask_change(FRAME, "persistent", box)
-        self.panel._mask_tab.selection_actions.from_mask_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.from_mask_button.click()
         np.testing.assert_array_equal(self._selected(), box)
         self.assertEqual(undo_manager.undo_label, "Selection from mask")
 
     def test_selection_from_mask_follows_the_mode_and_the_lock(self) -> None:
         box = _box(10, 60, 10, 60)
         self.mask.set_mask_change(FRAME, "persistent", box)
-        editor = self.panel._mask_tab._selection_editor
+        editor = self.panel.ribbon.mask_tab._selection_editor
         self.area.combine_region(_box(30, 100, 30, 100), REPLACE)
         editor.from_mask(INTERSECT)
         np.testing.assert_array_equal(self._selected(), _box(30, 60, 30, 60))
@@ -526,14 +526,14 @@ class ModifyBrushTest(unittest.TestCase):
         self.assertIn("inside the lock", self.messages[-1])
 
     def test_selection_from_mask_with_no_mask_says_so(self) -> None:
-        self.assertEqual(self.panel._mask_tab._selection_editor.from_mask(), 0)
+        self.assertEqual(self.panel.ribbon.mask_tab._selection_editor.from_mask(), 0)
         self.assertIn("no mask at this frame", self.messages[-1])
 
     def test_a_mask_can_be_grown_through_the_selection_tools(self) -> None:
         """Selection from mask -> Grow -> Replace equals dilating the mask (no rotation: displayed == raw, so exactly)."""
         box = _box(40, 70, 50, 90)
         self.mask.set_mask_change(FRAME, "persistent", box)
-        actions = self.panel._mask_tab.selection_actions
+        actions = self.panel.ribbon.mask_tab.selection_actions
         actions.from_mask_button.click()
         self.menu.radius_spin.setValue(4)
         self.menu.apply("dilate")

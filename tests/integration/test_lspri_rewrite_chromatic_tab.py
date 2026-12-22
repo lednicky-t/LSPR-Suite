@@ -95,7 +95,7 @@ class ChromaticTabTest(unittest.TestCase):
             SelectionModule(), ActiveToolModule(), self.reference_frame, HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tab = self.panel._chromatic_tab
+        self.tab = self.panel.ribbon.chromatic_tab
         self.reference_frame.set_manual_frame(0, synth.REFERENCE_NM)
         self.reference_frame.set_mode("manual")
 
@@ -126,7 +126,7 @@ class ChromaticTabTest(unittest.TestCase):
     # -- the tab exists and starts idle ---------------------------------------
 
     def test_tab_is_in_the_ribbon_and_idle_without_a_dataset(self) -> None:
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         self.assertIn("Corrections", ribbon._category_names)
         button = ribbon._tab_buttons[ribbon._category_names.index("Corrections")]
         self.assertIn("Image corrections", button.toolTip())  # short label, full name in the tooltip
@@ -135,10 +135,10 @@ class ChromaticTabTest(unittest.TestCase):
 
     def test_the_position_check_sits_in_this_tab_and_not_in_the_analysis_tab(self) -> None:
         """One Corrections tab holds both: the chromatic groups (by wavelength) and the position group (by time) (2026-12-06)."""
-        group = self.panel.position_group
+        group = self.panel.ribbon.position_group
         self.assertTrue(self.tab.isAncestorOf(group))
-        self.assertFalse(self.panel.analysis_tab.isAncestorOf(group))
-        self.assertFalse(hasattr(self.panel.analysis_tab, "position_button"))
+        self.assertFalse(self.panel.ribbon.analysis_tab.isAncestorOf(group))
+        self.assertFalse(hasattr(self.panel.ribbon.analysis_tab, "position_button"))
 
     def test_one_chromatic_group_and_settings_on_run_right_click(self) -> None:
         """2026-12-15: one group, view toggles first, then Run, Clear, wand; no gear button, the settings are Run's right-click menu."""
@@ -315,8 +315,8 @@ class ChromaticTabTest(unittest.TestCase):
             mask_scope=MaskScopeModule(), initial_chromatic_view=(False, True),
         )
         try:
-            self.assertFalse(panel._chromatic_tab.show_button().isChecked())
-            self.assertTrue(panel._chromatic_tab.scope_button().isChecked())
+            self.assertFalse(panel.ribbon.chromatic_tab.show_button().isChecked())
+            self.assertTrue(panel.ribbon.chromatic_tab.scope_button().isChecked())
             self.assertFalse(panel._decorations.landmarks_visible)
             self.assertTrue(panel._decorations.landmarks_all_wavelengths)
         finally:
@@ -333,7 +333,7 @@ class ChromaticTabTest(unittest.TestCase):
 
     def test_the_tab_is_green_exactly_while_the_correction_is_applied(self) -> None:
         self._load()
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         button = ribbon._tab_buttons[ribbon._category_names.index("Corrections")]
         self.assertNotIn("34, 197, 94", button.styleSheet())  # not applied yet
         self.tab.popover()._count.setValue(12)
@@ -386,10 +386,10 @@ class ChromaticTabTest(unittest.TestCase):
             initial_chromatic_values=ChromaticUiValues(landmark_count=32, stride=1, border_percent=8.0, max_step_px=6.5, feature_diameter_px=30.0),
         )
         try:
-            values = panel._chromatic_tab.values()
+            values = panel.ribbon.chromatic_tab.values()
             self.assertEqual((values.landmark_count, values.stride, values.border_percent, values.max_step_px, values.feature_diameter_px),
                              (32, 1, 8.0, 6.5, 30.0))
-            self.assertEqual(panel._chromatic_tab.popover().switch().choice(), "Detailed")
+            self.assertEqual(panel.ribbon.chromatic_tab.popover().switch().choice(), "Detailed")
         finally:
             panel._renderer.stop()
 

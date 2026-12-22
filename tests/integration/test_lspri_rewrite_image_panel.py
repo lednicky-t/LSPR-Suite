@@ -150,7 +150,7 @@ class RewriteImagePanelTest(unittest.TestCase):
 
     def _ribbon_page(self, name: str):
         """The ribbon page of the tab called `name` (by name: the tab order has changed before and will again)."""
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         return ribbon._stack.widget(ribbon._category_names.index(name))
 
     def _load(self) -> None:
@@ -163,7 +163,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     # -- Background tab -----------------------------------------------------
 
     def test_background_tab_edits_reach_the_module_and_back(self) -> None:
-        tab = self.panel._background_tab
+        tab = self.panel.ribbon.background_tab
         tab._sigma_spin.setValue(30)
         tab._apply_button.setChecked(True)
         settings = self.background.settings()
@@ -175,17 +175,17 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertFalse(tab._apply_button.isChecked())
 
     def test_info_icon_follows_the_open_ribbon_tab(self) -> None:
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         ribbon.set_category("Background")
-        self.assertIn("Time:", self.panel._tool_info.toolTip())
+        self.assertIn("Time:", self.panel.ribbon.tool_info.toolTip())
         ribbon.set_category("ROIs")
-        self.assertNotIn("Time:", self.panel._tool_info.toolTip())
+        self.assertNotIn("Time:", self.panel.ribbon.tool_info.toolTip())
         ribbon.set_category("Corrections")
-        self.assertIn("Chromatic", self.panel._tool_info.toolTip())
-        self.assertFalse(hasattr(self.panel._background_tab, "_info_button"))
+        self.assertIn("Chromatic", self.panel.ribbon.tool_info.toolTip())
+        self.assertFalse(hasattr(self.panel.ribbon.background_tab, "_info_button"))
 
     def test_lowering_sigma_lowers_the_binning_to_match(self) -> None:
-        tab = self.panel._background_tab
+        tab = self.panel.ribbon.background_tab
         self.assertEqual(self.background.settings().flatten_background_binning, 8)
         tab._sigma_spin.setValue(24)  # 24 / 6 = 4
         self.assertEqual(self.background.settings().flatten_background_binning, 4)
@@ -200,12 +200,12 @@ class RewriteImagePanelTest(unittest.TestCase):
             enabled=True, sigma_px=48.0, binning=2, exclude_area_rois=True,
             exclude_mask=False, exclusion_dilation_px=0,
         )
-        self.assertIn("Background", self.panel._tool_ribbon._applied)
+        self.assertIn("Background", self.panel.ribbon.tool_ribbon._applied)
 
     def test_show_background_renders_the_estimate_not_the_data(self) -> None:
         self._load()
         data = np.array(self.panel._image_item.image, copy=True)
-        self.panel._background_tab._show_button.click()
+        self.panel.ribbon.background_tab._show_button.click()
         _pump()
         shown = np.asarray(self.panel._image_item.image)
         self.assertEqual(shown.shape, data.shape)
@@ -214,7 +214,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertGreater(float(data.max()), 3000.0)
         # The Histogram/cursor keep describing the real frame.
         self.assertGreater(float(self.panel._current_display_image.max()), 3000.0)
-        self.panel._background_tab._show_button.click()
+        self.panel.ribbon.background_tab._show_button.click()
         _pump()
         self.assertGreater(float(np.asarray(self.panel._image_item.image).max()), 3000.0)
 
@@ -671,7 +671,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self._load()
         reported = []
         self.panel.display_range_changed.connect(lambda *args: reported.append(args))
-        controls = self.panel._view_tab.display_range_controls
+        controls = self.panel.ribbon.view_tab.display_range_controls
         self.assertEqual(self.panel.display_range()[0], False)
         auto = self._levels_on_screen()
         self.assertEqual(controls._low_edit.text(), str(round(float(auto[0]))), "the greyed fields show this frame's own range")
@@ -693,7 +693,7 @@ class RewriteImagePanelTest(unittest.TestCase):
 
     def test_an_unusable_range_falls_back_to_automatic_and_says_so(self) -> None:
         self._load()
-        controls = self.panel._view_tab.display_range_controls
+        controls = self.panel.ribbon.view_tab.display_range_controls
         controls._toggle.click()
         _pump()
         self._type_into(controls._low_edit, "3000")
@@ -706,11 +706,11 @@ class RewriteImagePanelTest(unittest.TestCase):
     def test_the_all_group_is_the_first_and_the_display_range_the_second_on_the_view_tab(self) -> None:
         """Maintainer's requests: the Display range group sits to the left of the Histogram (now Masks) group (2026-10-14); the All group
         (Show all / Hide all) is the very first one, in front of the Image group (2026-11-22)."""
-        layout = self.panel._view_tab.layout()
+        layout = self.panel.ribbon.view_tab.layout()
         all_group, image_group, histogram = (layout.itemAt(index).widget() for index in (0, 2, 4))  # odd items are separators
-        self.assertTrue(all_group.isAncestorOf(self.panel._view_tab._all_controls))
-        self.assertTrue(image_group.isAncestorOf(self.panel._view_tab.display_range_controls))
-        self.assertTrue(histogram.isAncestorOf(self.panel._view_tab.histogram_toggle))  # the Masks group holds the highlight's icon
+        self.assertTrue(all_group.isAncestorOf(self.panel.ribbon.view_tab._all_controls))
+        self.assertTrue(image_group.isAncestorOf(self.panel.ribbon.view_tab.display_range_controls))
+        self.assertTrue(histogram.isAncestorOf(self.panel.ribbon.view_tab.histogram_toggle))  # the Masks group holds the highlight's icon
 
     def test_restoring_the_display_range_does_not_report_it_as_a_user_change(self) -> None:
         self._load()
@@ -719,7 +719,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.panel.set_display_range(True, 150.0, 3000.0)
         _pump()
         self.assertEqual(reported, [])
-        self.assertEqual(self.panel._view_tab.display_range_controls.state(), (True, 150.0, 3000.0))
+        self.assertEqual(self.panel.ribbon.view_tab.display_range_controls.state(), (True, 150.0, 3000.0))
 
     def test_the_display_range_is_remembered_per_dataset(self) -> None:
         from types import SimpleNamespace
@@ -732,8 +732,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         settings = SimpleNamespace(last_dataset_folder=str(self.root))
         _wire_display_range_persistence(SimpleNamespace(dataset=self.dataset), store, settings, self.panel)
         self._load()
-        self.panel._view_tab.display_range_controls._toggle.click()  # the user fixes the range
-        self._type_into(self.panel._view_tab.display_range_controls._high_edit, "2500")
+        self.panel.ribbon.view_tab.display_range_controls._toggle.click()  # the user fixes the range
+        self._type_into(self.panel.ribbon.view_tab.display_range_controls._high_edit, "2500")
         saved = read_display_range(store)
         self.assertEqual(saved[0], str(self.root))
         self.assertEqual(saved[1:], (True, saved[2], 2500.0))
@@ -997,7 +997,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     def test_canvas_is_above_the_navigation_bar(self) -> None:
         """Moved to the bottom of the panel (2026-09-30, maintainer
         request) - the outer layout must place the canvas column before the
-        navigation bar, not after. `_top_bar` lives inside that column, an
+        navigation bar, not after. `panel.ribbon` (the top bar) lives inside that column, an
         unnamed sub-layout, so find *that* sub-layout's position rather
         than assuming a stored reference to it exists."""
         outer_layout = self.panel.layout()
@@ -1005,7 +1005,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         canvas_index = None
         for i in range(outer_layout.count()):
             sub_layout = outer_layout.itemAt(i).layout()
-            if sub_layout is not None and sub_layout.indexOf(self.panel._top_bar) != -1:
+            if sub_layout is not None and sub_layout.indexOf(self.panel.ribbon) != -1:
                 canvas_index = i
                 break
         self.assertIsNotNone(canvas_index)
@@ -1132,16 +1132,16 @@ class RewriteImagePanelTest(unittest.TestCase):
         ribbon. The cursor toggle moved (2026-10-03) into the always-visible
         "General" group at the bar's left, before the ribbon; its readout text
         now shows in the canvas's top-left corner instead of in the bar."""
-        top_bar_layout = self.panel._top_bar.layout()
-        self.assertIs(self.panel._tool_info.parent(), self.panel._top_bar)
+        top_bar_layout = self.panel.ribbon.layout()
+        self.assertIs(self.panel.ribbon.tool_info.parent(), self.panel.ribbon)
         # (Moved again 2026-10-23: the cursor toggle is the first icon of the View tab's "Image" group.)
-        self.assertIs(self.panel._cursor_overlay.icon_label.parent(), self.panel._view_tab.display_range_controls)
+        self.assertIs(self.panel._cursor_overlay.icon_label.parent(), self.panel.ribbon.view_tab.display_range_controls)
         # The ribbon sits in its roll-up drawer (2026-10-16), which is what the bar's layout holds.
-        ribbon_index = top_bar_layout.indexOf(self.panel._top_drawer)
-        info_index = top_bar_layout.indexOf(self.panel._tool_info)
+        ribbon_index = top_bar_layout.indexOf(self.panel.ribbon.drawer)
+        info_index = top_bar_layout.indexOf(self.panel.ribbon.tool_info)
         self.assertNotEqual(ribbon_index, -1)
-        self.assertIs(self.panel._top_drawer.content, self.panel._tool_ribbon)  # inside the drawer's scrolling wrapper (2026-10-24)
-        self.assertIs(self.panel._top_drawer.ribbon.parent(), self.panel._top_drawer)
+        self.assertIs(self.panel.ribbon.drawer.content, self.panel.ribbon.tool_ribbon)  # inside the drawer's scrolling wrapper (2026-10-24)
+        self.assertIs(self.panel.ribbon.drawer.ribbon.parent(), self.panel.ribbon.drawer)
         self.assertLess(ribbon_index, info_index)
 
     def test_image_tools_tab_holds_a_transforms_section_wired_to_the_panels_own_modules(self) -> None:
@@ -1153,7 +1153,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         (see `transforms_settings.py`'s module docstring)."""
         from lspr_imaging_app.panels.image.transforms_settings import TransformsSection
 
-        section = self.panel._transforms_section
+        section = self.panel.ribbon.transforms_section
         self.assertIsInstance(section, TransformsSection)
         # The tab's page is a small container (Transforms, 2026-09-30 - see
         # mask_overlay_controls.py for why the mask controls moved out to
@@ -1177,7 +1177,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         mirrors and the Layers button reads; they belong to the Mask tab's page and are never shown there."""
         from lspr_imaging_app.panels.image.mask_overlay_controls import MaskOverlayControls
 
-        controls = self.panel._mask_tab.overlay_controls
+        controls = self.panel.ribbon.mask_tab.overlay_controls
         self.assertIsInstance(controls, MaskOverlayControls)
         page = self._ribbon_page("Mask")
         self.assertIs(controls.parentWidget(), page)
@@ -1190,7 +1190,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         Persistent/Individual toggle's group, then a divider, then the Selection group."""
         from lspr_imaging_app.panels.image.mask_scope_toggle import MaskScopeToggle
 
-        tab = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
         toggle = tab._scope_toggle
         self.assertIsInstance(toggle, MaskScopeToggle)
         page = self._ribbon_page("Mask")
@@ -1212,11 +1212,11 @@ class RewriteImagePanelTest(unittest.TestCase):
         [each group]... center of section" - a caption below each group's
         icons, not above (unlike `lspr_ui`'s `toolbarSectionTitle`
         convention used elsewhere in the suite). The "Visibility" group left the tab on 2026-11-23."""
-        state_label = self.panel._mask_tab._scope_label
+        state_label = self.panel.ribbon.mask_tab._scope_label
         self.assertEqual(state_label.text(), "Scope")
-        self.assertFalse(hasattr(self.panel._mask_tab, "_visibility_label"))
+        self.assertFalse(hasattr(self.panel.ribbon.mask_tab, "_visibility_label"))
 
-        toggle = self.panel._mask_tab._scope_toggle
+        toggle = self.panel.ribbon.mask_tab._scope_toggle
         toggle_group = toggle.parentWidget()
         self.assertIs(state_label.parentWidget(), toggle_group)
         group_layout = toggle_group.layout()
@@ -1229,7 +1229,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         stay in sync for free."""
         from lspr_imaging_app.image_tools import MaskScope
 
-        toggle = self.panel._mask_tab._scope_toggle
+        toggle = self.panel.ribbon.mask_tab._scope_toggle
         toggle._individual_button.click()
         self.assertIs(self.mask_scope.scope(), MaskScope.INDIVIDUAL)
 
@@ -1259,10 +1259,10 @@ class RewriteImagePanelTest(unittest.TestCase):
         _pump()
         self.assertTrue(self.panel._mask_tint.item.isVisible())
 
-        self.panel._mask_tab.overlay_controls._toggle_button.click()
+        self.panel.ribbon.mask_tab.overlay_controls._toggle_button.click()
         self.assertFalse(self.panel._mask_tint.item.isVisible())
 
-        self.panel._mask_tab.overlay_controls._toggle_button.click()
+        self.panel.ribbon.mask_tab.overlay_controls._toggle_button.click()
         self.assertTrue(self.panel._mask_tint.item.isVisible())
 
     def test_mask_overlay_color_and_alpha_changes_redraw_without_a_new_render(self) -> None:
@@ -1278,8 +1278,8 @@ class RewriteImagePanelTest(unittest.TestCase):
 
         serial_before = self.panel._latest_serial
         new_color = QColor("#38bdf8")
-        self.panel._mask_tab.overlay_controls.color_changed.emit(new_color)
-        self.panel._mask_tab.overlay_controls.alpha_changed.emit(0.2)
+        self.panel.ribbon.mask_tab.overlay_controls.color_changed.emit(new_color)
+        self.panel.ribbon.mask_tab.overlay_controls.alpha_changed.emit(0.2)
 
         self.assertEqual(self.panel._latest_serial, serial_before)
         overlay = self.panel._mask_tint.item.image
@@ -1309,7 +1309,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         from lspr_imaging_app.panels.image.mask_edit_panels import FeatureMapEditPanel
 
         page = self._ribbon_page("Mask")
-        tab = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
         self.assertIsInstance(tab.features_panel, FeatureMapEditPanel)
         features_group = tab.features_panel.parentWidget()
         self.assertIs(features_group.parentWidget(), page)
@@ -1327,7 +1327,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         """2026-11-23: Scope (was "State") is the first group, Selection the second; "General" (Clear) is gone: Clear whole mask is
         in the image's right-click menu on a mask pixel."""
         page = self._ribbon_page("Mask")
-        tab = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
         self.assertFalse(hasattr(tab, "_clear_action"))
         self.assertEqual(tab._scope_label.text(), "Scope")
         layout = page.layout()
@@ -1342,22 +1342,22 @@ class RewriteImagePanelTest(unittest.TestCase):
         placed after the Feature map group (before 2026-11-16: "Manual edit"), same divider convention as every other
         group boundary in this tab."""
         page = self._ribbon_page("Mask")
-        png_group = self.panel._mask_tab._png_actions.parentWidget()
+        png_group = self.panel.ribbon.mask_tab._png_actions.parentWidget()
         self.assertIs(png_group.parentWidget(), page)
-        self.assertIs(self.panel._mask_tab._separators[3].parentWidget(), page)
-        self.assertEqual(self.panel._mask_tab._png_label.text(), "PNG")
+        self.assertIs(self.panel.ribbon.mask_tab._separators[3].parentWidget(), page)
+        self.assertEqual(self.panel.ribbon.mask_tab._png_label.text(), "PNG")
 
         layout = page.layout()
-        features_group = self.panel._mask_tab.features_panel.parentWidget()
+        features_group = self.panel.ribbon.mask_tab.features_panel.parentWidget()
         features_index = layout.indexOf(features_group)
-        separator_index = layout.indexOf(self.panel._mask_tab._separators[3])
+        separator_index = layout.indexOf(self.panel.ribbon.mask_tab._separators[3])
         png_index = layout.indexOf(png_group)
         self.assertGreaterEqual(features_index, 0)
         self.assertLess(features_index, separator_index)
         self.assertLess(separator_index, png_index)
 
     def test_png_group_order_is_load_then_save(self) -> None:
-        actions = self.panel._mask_tab._png_actions
+        actions = self.panel.ribbon.mask_tab._png_actions
         layout = actions.layout()
         self.assertLess(layout.indexOf(actions._load_button), layout.indexOf(actions._save_button))
 
@@ -1426,7 +1426,7 @@ class RewriteImagePanelTest(unittest.TestCase):
                 interaction._click_select(None, scene_pos, Qt.MouseButton.RightButton)
             return offered[0] if offered else None
 
-        self.assertTrue(self.panel._tool_ribbon.set_category("Mask"))
+        self.assertTrue(self.panel.ribbon.tool_ribbon.set_category("Mask"))
         self.assertEqual(right_click(30.5, 30.5), [export, frame_only], "no mask and no selection: only the export (and its switch)")
         mask = np.zeros((64, 80), dtype=bool)
         mask[10:20, 10:20] = True
@@ -1436,13 +1436,13 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertEqual(right_click(30.5, 30.5), ["Mask", "Delete mask (from this frame on)", "Clear whole mask", export, frame_only])
         self.assertEqual(right_click(15.5, 15.5), ["Mask", "Remove blob", "Delete mask (from this frame on)", "Clear whole mask", export, frame_only])
 
-        self.assertTrue(self.panel._tool_ribbon.set_category("Image tools"))
+        self.assertTrue(self.panel.ribbon.tool_ribbon.set_category("Image tools"))
         # off the mask on another tab: no Delete / Clear entries as before; since the export opens the menu everywhere (2026-12-19) it also carries
         # the Mask submenu (Convert to selection) whenever the frame has a mask
         self.assertEqual(right_click(30.5, 30.5), ["Mask", export, frame_only])
         self.assertIn("Delete mask (from this frame on)", right_click(15.5, 15.5))
 
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         picked[0] = "Delete mask (from this frame on)"
         right_click(30.5, 30.5)
         _pump_until(lambda: not menu.has_mask())
@@ -1506,7 +1506,7 @@ class RewriteImagePanelTest(unittest.TestCase):
             "lspr_imaging_app.panels.image.mask_file_actions.QFileDialog.getSaveFileName",
             return_value=(str(destination), "PNG image (*.png)"),
         ):
-            self.panel._mask_tab._png_actions._save_button.click()
+            self.panel.ribbon.mask_tab._png_actions._save_button.click()
         self.assertTrue(destination.exists())
 
         self.mask.clear_all_masks()
@@ -1516,14 +1516,14 @@ class RewriteImagePanelTest(unittest.TestCase):
             "lspr_imaging_app.panels.image.mask_file_actions.QFileDialog.getOpenFileName",
             return_value=(str(destination), "Mask images (*.png *.bmp *.tif *.tiff)"),
         ):
-            self.panel._mask_tab._png_actions._load_button.click()
+            self.panel.ribbon.mask_tab._png_actions._load_button.click()
         _frame, resolved_mask, scope = self.mask.resolve_mask_source((0, 500.0))
         self.assertEqual(scope, "persistent")
         np.testing.assert_array_equal(resolved_mask, mask)
 
     def test_the_mask_tab_has_no_tool_picker_any_more(self) -> None:
         """2026-11-16: the Eraser and the "Manual edit" picker are gone; the Feature map is the one tool and has no picker to pick it from."""
-        tab = self.panel._mask_tab
+        tab = self.panel.ribbon.mask_tab
         for retired in ("_edit_picker", "_edit_stack", "_edit_tool", "_grain_eraser", "_eraser_panel"):
             self.assertFalse(hasattr(tab, retired), retired)
 
@@ -1546,7 +1546,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         selected; the Feature map's own Apply button, used until 2026-11-23, is gone)."""
         from PyQt6.QtGui import QIcon
 
-        apply_button = self.panel._mask_tab.selection_actions.add_button
+        apply_button = self.panel.ribbon.mask_tab.selection_actions.add_button
         self.assertFalse(apply_button.isEnabled())
         icon = apply_button.icon()
         normal_image = icon.pixmap(44, 44, QIcon.Mode.Normal).toImage()
@@ -1562,9 +1562,9 @@ class RewriteImagePanelTest(unittest.TestCase):
             HistogramHighlightOverlayControls,
         )
 
-        controls = self.panel._view_tab.highlight_controls
+        controls = self.panel.ribbon.view_tab.highlight_controls
         self.assertIsInstance(controls, HistogramHighlightOverlayControls)
-        view_tab = self.panel._view_tab
+        view_tab = self.panel.ribbon.view_tab
         # 2026-11-21: the icon is the switch (a left click); the colour and transparency are in the menu of its right-click.
         popup = view_tab.menu_for(view_tab.histogram_toggle).actions()[0].defaultWidget()
         self.assertTrue(popup.isAncestorOf(controls), "in the highlight's right-click menu")
@@ -1575,8 +1575,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertTrue(masks_section.isAncestorOf(view_tab.mask_toggle), "in the Masks section")
 
     def test_view_tab_mask_icons_mirror_the_mask_tab(self) -> None:
-        view_controls = self.panel._view_tab._mask_controls
-        mask_controls = self.panel._mask_tab.overlay_controls
+        view_controls = self.panel.ribbon.view_tab._mask_controls
+        mask_controls = self.panel.ribbon.mask_tab.overlay_controls
         before = self.panel._mask_tint.visible
         view_controls._toggle_button.click()
         self.assertEqual(self.panel._mask_tint.visible, not before)
@@ -1607,10 +1607,10 @@ class RewriteImagePanelTest(unittest.TestCase):
         _pump()
         self.assertTrue(self.panel._highlight_tint.item.isVisible())
 
-        self.panel._view_tab.highlight_controls._toggle_button.click()
+        self.panel.ribbon.view_tab.highlight_controls._toggle_button.click()
         self.assertFalse(self.panel._highlight_tint.item.isVisible())
 
-        self.panel._view_tab.highlight_controls._toggle_button.click()
+        self.panel.ribbon.view_tab.highlight_controls._toggle_button.click()
         self.assertTrue(self.panel._highlight_tint.item.isVisible())
 
     def test_histogram_highlight_overlay_hides_when_the_whole_image_falls_in_range(self) -> None:
@@ -1634,8 +1634,8 @@ class RewriteImagePanelTest(unittest.TestCase):
 
         serial_before = self.panel._latest_serial
         new_color = QColor("#f472b6")
-        self.panel._view_tab.highlight_controls.color_changed.emit(new_color)
-        self.panel._view_tab.highlight_controls.alpha_changed.emit(0.3)
+        self.panel.ribbon.view_tab.highlight_controls.color_changed.emit(new_color)
+        self.panel.ribbon.view_tab.highlight_controls.alpha_changed.emit(0.3)
 
         self.assertEqual(self.panel._latest_serial, serial_before)
         overlay = self.panel._highlight_tint.item.image
@@ -1791,7 +1791,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         from lspr_imaging_app.panels.image.canvas_tools import _BUTTON_SIZE, _ICON_SIZE
         from lspr_imaging_app.panels.image.general_group import BUTTON_SIZE, ICON_SIZE
 
-        info = self.panel._tool_info
+        info = self.panel.ribbon.tool_info
         self.assertEqual(info.height(), _BUTTON_SIZE)
         self.assertEqual(info.width(), _BUTTON_SIZE)
         self.assertEqual(info.iconSize().width(), _ICON_SIZE)
@@ -1809,14 +1809,14 @@ class RewriteImagePanelTest(unittest.TestCase):
         canvas_column = None
         for i in range(outer_layout.count()):
             sub_layout = outer_layout.itemAt(i).layout()
-            if sub_layout is not None and sub_layout.indexOf(self.panel._top_bar) != -1:
+            if sub_layout is not None and sub_layout.indexOf(self.panel.ribbon) != -1:
                 canvas_column = sub_layout
                 break
         self.assertIsNotNone(canvas_column)
         # Since 2026-11-14 the view sits in a row with the selection toolbar, below the top bar (the row is the side rails' widget since 2026-11-22).
         self.assertTrue(self.panel.side_rails.isAncestorOf(self.panel._view))
-        self.assertLess(canvas_column.indexOf(self.panel._top_bar), canvas_column.indexOf(self.panel.side_rails))
-        style = self.panel._top_bar.styleSheet()
+        self.assertLess(canvas_column.indexOf(self.panel.ribbon), canvas_column.indexOf(self.panel.side_rails))
+        style = self.panel.ribbon.styleSheet()
         self.assertIn("border: none", style)
         self.assertNotIn("border-bottom", style)  # the edge line under the top ribbon was removed, 2026-10-18
 
@@ -1873,10 +1873,10 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.panel.resize(380, 600)
         self.panel.show()
         _pump(0.2)
-        top, slider = self.panel._top_drawer.ribbon, self.panel.navigation.ribbon_drawer.ribbon
+        top, slider = self.panel.ribbon.drawer.ribbon, self.panel.navigation.ribbon_drawer.ribbon
         self.assertTrue(top.is_overflowing())
         self.assertTrue(slider.is_overflowing())
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         last_tab = ribbon.tab_button(ribbon._category_names[-1])
         ribbon.set_category(ribbon._category_names[-1])
         _pump(0.2)
@@ -1896,16 +1896,16 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.panel.resize(2000, 600)
         self.panel.show()
         _pump(0.3)
-        drawer, top = self.panel._top_drawer, self.panel._top_drawer.ribbon
+        drawer, top = self.panel.ribbon.drawer, self.panel.ribbon.drawer.ribbon
         try:
-            for name in self.panel._tool_ribbon._category_names:
-                self.panel._tool_ribbon.set_category(name)
+            for name in self.panel.ribbon.tool_ribbon._category_names:
+                self.panel.ribbon.tool_ribbon.set_category(name)
                 _pump(0.1)
                 self.assertGreater(drawer.width(), 1500, f"{name}: the drawer fills the bar up to the info icon, not just as wide as its row")
                 self.assertFalse(top.is_overflowing(), f"{name}: ribbon {top.width()} px wide, its row needs {top.content.minimumSizeHint().width()} px")
                 # the "i" icon sits right after the ribbon, at the end of the bar (no empty stretch between them)
-                self.assertLessEqual(self.panel._tool_info.geometry().left() - drawer.geometry().right(), 12, name)
-            self.panel._tool_ribbon.set_category("ROIs")
+                self.assertLessEqual(self.panel.ribbon.tool_info.geometry().left() - drawer.geometry().right(), 12, name)
+            self.panel.ribbon.tool_ribbon.set_category("ROIs")
             self.panel.resize(700, 600)  # a panel that really is too narrow for the row scrolls
             _pump(0.3)
             self.assertTrue(top.is_overflowing())
@@ -1921,38 +1921,38 @@ class RewriteImagePanelTest(unittest.TestCase):
         restarts; buttons keep their own double-clicks."""
         from lspr_imaging_app.panels.ui_state import UiStateStore
 
-        drawer = self.panel._top_drawer
+        drawer = self.panel.ribbon.drawer
         store = UiStateStore()
         self.panel.restore_ui_state(store)
         self.panel.show()
         _pump(0.1)
         self.assertTrue(drawer.is_expanded())
         self.assertTrue(drawer._handle.isHidden())  # no handle while the ribbon is shown
-        full_height = self.panel._top_bar.height()
+        full_height = self.panel.ribbon.height()
         # A double-click on a tab button is the button's own: nothing rolls up.
-        QTest.mouseDClick(self.panel._tool_ribbon._tab_buttons[0], Qt.MouseButton.LeftButton)
+        QTest.mouseDClick(self.panel.ribbon.tool_ribbon._tab_buttons[0], Qt.MouseButton.LeftButton)
         _pump(0.3)
         self.assertTrue(drawer.is_expanded())
         # Empty space inside the ribbon (under the "General" group; the event reaches the bar).
-        ribbon = self.panel._tool_ribbon
+        ribbon = self.panel.ribbon.tool_ribbon
         QTest.mouseDClick(ribbon, Qt.MouseButton.LeftButton, pos=QPoint(3, ribbon.height() - 3))
         _pump(0.4)  # the roll-up is animated
         self.assertFalse(drawer.is_expanded())
         self.assertTrue(drawer.ribbon.isHidden())  # the scrolling wrapper that holds the ribbon
         self.assertFalse(drawer._handle.isHidden())
-        self.assertTrue(self.panel._tool_info.isHidden())
-        self.assertLess(self.panel._top_bar.height(), full_height // 2)
+        self.assertTrue(self.panel.ribbon.tool_info.isHidden())
+        self.assertLess(self.panel.ribbon.height(), full_height // 2)
         self.assertIs(store.get("image/top_ribbon_open"), False)
         drawer._handle.click()
         _pump(0.4)
         self.assertTrue(drawer.is_expanded())
         self.assertFalse(drawer.ribbon.isHidden())
-        self.assertFalse(self.panel._tool_info.isHidden())
+        self.assertFalse(self.panel.ribbon.tool_info.isHidden())
         self.assertTrue(drawer._handle.isHidden())
-        self.assertGreaterEqual(self.panel._top_bar.height(), full_height - 2)
+        self.assertGreaterEqual(self.panel.ribbon.height(), full_height - 2)
         self.assertIs(store.get("image/top_ribbon_open"), True)
         # The bar's own empty margin works too, and a saved "rolled up" state comes back without animating.
-        QTest.mouseDClick(self.panel._top_bar, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+        QTest.mouseDClick(self.panel.ribbon, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
         _pump(0.4)
         self.assertFalse(drawer.is_expanded())
         store.set("image/top_ribbon_open", True)

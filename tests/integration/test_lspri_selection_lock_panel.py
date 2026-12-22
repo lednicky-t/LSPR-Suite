@@ -359,7 +359,7 @@ class SelectionLockPanelTest(unittest.TestCase):
 
     def test_add_selection_with_only_a_lock_adds_nothing_and_says_why(self) -> None:
         self._lock_box()
-        editor = self.panel._mask_tab._selection_editor
+        editor = self.panel.ribbon.mask_tab._selection_editor
         self.assertEqual(editor.apply(subtract=False), 0)
         self.assertIsNone(self._mask_now())
         self.assertIn("a lock alone selects nothing", self.messages[-1])
@@ -368,7 +368,7 @@ class SelectionLockPanelTest(unittest.TestCase):
         self._lock_box()
         inner = _box(30, 40, 30, 40)
         self.area.combine_region(inner, REPLACE)
-        self.panel._mask_tab.selection_actions.add_button.click()
+        self.panel.ribbon.mask_tab.selection_actions.add_button.click()
         np.testing.assert_array_equal(self._mask_now(), inner)
 
     # -- the mode picker: one button with the Venn diagram of the picked mode, a menu of the four, the wheel ------------------

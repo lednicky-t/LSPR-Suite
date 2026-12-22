@@ -125,7 +125,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         _pump()
         self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         from dataclasses import replace
 
@@ -190,9 +190,9 @@ class RoiGesturesTest(unittest.TestCase):
         self.assertFalse(self.panel._interaction._roi_gestures._band.isVisible())
 
     def test_left_drag_is_not_claimed_off_the_rois_tab_or_with_a_tool_armed(self) -> None:
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         self.assertFalse(self.drag(Qt.MouseButton.LeftButton, [(10.0, 10.0), (30.0, 30.0)]))
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self.assertFalse(self.drag(Qt.MouseButton.LeftButton, [(10.0, 10.0), (30.0, 30.0)]))
 
@@ -418,12 +418,12 @@ class RoiGesturesTest(unittest.TestCase):
     def test_the_cursor_is_dropped_when_the_roi_tab_is_left(self) -> None:
         self.selection.set_roi_selection({2})
         self.hover_cursor(45.0, 30.0)
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         self.assertIsNone(self.hover_cursor(45.0, 30.0))
 
     def test_left_drag_is_not_claimed_over_a_selected_roi_off_the_rois_tab(self) -> None:
         self.selection.set_roi_selection({2})
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         self.assertFalse(self.drag(Qt.MouseButton.LeftButton, [(40.0, 30.0), (45.0, 30.0)]))
 
     # -- right-click menu -------------------------------------------------------------
@@ -502,7 +502,7 @@ class RoiGesturesTest(unittest.TestCase):
 
     def test_the_array_sections_reorder_button_renumbers_from_the_picked_corner(self) -> None:
         """2026-11-25: one icon in the Array row; its tick reports (by, start_x, start_y) and the ROIs take their numbers again in that order."""
-        tab = self.panel._roi_tab
+        tab = self.panel.ribbon.roi_tab
         button = tab._reorder_button
         self.assertFalse(button.icon().isNull())
         self.assertIsNotNone(button.menu())
@@ -518,12 +518,12 @@ class RoiGesturesTest(unittest.TestCase):
         self.assertEqual(self.centre(1), (20.0, 20.0))
 
     def test_the_reorder_icon_has_no_dropdown_arrow(self) -> None:
-        self.assertIn("menu-indicator", self.panel._roi_tab._reorder_button.styleSheet())
-        self.assertIn("image: none", self.panel._roi_tab._reorder_button.styleSheet())
+        self.assertIn("menu-indicator", self.panel.ribbon.roi_tab._reorder_button.styleSheet())
+        self.assertIn("image: none", self.panel.ribbon.roi_tab._reorder_button.styleSheet())
 
     def test_the_reorder_preview_shows_the_new_numbers_while_the_pickup_is_open(self) -> None:
         """2026-11-25: live preview of the labels; the real ones are muted under it, and nothing is renumbered until the tick."""
-        button, preview = self.panel._roi_tab._reorder_button, self.panel._reorder_preview
+        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel._reorder_preview
         real = self.panel._roi_overlay.label_item
         self.assertFalse(preview.is_showing())
         button.popup_menu.aboutToShow.emit()  # (the pick-up opened; numbering = rows from the top left: ROI numbers stay as they are)
@@ -539,7 +539,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.assertEqual(real._muted, frozenset())
 
     def test_the_reorder_preview_covers_only_the_selected_rois(self) -> None:
-        button, preview = self.panel._roi_tab._reorder_button, self.panel._reorder_preview
+        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel._reorder_preview
         self.selection.set_roi_selection({1, 3})
         button.picker.set_numbering("rows", 1.0, 1.0)
         button.popup_menu.aboutToShow.emit()
@@ -567,7 +567,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.assertEqual(self.selection.selected_roi_ids(), frozenset())
 
     def test_right_click_off_the_rois_tab_opens_no_roi_menu(self) -> None:
-        self.panel._tool_ribbon.set_category("Mask")
+        self.panel.ribbon.tool_ribbon.set_category("Mask")
         with mock.patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as tool_menu:
             menu = self.right_click(40.0, 30.0, None)
         menu.assert_not_called()

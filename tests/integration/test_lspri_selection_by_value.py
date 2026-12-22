@@ -443,7 +443,7 @@ class SelectByValueTest(unittest.TestCase):
         toggles = self.form.findChildren(HistogramOverlayToggle)
         self.assertEqual(len(toggles), 1)
         toggle = toggles[0]
-        controls = self.panel._view_tab.highlight_controls
+        controls = self.panel.ribbon.view_tab.highlight_controls
         tint = self.panel._highlight_tint
         self.assertTrue(self.form._histogram_box.isAncestorOf(toggle), "inside the Histogram range's part, so Threshold / Local contrast do not show it")
         self.assertEqual(toggle.isChecked(), controls.is_shown())

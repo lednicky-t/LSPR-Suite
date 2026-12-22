@@ -116,8 +116,8 @@ class _PanelCase(unittest.TestCase):
             SelectionModule(), ActiveToolModule(), ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.roi_tab = self.panel._roi_tab
-        self.view_tab = self.panel._view_tab
+        self.roi_tab = self.panel.ribbon.roi_tab
+        self.view_tab = self.panel.ribbon.view_tab
 
     def tearDown(self) -> None:
         self.panel._renderer.stop()
@@ -163,8 +163,8 @@ class RoiLabelPlacementTest(_PanelCase):
         )
         try:
             fresh.restore_ui_state(UiStateStore(dict(saved)))
-            self.assertEqual(fresh._roi_tab.label_placement_picker.placement(), "center")
-            self.assertEqual(fresh._view_tab._roi_placement_copy.placement(), "center")
+            self.assertEqual(fresh.ribbon.roi_tab.label_placement_picker.placement(), "center")
+            self.assertEqual(fresh.ribbon.view_tab._roi_placement_copy.placement(), "center")
             self.assertEqual(fresh._roi_overlay.label_item.placement(), "center", "applied, not just shown")
         finally:
             fresh._renderer.stop()
@@ -203,7 +203,7 @@ class RoiLabelSizeTest(_PanelCase):
         )
         try:
             fresh.restore_ui_state(UiStateStore(dict(saved)))
-            self.assertEqual(fresh._view_tab._roi_size_copy.value(), 12)
+            self.assertEqual(fresh.ribbon.view_tab._roi_size_copy.value(), 12)
             self.assertEqual(fresh._roi_overlay.label_item.point_size(), 12.0, "applied, not just shown")
         finally:
             fresh._renderer.stop()
@@ -255,8 +255,8 @@ class AllSectionTest(_PanelCase):
         return {
             "highlight": view.highlight_controls._toggle_button.isChecked(),
             "mask (View tab)": view._mask_controls._toggle_button.isChecked(),
-            "mask (Mask tab)": panel._mask_tab.overlay_controls._toggle_button.isChecked(),
-            "landmarks": panel._chromatic_tab.show_landmarks(),
+            "mask (Mask tab)": panel.ribbon.mask_tab.overlay_controls._toggle_button.isChecked(),
+            "landmarks": panel.ribbon.chromatic_tab.show_landmarks(),
             "sample": view._roi_sample_controls._toggle_button.isChecked(),
             "sample (ROIs tab)": self.roi_tab.sample_controls._toggle_button.isChecked(),
             "reference": view._roi_reference_controls._toggle_button.isChecked(),
@@ -315,7 +315,7 @@ class AllSectionTest(_PanelCase):
 
         sample, labels = self.view_tab._roi_sample_controls._toggle_button, self.roi_tab.labels_button
         mask, group = self.view_tab._mask_controls._toggle_button, self.roi_tab.group_label_menu.show_button
-        landmarks = self.panel._chromatic_tab.show_button()
+        landmarks = self.panel.ribbon.chromatic_tab.show_button()
         self.view_tab._all_controls.show_button.click()
         shown = {id(b): icon_image(b) for b in (sample, labels, mask, group, landmarks)}
         self.view_tab._all_controls.hide_button.click()
@@ -325,8 +325,8 @@ class AllSectionTest(_PanelCase):
         self.assertFalse(labels.isChecked())
 
     def test_the_background_view_and_the_landmark_scope_are_left_alone(self) -> None:
-        background = self.panel._background_tab.view_button()
-        scope = self.panel._chromatic_tab.scope_button()
+        background = self.panel.ribbon.background_tab.view_button()
+        scope = self.panel.ribbon.chromatic_tab.scope_button()
         background.setChecked(True)
         scope.setChecked(True)
         self.view_tab._all_controls.hide_button.click()

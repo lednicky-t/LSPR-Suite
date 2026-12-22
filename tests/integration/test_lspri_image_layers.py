@@ -216,8 +216,8 @@ class ImageLayersPanelTest(unittest.TestCase):
     def test_mask_and_roi_eyes_are_the_existing_toggles(self) -> None:
         self.button.form.eye_buttons[MASK].click()
         self.assertFalse(self.panel._mask_tint.visible)
-        self.assertFalse(self.panel._mask_tab.overlay_controls._toggle_button.isChecked())
-        self.panel._mask_tab.overlay_controls.set_visible(True)  # switched on the Mask tab: the pop-up follows
+        self.assertFalse(self.panel.ribbon.mask_tab.overlay_controls._toggle_button.isChecked())
+        self.panel.ribbon.mask_tab.overlay_controls.set_visible(True)  # switched on the Mask tab: the pop-up follows
         self.assertTrue(self.button.form.eye_buttons[MASK].isChecked())
         self.button.form.eye_buttons[ROI].click()
         self.assertFalse(self.panel._roi_display.sample.visible)
@@ -276,7 +276,7 @@ class ImageLayersPanelTest(unittest.TestCase):
         self.assertTrue(ring[int(y), int(x + middle)])
         self.assertIn("rim", self.messages[-1])
         # With the rings hidden, the same click finds nothing.
-        self.panel._roi_tab.reference_controls.set_visible(False)
+        self.panel.ribbon.roi_tab.reference_controls.set_visible(False)
         self.area.clear()
         self._wand_click(y, x + middle)
         self.assertFalse(self.area.has_selection())

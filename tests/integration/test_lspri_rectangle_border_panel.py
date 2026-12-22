@@ -105,7 +105,7 @@ class RectangleBorderPanelTest(unittest.TestCase):
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
         self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         self.toolbox.set_detection_settings(replace(self.toolbox.detection_settings(), border_gap_px=GAP, border_thickness_px=THICKNESS))
         self.rect_a = self.toolbox.add_shaped_roi(30.0, 34.0, Rectangle(20.0, 10.0, 0.0))

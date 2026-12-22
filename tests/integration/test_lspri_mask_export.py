@@ -88,7 +88,7 @@ class MaskExportUiTest(unittest.TestCase):
         (self.root / "data").mkdir()
         self.dataset.load_dataset(_write_dataset(self.root / "data"))
         _pump()
-        self.actions = self.panel._mask_tab._png_actions
+        self.actions = self.panel.ribbon.mask_tab._png_actions
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.out = self.root / "export"

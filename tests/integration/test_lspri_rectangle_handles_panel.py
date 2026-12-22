@@ -71,7 +71,7 @@ class RectangleHandlesPanelTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         _pump()
         self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         self.rect_a = self.toolbox.add_shaped_roi(30.0, 34.0, Rectangle(20.0, 10.0, 0.0))
         self.rect_b = self.toolbox.add_shaped_roi(60.0, 34.0, Rectangle(16.0, 8.0, 0.0))

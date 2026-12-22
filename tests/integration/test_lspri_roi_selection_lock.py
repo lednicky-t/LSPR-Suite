@@ -260,7 +260,7 @@ class ImagePanelTest(unittest.TestCase):
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump_until(lambda: self.panel._image_item.image is not None and self.panel._image_item.levels is not None)
         _pump()
-        self.tab = self.panel._roi_tab
+        self.tab = self.panel.ribbon.roi_tab
         self.first = self.roi_toolbox.add_roi(40.0, 40.0)
         self.second = self.roi_toolbox.add_roi(100.0, 80.0)
 

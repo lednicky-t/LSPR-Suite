@@ -634,11 +634,11 @@ class MaskRowsTest(unittest.TestCase):
     # -- the Scope toggle shows what the frame has and converts it (2026-12-04) --------------------------------------------
 
     def shown_scope(self) -> str:
-        toggle = self.panel._mask_tab._scope_toggle
+        toggle = self.panel.ribbon.mask_tab._scope_toggle
         return "persistent" if toggle._persistent_button.isChecked() else "individual"
 
     def click_scope(self, name: str) -> None:
-        getattr(self.panel._mask_tab._scope_toggle, f"_{name}_button").click()
+        getattr(self.panel.ribbon.mask_tab._scope_toggle, f"_{name}_button").click()
         _pump(0.3)
 
     def test_the_scope_toggle_follows_the_frame_and_keeps_the_choice_elsewhere(self) -> None:

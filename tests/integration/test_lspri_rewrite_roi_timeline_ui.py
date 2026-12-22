@@ -75,7 +75,7 @@ class RoiTimelineUiTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         _pump()
         self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         for x, y in ((20.0, 20.0), (40.0, 30.0), (60.0, 45.0)):
             self.roi_toolbox.add_roi(x, y, sample_diameter_px=10.0)
@@ -114,11 +114,11 @@ class RoiTimelineUiTest(unittest.TestCase):
     # -- scope toggle ---------------------------------------------------------------------
 
     def click_scope(self, scope: str) -> None:
-        self.panel._roi_tab._scope_toggle._buttons[scope].click()
+        self.panel.ribbon.roi_tab._scope_toggle._buttons[scope].click()
         _pump(0.1)
 
     def shown_scope(self) -> str:
-        return next(name for name, button in self.panel._roi_tab._scope_toggle._buttons.items() if button.isChecked())
+        return next(name for name, button in self.panel.ribbon.roi_tab._scope_toggle._buttons.items() if button.isChecked())
 
     def test_the_scope_toggle_drives_the_shared_edit_target(self) -> None:
         target = self.panel.edit_target
@@ -193,7 +193,7 @@ class RoiTimelineUiTest(unittest.TestCase):
 
     def test_individual_scope_changes_only_the_cube_you_are_on(self) -> None:
         self.go_to_cube(1)
-        self.panel._roi_tab._scope_toggle._buttons[SCOPE_INDIVIDUAL].click()
+        self.panel.ribbon.roi_tab._scope_toggle._buttons[SCOPE_INDIVIDUAL].click()
         self.selection.set_roi_selection({2})
         self.drag([(40.0, 30.0), (45.0, 30.0)])
         self.assertEqual([self.x_at(2, 0), self.x_at(2, 1)], [40.0, 45.0])

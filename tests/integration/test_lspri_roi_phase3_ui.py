@@ -114,7 +114,7 @@ class Phase3UiTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         _pump()
         self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         for x, y in ((20.0, 20.0), (40.0, 30.0), (60.0, 45.0)):
             self.roi_toolbox.add_roi(x, y, sample_diameter_px=10.0)
@@ -327,9 +327,9 @@ class Phase3UiTest(unittest.TestCase):
         self.assertIn("Linked 1 sample ROI to 1 reference ROI", self.messages[-1])
         self.right_click(20.0, 20.0, RoiMenuChoice(UNLINK))
         self.assertEqual(self.roi_toolbox.references_of(1), ())
-        self.panel._roi_tab.link_button.click()
+        self.panel.ribbon.roi_tab.link_button.click()
         self.assertEqual(self.roi_toolbox.references_of(1), (3,))
-        self.panel._roi_tab.unlink_button.click()
+        self.panel.ribbon.roi_tab.unlink_button.click()
         self.assertEqual(self.roi_toolbox.references_of(1), ())
         creation = self.panel._roi_creation
         self.assertEqual(creation.link_action.shortcut(), QKeySequence("Ctrl+L"))
@@ -342,7 +342,7 @@ class Phase3UiTest(unittest.TestCase):
 
     def test_a_link_that_cannot_be_made_says_why_in_the_status_bar(self) -> None:
         self.selection.set_roi_selection({1, 2})  # two samples, no reference
-        self.panel._roi_tab.link_button.click()
+        self.panel.ribbon.roi_tab.link_button.click()
         self.assertIn("at least one sample ROI and one reference ROI", self.messages[-1])
         self.assertFalse(undo_manager.can_undo)
 
@@ -463,13 +463,13 @@ class Phase3UiTest(unittest.TestCase):
         self.roi_toolbox.link_references([1], [3])
         self.panel._draw_roi_overlay()
         overlay = self.panel._roi_overlay
-        self.assertTrue(self.panel._roi_tab.links_button.isChecked())
+        self.assertTrue(self.panel.ribbon.roi_tab.links_button.isChecked())
         self.assertGreater(int(np.isfinite(overlay.link_curve.getData()[0]).sum()), 0)
-        self.panel._roi_tab.links_button.click()
+        self.panel.ribbon.roi_tab.links_button.click()
         self.assertFalse(overlay.links_visible)
         hidden = overlay.link_curve.getData()[0]
         self.assertTrue(hidden is None or int(np.isfinite(hidden).sum()) == 0)
-        self.panel._roi_tab.links_button.click()
+        self.panel.ribbon.roi_tab.links_button.click()
         self.assertGreater(int(np.isfinite(overlay.link_curve.getData()[0]).sum()), 0)
 
     def test_unlinking_removes_the_line(self) -> None:

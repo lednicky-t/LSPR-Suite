@@ -210,7 +210,7 @@ class _PanelCase(unittest.TestCase):
 
 class ImagePanelExportTest(_PanelCase):
     def test_a_right_click_on_another_tab_opens_a_menu_with_the_export_that_runs_the_dialog(self) -> None:
-        self.panel._tool_ribbon.set_category("Background")
+        self.panel.ribbon.tool_ribbon.set_category("Background")
         with mock.patch(_TOOL_MENU, return_value=EXPORT_IMAGE_TEXT) as menu, mock.patch.object(PlotExportButton, "_ask_save_figure") as ask:
             self.right_click()
         menu.assert_called_once()
@@ -218,14 +218,14 @@ class ImagePanelExportTest(_PanelCase):
         ask.assert_called_once()
 
     def test_the_rois_tab_menu_offers_it_and_runs_it(self) -> None:
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         with mock.patch(_ROI_MENU, return_value=RoiMenuChoice(EXPORT_IMAGE)) as menu, mock.patch.object(PlotExportButton, "_ask_save_figure") as ask:
             self.right_click()
         self.assertTrue(menu.call_args.kwargs["can_export_image"])
         ask.assert_called_once()
 
     def test_a_click_off_the_image_offers_nothing(self) -> None:
-        self.panel._tool_ribbon.set_category("Background")
+        self.panel.ribbon.tool_ribbon.set_category("Background")
         with mock.patch(_TOOL_MENU) as menu:
             self.right_click(500.0, 500.0)
         menu.assert_not_called()
@@ -320,14 +320,14 @@ class FrameOnlyExportTest(_PanelCase):
     def test_the_right_click_menus_show_the_switch_and_flip_it(self) -> None:
         from lspr_imaging_app.panels.image.roi_context_menu import FRAME_ONLY, FRAME_ONLY_TEXT
 
-        self.panel._tool_ribbon.set_category("Background")
+        self.panel.ribbon.tool_ribbon.set_category("Background")
         with mock.patch(_TOOL_MENU, return_value=FRAME_ONLY_TEXT) as menu, mock.patch.object(PlotExportButton, "_ask_save_figure") as ask:
             self.right_click()
         self.assertIn(FRAME_ONLY_TEXT, [label for label, _on in menu.call_args.args[1]])
         self.assertEqual(menu.call_args.kwargs["checked"], {FRAME_ONLY_TEXT: False})
         ask.assert_not_called()
         self.assertTrue(self.panel.image_figure.frame_only())
-        self.panel._tool_ribbon.set_category("ROIs")
+        self.panel.ribbon.tool_ribbon.set_category("ROIs")
         with mock.patch(_ROI_MENU, return_value=RoiMenuChoice(FRAME_ONLY)) as menu:
             self.right_click()
         self.assertTrue(menu.call_args.kwargs["frame_only"])

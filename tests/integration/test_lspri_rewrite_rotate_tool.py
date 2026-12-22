@@ -326,15 +326,15 @@ class RotateToolTest(unittest.TestCase):
     def test_deactivating_drops_a_pending_point(self) -> None:
         # The info icon shows the open ribbon tab's text; only "Image tools" (and "ROIs")
         # show the canvas controls, and "View" has been the first tab since 2026-10-06.
-        self.panel._tool_ribbon.set_category("Image tools")
+        self.panel.ribbon.tool_ribbon.set_category("Image tools")
         self.active_tool.set_active(ImageTool.ROTATE, True)
         self._click(10.0, 20.0)
         self.active_tool.set_active(ImageTool.ROTATE, False)
         self.assertIsNone(self.tool.first_point())
         # The info icon is permanent - it falls back to the plain-image
         # controls instead of disappearing.
-        self.assertTrue(self.panel._tool_info.isVisible())
-        self.assertEqual(self.panel._tool_info.toolTip(), controls_text(None))
+        self.assertTrue(self.panel.ribbon.tool_info.isVisible())
+        self.assertEqual(self.panel.ribbon.tool_info.toolTip(), controls_text(None))
 
     def test_image_tools_switched_off_blocks_rotation_with_a_message(self) -> None:
         self.geometry.set_image_tools_enabled(False)

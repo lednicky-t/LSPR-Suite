@@ -98,12 +98,12 @@ class _PanelCase(unittest.TestCase):
             SelectionModule(), ActiveToolModule(), ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.view_tab = self.panel._view_tab
+        self.view_tab = self.panel.ribbon.view_tab
         self.rails = self.panel.side_rails
-        self.ribbon = self.panel._view_ribbon
+        self.ribbon = self.panel.ribbon.view_ribbon
         self.view_rail = self.rails.rail("view")
         self.selection_rail = self.rails.rail("selection")
-        self.tool_ribbon = self.panel._tool_ribbon
+        self.tool_ribbon = self.panel.ribbon.tool_ribbon
 
     def tearDown(self) -> None:
         for rail in (self.view_rail, self.selection_rail):
@@ -127,7 +127,7 @@ class ViewRibbonTests(_PanelCase):
     def test_a_saved_view_tab_of_the_top_ribbon_opens_the_first_tab_instead(self) -> None:
         for name in ("View", "Histogram"):
             self.assertFalse(self.tool_ribbon.set_category(name), name)
-        self.assertEqual(self.panel.active_ribbon_category(), self.tool_ribbon._category_names[0])
+        self.assertEqual(self.panel.ribbon.current_category(), self.tool_ribbon._category_names[0])
 
     def test_preferences_has_no_choice_for_it_any_more(self) -> None:
         self.assertFalse(hasattr(DEFAULT_PREFERENCES, "view_placement"))
@@ -177,7 +177,7 @@ class RailTests(_PanelCase):
         for side in (LEFT, RIGHT, LEFT):
             self.rails.set_side("view", side)
             self.assertEqual(self.rails.side_of("view"), side)
-            self.assertIs(self.panel._view_tab, self.view_tab)
+            self.assertIs(self.panel.ribbon.view_tab, self.view_tab)
             self.assertTrue(self.view_rail.isAncestorOf(mask_button), "nothing is copied: it is the same button")
             self.assertEqual((controls.state(), self.view_tab.scale_bar_controls._toggle.isChecked()), before, side)
 
@@ -535,9 +535,9 @@ class OrderTests(_PanelCase):
     def test_the_background_view_still_drives_the_background_tab(self) -> None:
         tab = self.view_tab
         background = tab._mirrors[2]
-        before = self.panel._background_tab.view_button().isChecked()
+        before = self.panel.ribbon.background_tab.view_button().isChecked()
         background.click()
-        self.assertEqual(self.panel._background_tab.view_button().isChecked(), not before)
+        self.assertEqual(self.panel.ribbon.background_tab.view_button().isChecked(), not before)
         background.click()
 
 
@@ -677,7 +677,7 @@ class RightClickTests(_PanelCase):
 
     def test_the_group_labels_icon_is_the_switch_and_the_strip_has_no_switch_of_its_own(self) -> None:
         menu_button = self.view_tab.group_labels_button
-        original = self.panel._roi_tab.group_label_menu
+        original = self.panel.ribbon.roi_tab.group_label_menu
         shown = menu_button.show_button.isChecked()
         menu_button.click()
         self.assertEqual(menu_button.show_button.isChecked(), not shown)
@@ -737,7 +737,7 @@ class RightClickTests(_PanelCase):
 
     def test_the_switch_in_the_menu_is_the_export_tabs_grid_switch(self) -> None:
         tab = self.view_tab
-        export = self.panel._export_tab.chunk_grid_button
+        export = self.panel.ribbon.export_tab.chunk_grid_button
         mirror = tab._export_grid_mirror
         dataset = self.panel._dataset
         self.assertFalse(export.isChecked() or mirror.isChecked())
@@ -750,7 +750,7 @@ class RightClickTests(_PanelCase):
         self.assertFalse(dataset.chunk_grid_preview().enabled)
 
     def test_the_menu_copy_follows_the_export_buttons_icon_after_a_theme_change(self) -> None:
-        export_tab = self.panel._export_tab
+        export_tab = self.panel.ribbon.export_tab
         mirror = self.view_tab._export_grid_mirror
         export_tab.chunk_grid_button.setChecked(True)
         on = mirror.icon().pixmap(24, 24).toImage()

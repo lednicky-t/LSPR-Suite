@@ -123,7 +123,7 @@ class FeatureMapToolTest(unittest.TestCase):
             self.dataset, self.geometry, self.mask, self.chromatic, BackgroundModule(), self.toolbox,
             self.selection, ActiveToolModule(), ReferenceFrameModule(), HighlightRangeModule(), mask_scope=self.scope,
         )
-        self.tab = self.panel._mask_tab
+        self.tab = self.panel.ribbon.mask_tab
         self.tool = self.tab.features_panel
         self.task: FeatureMapTask = self.panel.feature_map
         self.task.set_worker_processes(2)  # a small pool: the default (every core but one) per run timed out next to other files
@@ -146,7 +146,7 @@ class FeatureMapToolTest(unittest.TestCase):
         _pump()
 
     def _open_tool(self) -> None:
-        self.panel._tool_ribbon.set_category("Mask")  # the Feature map is the Mask tab's one tool (no picker since 2026-11-16)
+        self.panel.ribbon.tool_ribbon.set_category("Mask")  # the Feature map is the Mask tab's one tool (no picker since 2026-11-16)
 
     def _use_shared_keep(self) -> None:
         if FeatureMapToolTest._shared_keep is not None and self.task._keep is None:
