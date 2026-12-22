@@ -95,11 +95,11 @@ class SliderSkipPanelTests(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump(0.4)
-        self.cube_slider = self.panel._cube_slider
-        self.wavelength_slider = self.panel._wavelength_slider
+        self.cube_slider = self.panel.navigation.cube_slider
+        self.wavelength_slider = self.panel.navigation.wavelength_slider
 
     def tearDown(self) -> None:
-        self.panel._slideshow.stop()
+        self.panel.navigation.slideshow.stop()
         self.panel._renderer.stop()
         self.panel.close()
         self._tmp.cleanup()
@@ -187,7 +187,7 @@ class SliderSkipPanelTests(unittest.TestCase):
 
     def test_with_skip_dark_on_the_wheel_down_from_the_first_wavelength_crosses_into_the_previous_cube(self) -> None:
         self.make_zero_the_dark_frame()
-        self.panel._slideshow.set_settings(SlideshowSettings(skip_ignored=True, skip_dark=True))
+        self.panel.navigation.slideshow.set_settings(SlideshowSettings(skip_ignored=True, skip_dark=True))
         self.show(1, 500.0)
         self.wheel(self.wavelength_slider, -120)  # 0 nm lies below, skipped: that is the end of this cube
         self.assertEqual(self.frame(), (0, 650.0))
@@ -235,7 +235,7 @@ class SliderSkipPanelTests(unittest.TestCase):
 
     def test_the_cube_slider_still_moves_while_the_dark_frame_is_shown_with_skip_dark_on(self) -> None:
         self.make_zero_the_dark_frame()
-        self.panel._slideshow.set_settings(SlideshowSettings(skip_ignored=True, skip_dark=True))
+        self.panel.navigation.slideshow.set_settings(SlideshowSettings(skip_ignored=True, skip_dark=True))
         self.show(2, 0.0)  # every cube's frame at 0 nm is skipped: the user is on it on purpose
         self.wheel(self.cube_slider, 120)
         self.assertEqual(self.frame(), (3, 0.0))
@@ -245,7 +245,7 @@ class SliderSkipPanelTests(unittest.TestCase):
     def test_a_click_on_a_mark_of_the_roi_row_lands_exactly_even_on_an_ignored_cube(self) -> None:
         self.ignore_cubes(2)
         self.show(0, 500.0)
-        self.panel._roi_strip.index_requested.emit(2)  # what a click on a mark sends: wired straight to the slider's setValue
+        self.panel.navigation.roi_strip.index_requested.emit(2)  # what a click on a mark sends: wired straight to the slider's setValue
         _pump()
         self.assertEqual(self.frame()[0], 2)
 
@@ -270,7 +270,7 @@ class SliderSkipPanelTests(unittest.TestCase):
     def test_a_click_on_empty_roi_row_space_skips_ignored_cubes_like_the_slider(self) -> None:
         self.ignore_cubes(2, 3)
         self.show(0, 500.0)
-        strip = self.panel._roi_strip
+        strip = self.panel.navigation.roi_strip
         strip.set_marks(())
         self.click_row(strip, 2)  # cube 1 is one tick away, cube 4 two: as a press on the slider above
         self.assertEqual(self.frame()[0], 1)
@@ -282,7 +282,7 @@ class SliderSkipPanelTests(unittest.TestCase):
 
         self.ignore_cubes(2)
         self.show(0, 500.0)
-        strip = self.panel._roi_strip
+        strip = self.panel.navigation.roi_strip
         strip.set_marks((StripMark(2, "individual", "Cube 2"),))
         self.click_row(strip, 2)
         self.assertEqual(self.frame()[0], 2)
@@ -290,7 +290,7 @@ class SliderSkipPanelTests(unittest.TestCase):
     def test_a_click_on_empty_space_of_the_wavelength_mask_row_skips_ignored_wavelengths(self) -> None:
         self.ignore_wavelengths(550.0)
         self.show(0, 500.0)
-        strip = self.panel._mask_rows.wavelength_strip
+        strip = self.panel.navigation.mask_rows.wavelength_strip
         strip.set_marks(())
         strip.set_event_marks(())
         self.click_row(strip, 2)  # 550 nm is ignored: a tie between 500 and 600 goes the way the handle travels (up)
@@ -306,7 +306,7 @@ class SliderSkipPanelTests(unittest.TestCase):
     def test_with_both_skip_settings_off_every_frame_is_visited(self) -> None:
         self.ignore_wavelengths(550.0)
         self.ignore_cubes(2)
-        self.panel._slideshow.set_settings(SlideshowSettings(skip_ignored=False, skip_dark=False))
+        self.panel.navigation.slideshow.set_settings(SlideshowSettings(skip_ignored=False, skip_dark=False))
         self.show(0, 500.0)
         self.wheel(self.wavelength_slider, 120)
         self.assertEqual(self.frame(), (0, 550.0))

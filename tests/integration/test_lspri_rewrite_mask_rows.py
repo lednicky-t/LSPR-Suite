@@ -32,6 +32,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.dataset import DatasetModule
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
+    from lspr_imaging_app.image_tools.mask.frame_order import follow_dataset as follow_frame_order
     from lspr_imaging_app.image_tools import (
         ActiveToolModule,
         BackgroundModule,
@@ -83,6 +84,7 @@ class MaskRowsTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.dataset = DatasetModule()
         self.mask = MaskModule()
+        follow_frame_order(self.mask, self.dataset)  # the recording order, as the app wires it (`app_rewrite._build_modules`)
         self.selection = SelectionModule()
         self.panel = ImagePanel(
             self.dataset, GeometryModule(), self.mask, ChromaticModule(), BackgroundModule(), RoiToolbox(),
@@ -94,8 +96,8 @@ class MaskRowsTest(unittest.TestCase):
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
         self.selection.set_wavelength(550.0)
-        self.rows = self.panel._mask_rows
-        self.ribbon = self.panel._slider_ribbon
+        self.rows = self.panel.navigation.mask_rows
+        self.ribbon = self.panel.navigation.slider_ribbon
         self.cube_strip = self.rows.cube_strip
         self.wavelength_strip = self.rows.wavelength_strip
         undo_manager.clear()
@@ -162,16 +164,16 @@ class MaskRowsTest(unittest.TestCase):
 
     def test_titles_the_roi_row_is_called_rois_and_the_new_rows_mask(self) -> None:
         self.assertEqual([title.text() for title in self.rows.titles], ["Mask", "Mask"])
-        self.assertEqual(self.panel._roi_row.findChildren(QLabel)[0].text(), "ROIs")
+        self.assertEqual(self.panel.navigation.roi_row.findChildren(QLabel)[0].text(), "ROIs")
 
     def test_the_rows_start_empty_nothing_is_masked_until_a_mask_is_drawn(self) -> None:
         self.assertEqual(self.cube_marks(), {})
         self.assertEqual(self.wavelength_marks(), {})
 
     def test_each_row_shares_its_sliders_zoom_window_and_lines_up_with_it(self) -> None:
-        self.assertIs(self.cube_strip._window, self.panel._cube_slider.axis_window())
-        self.assertIs(self.wavelength_strip._window, self.panel._wavelength_slider.axis_window())
-        for strip, slider in ((self.cube_strip, self.panel._cube_slider), (self.wavelength_strip, self.panel._wavelength_slider)):
+        self.assertIs(self.cube_strip._window, self.panel.navigation.cube_slider.axis_window())
+        self.assertIs(self.wavelength_strip._window, self.panel.navigation.wavelength_slider.axis_window())
+        for strip, slider in ((self.cube_strip, self.panel.navigation.cube_slider), (self.wavelength_strip, self.panel.navigation.wavelength_slider)):
             self.assertEqual(strip.width(), slider.width())
             self.assertEqual(strip.mapTo(self.panel, QPoint(0, 0)).x(), slider.mapTo(self.panel, QPoint(0, 0)).x())
         # (Equal widths and equal left edges: the strips also end where their sliders end. They used to need a
@@ -181,7 +183,7 @@ class MaskRowsTest(unittest.TestCase):
         def y(widget) -> int:
             return widget.mapTo(self.panel, QPoint(0, 0)).y()
 
-        order = [self.panel._cube_slider, self.panel._roi_row, self.rows.cube_row, self.panel._wavelength_slider, self.rows.wavelength_row]
+        order = [self.panel.navigation.cube_slider, self.panel.navigation.roi_row, self.rows.cube_row, self.panel.navigation.wavelength_slider, self.rows.wavelength_row]
         self.assertEqual([y(widget) for widget in order], sorted(y(widget) for widget in order))
 
     def test_the_marks_are_orange(self) -> None:
@@ -387,7 +389,7 @@ class MaskRowsTest(unittest.TestCase):
         self.draw_marks()
         self.add_pointers((7, 550.0))
         self.go_to(0)
-        self.panel._cube_slider.axis_window().zoom(3.0)
+        self.panel.navigation.cube_slider.axis_window().zoom(3.0)
         _pump(0.2)
         visited = []
         for _ in range(5):
@@ -410,17 +412,17 @@ class MaskRowsTest(unittest.TestCase):
         self.go_to(0)
         steps = []
         for _ in range(4):
-            self.panel._slideshow.step(1)
+            self.panel.navigation.slideshow.step(1)
             steps.append(self.frame()[0])
         self.assertEqual(steps, [2, 4, 5, 5])
-        self.panel._slideshow.step(-1)
+        self.panel.navigation.slideshow.step(-1)
         self.assertEqual(self.frame()[0], 4)
         self.go_to(0)
-        self.panel._slideshow.play()
+        self.panel.navigation.slideshow.play()
         try:
-            self.assertEqual(self.panel._slideshow.upcoming_frames(3), [(2, 550.0), (4, 550.0), (5, 550.0)])
+            self.assertEqual(self.panel.navigation.slideshow.upcoming_frames(3), [(2, 550.0), (4, 550.0), (5, 550.0)])
         finally:
-            self.panel._slideshow.stop()
+            self.panel.navigation.slideshow.stop()
 
     def test_the_mask_stepping_choice_is_remembered(self) -> None:
         store = UiStateStore({"image/slideshow_mode": "mask_states"})
@@ -431,7 +433,7 @@ class MaskRowsTest(unittest.TestCase):
 
     def test_zooming_a_slider_zooms_its_mask_row_and_keeps_the_marks_under_their_ticks(self) -> None:
         self.draw_marks()
-        window = self.panel._cube_slider.axis_window()
+        window = self.panel.navigation.cube_slider.axis_window()
         window.zoom(2.0, 0.6)
         self.assertEqual(self.cube_strip._view(), window.view())
         lo, hi = window.view()
@@ -445,11 +447,15 @@ class MaskRowsTest(unittest.TestCase):
     def entry_keys(self, entries) -> list[str]:
         return [entry.key for entry in entries]
 
-    def test_the_cube_menu_of_a_persistent_mask_offers_delete_and_make_individual(self) -> None:
+    def test_the_cube_menu_of_a_persistent_mask_offers_delete_make_individual_and_extend(self) -> None:
         self.draw_marks()
         header, entries = self.right_click(self.cube_strip, 2, _CUBES, None)
         self.assertEqual(header, "Cube 2 - persistent mask")
-        self.assertEqual(self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.DELETE_PERSISTENT, mask_rows.MAKE_INDIVIDUAL])
+        self.assertEqual(
+            self.entry_keys(entries),
+            [mask_rows.GO_TO, mask_rows.DELETE_PERSISTENT, mask_rows.MAKE_INDIVIDUAL, mask_rows.EXTEND_TO_CUBE_START],
+        )
+        self.assertIn("(500 nm)", entries[3].text)  # the cube's first recorded wavelength
         self.assertIn("550 nm", entries[1].text)
         self.assertTrue(all(entry.enabled for entry in entries))
 
@@ -466,7 +472,7 @@ class MaskRowsTest(unittest.TestCase):
         self.assertEqual(header, "Cube 5 - persistent and individual mask")
         self.assertEqual(
             self.entry_keys(entries),
-            [mask_rows.GO_TO, mask_rows.DELETE_PERSISTENT, mask_rows.MAKE_INDIVIDUAL, mask_rows.DELETE_INDIVIDUAL],
+            [mask_rows.GO_TO, mask_rows.DELETE_PERSISTENT, mask_rows.MAKE_INDIVIDUAL, mask_rows.EXTEND_TO_CUBE_START, mask_rows.DELETE_INDIVIDUAL],
         )
 
     def test_a_right_click_off_any_mark_opens_no_menu(self) -> None:
@@ -514,6 +520,39 @@ class MaskRowsTest(unittest.TestCase):
         _pump(0.3)
         self.assertEqual(self.cube_marks()[5].kind, KIND_MIXED)
 
+    def test_extend_to_cube_start_from_the_cube_row_says_so_and_undo_takes_it_back(self) -> None:
+        """2026-12-22 (maintainer): an ignore mask drawn at the reference wavelength also covers the wavelengths recorded before it."""
+        self.draw_marks()
+        self.assertIsNone(self.mask.resolve_mask_source((2, 500.0)))
+        messages = self.messages()
+        self.right_click(self.cube_strip, 2, _CUBES, mask_rows.EXTEND_TO_CUBE_START)
+        _pump(0.3)
+        self.assertIsNotNone(self.mask.resolve_mask_source((2, 500.0)))
+        self.assertEqual(self.mask.persistent_starts(2), (500.0,))
+        self.assertTrue(messages and "from the start of the cube (500 nm)" in messages[-1] and "Ctrl+Z" in messages[-1], messages)
+        _header, entries = self.right_click(self.cube_strip, 2, _CUBES, None)
+        self.assertNotIn(mask_rows.EXTEND_TO_CUBE_START, self.entry_keys(entries))  # nothing left to extend
+        self.assertIn("drawn at 550 nm", entries[1].text)
+        undo_manager.undo()
+        _pump(0.3)
+        self.assertIsNone(self.mask.resolve_mask_source((2, 500.0)))
+
+    def test_extend_to_cube_start_from_the_wavelength_row(self) -> None:
+        self.draw_marks()
+        self.go_to(2)
+        self.right_click(self.wavelength_strip, 1, len(_WAVELENGTHS), mask_rows.EXTEND_TO_CUBE_START)
+        _pump(0.3)
+        self.assertEqual(self.mask.persistent_starts(2), (500.0,))
+        self.assertEqual(list(self.wavelength_marks()), [0])  # the mark moves to where the mask now starts
+
+    def test_extend_is_left_out_when_another_persistent_mask_of_the_cube_starts_before(self) -> None:
+        self.draw_marks()
+        self.go_to(5)  # a persistent mask starts at 600 nm; an individual one at 500 nm
+        self.right_click(self.wavelength_strip, 0, len(_WAVELENGTHS), mask_rows.MAKE_PERSISTENT)
+        _pump(0.3)
+        _header, entries = self.right_click(self.wavelength_strip, 2, len(_WAVELENGTHS), None)
+        self.assertNotIn(mask_rows.EXTEND_TO_CUBE_START, self.entry_keys(entries))
+
     def test_go_to_this_cube(self) -> None:
         self.draw_marks()
         self.right_click(self.cube_strip, 4, _CUBES, mask_rows.GO_TO)
@@ -545,7 +584,9 @@ class MaskRowsTest(unittest.TestCase):
         self.go_to(2)
         header, entries = self.right_click(self.wavelength_strip, 1, len(_WAVELENGTHS), None)
         self.assertEqual(header, "550 nm, Cube 2 - persistent mask starts here")
-        self.assertEqual(self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.MAKE_INDIVIDUAL, mask_rows.DELETE_PERSISTENT])
+        self.assertEqual(
+            self.entry_keys(entries), [mask_rows.GO_TO, mask_rows.MAKE_INDIVIDUAL, mask_rows.EXTEND_TO_CUBE_START, mask_rows.DELETE_PERSISTENT]
+        )
         self.right_click(self.wavelength_strip, 1, len(_WAVELENGTHS), mask_rows.DELETE_PERSISTENT)
         _pump(0.3)
         self.assertEqual(self.mask.persistent_starts(2), ())

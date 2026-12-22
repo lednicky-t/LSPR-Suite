@@ -90,10 +90,10 @@ class WavelengthWheelEdgeTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump(0.4)
-        self.slider = self.panel._wavelength_slider
+        self.slider = self.panel.navigation.wavelength_slider
 
     def tearDown(self) -> None:
-        self.panel._slideshow.stop()
+        self.panel.navigation.slideshow.stop()
         self.panel._renderer.stop()
         self.panel.close()
         self._tmp.cleanup()
@@ -179,14 +179,14 @@ class WavelengthWheelEdgeTest(unittest.TestCase):
     # -- the slideshow's rules ---------------------------------------------------------------------------
 
     def test_the_wheel_ignores_the_slideshows_one_wavelength_mode(self) -> None:
-        self.panel._slideshow.set_settings(SlideshowSettings(mode=MODE_ONE_WAVELENGTH))
+        self.panel.navigation.slideshow.set_settings(SlideshowSettings(mode=MODE_ONE_WAVELENGTH))
         self.show(0, 600.0)
         self.wheel(120)
         self.assertEqual(self.frame(), (1, 500.0))  # not (1, 600.0)
 
     def test_an_ignored_first_wavelength_is_skipped_like_in_play(self) -> None:
         self.show(0, 500.0)
-        self.panel._slider_ribbon.frame_tools._ignore_wl.click()  # ignore 500 nm in every cube
+        self.panel.navigation.slider_ribbon.frame_tools._ignore_wl.click()  # ignore 500 nm in every cube
         _pump()
         self.assertEqual(self.roles.ignored_wavelengths(), (500.0,))
         self.show(0, 600.0)
@@ -197,8 +197,8 @@ class WavelengthWheelEdgeTest(unittest.TestCase):
 
     def test_the_cube_slider_has_no_cube_beyond_its_ends(self) -> None:
         self.show(1, 500.0)
-        self.assertEqual(self.panel._cube_slider.value(), self.panel._cube_slider.maximum())
-        self.wheel(120, self.panel._cube_slider)
+        self.assertEqual(self.panel.navigation.cube_slider.value(), self.panel.navigation.cube_slider.maximum())
+        self.wheel(120, self.panel.navigation.cube_slider)
         self.assertEqual(self.frame(), (1, 500.0))
 
 

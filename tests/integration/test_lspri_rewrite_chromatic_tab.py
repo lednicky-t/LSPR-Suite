@@ -458,8 +458,30 @@ class ChromaticTabTest(unittest.TestCase):
         self.assertEqual(dialog.table().rowCount(), 2)  # the reference cube (0) and cube 1
         self.assertIn("(reference)", dialog.table().item(0, 0).text())
         self.assertTrue(dialog.table().item(1, 3).text().replace(".", "").isdigit())  # cube 1's worst point, in px
+        headers = [dialog.table().horizontalHeaderItem(c).text() for c in range(dialog.table().columnCount())]
+        inside, area, peers = (headers.index(name) for name in ("Worst inside landmarks (px)", "Landmark area", "Vs other cubes, median (px)"))
+        self.assertTrue(dialog.table().item(1, inside).text().replace(".", "").isdigit())
+        self.assertTrue(dialog.table().item(1, area).text().endswith("%"))
+        self.assertTrue(dialog.table().item(0, peers).text().replace(".", "").isdigit())  # the reference row is compared too
+        self.assertNotIn("most unlike", dialog.headline())  # two cubes: neither is "the odd one"
         self.assertTrue(dialog.headline().startswith("Stable."), dialog.headline())
         dialog.close()
+
+    def test_the_headline_names_the_reference_when_it_is_the_odd_cube(self) -> None:
+        from lspr_imaging_app.image_tools.chromatic.stability import CubeStability, StabilityResult
+        from lspr_imaging_app.panels.image.chromatic_stability_dialog import headline_text
+
+        rows = (
+            CubeStability(0, 0.0, True, kept_count=19),
+            CubeStability(1, 0.5, False, kept_count=15, max_px=1.2, rms_px=0.3, worst_wavelength_nm=720.0, inside_max_px=0.4),
+            CubeStability(2, 1.0, False, kept_count=16, max_px=1.4, rms_px=0.4, worst_wavelength_nm=720.0, inside_max_px=0.5),
+        )
+        result = StabilityResult(0, 550.0, rows, 5.6, (300, 450), pairs=((0, 1, 1.2), (0, 2, 1.4), (1, 2, 0.2)))
+        text = headline_text(result)
+        self.assertIn("Not stable. Cube 2", text)
+        self.assertIn("0.50 px inside the area both cubes' landmarks cover", text)
+        self.assertIn("cube 0 (the reference) is the most unlike the rest (median worst point 1.30 px", text)
+        self.assertIn("differ among themselves by at most 0.20 px", text)
 
     def test_the_correction_installed_is_the_same_with_and_without_the_check(self) -> None:
         self._load()

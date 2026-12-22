@@ -121,6 +121,65 @@ class FrameStartTests(_Case):
         self.assertEqual((self.pixels(3, 500.0), self.pixels(3, 550.0), self.pixels(4, 500.0)), ([A, B], [B], [B]))
 
 
+class ExtendToCubeStartTests(_Case):
+    """2026-12-22 (maintainer): an ignore mask drawn at the reference wavelength must also cover the wavelengths recorded before it."""
+
+    def test_the_mask_then_covers_the_frames_before_it_and_its_pixels_stay_where_drawn(self) -> None:
+        self.add((0, 550.0), "persistent", A)
+        self.assertEqual(self.pixels(0, 500.0), [])
+        extended = self.mask.extend_mask_to_cube_start((0, 550.0))
+        self.assertTrue(extended.whole_cube)
+        self.assertEqual(extended.frame, (0, 550.0))  # the geometry of its pixels
+        self.assertEqual([self.pixels(0, 500.0), self.pixels(0, 600.0), self.pixels(1, 500.0)], [[A]] * 3)
+        self.assertEqual(self.mask.resolve_mask_source((0, 500.0))[0], (0, 550.0))  # warped from where it was drawn
+        self.assertEqual(self.mask.persistent_points(), {0: (500.0,)})
+        self.assertEqual(self.mask.own_scope((0, 500.0)), "persistent")
+
+    def test_it_is_one_undo_step(self) -> None:
+        self.add((0, 550.0), "persistent", A)
+        before = self.mask.mask_changes()
+        self.mask.extend_mask_to_cube_start((0, 600.0))  # any frame that reads it
+        undo_manager.undo()
+        self.assertEqual(self.mask.mask_changes(), before)
+        undo_manager.redo()
+        self.assertEqual(self.pixels(0, 500.0), [A])
+
+    def test_it_follows_the_recording_order(self) -> None:
+        self.mask.set_wavelength_order(lambda _cube: (600.0, 550.0, 500.0))  # recorded downwards: 600 nm is the cube's start
+        self.add((0, 550.0), "persistent", A)
+        self.assertEqual(self.pixels(0, 600.0), [])
+        self.mask.extend_mask_to_cube_start((0, 550.0))
+        self.assertEqual(self.pixels(0, 600.0), [A])
+        self.assertEqual(self.mask.cube_start_wavelength(0), 600.0)
+
+    def test_not_offered_when_it_would_change_nothing_or_hide_another_mask(self) -> None:
+        self.add((0, 500.0), "persistent", A)  # starts at the cube's first frame already
+        self.assertIsNone(self.mask.extendable_to_cube_start((0, 500.0)))
+        self.add((0, 600.0), "persistent", B)  # a second one in the cube: extending it would hide the first
+        self.assertIsNone(self.mask.extendable_to_cube_start((0, 600.0)))
+        self.assertIsNone(self.mask.extend_mask_to_cube_start((0, 600.0)))
+        self.assertIsNone(self.mask.extendable_to_cube_start((2, 550.0)))  # reads a mask of an earlier cube
+        self.mask.extend_mask_to_cube_start((1, 500.0))  # nothing starts in cube 1: nothing happens
+        self.assertEqual(self.mask.persistent_points(), {0: (500.0, 600.0)})
+
+    def test_an_individual_mask_before_it_stays_the_exception(self) -> None:
+        self.add((0, 500.0), "individual", B)
+        self.add((0, 550.0), "persistent", A)
+        self.mask.extend_mask_to_cube_start((0, 550.0))
+        self.assertEqual((self.pixels(0, 500.0), self.pixels(0, 550.0)), ([B], [A]))
+
+    def test_a_saved_session_reads_it_back_as_starting_at_the_cube(self) -> None:
+        self.add((0, 550.0), "persistent", A)
+        self.mask.extend_mask_to_cube_start((0, 550.0))
+        naming = FrameNamingScheme.for_dataset([0], list(WAVELENGTHS))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            root = Path(folder)
+            save_session(root, SessionState(mask_changes=self.mask.mask_changes()), naming)
+            entries = json.loads(session_path(root).read_text(encoding="utf-8"))["mask"]["changes"]
+            self.assertNotIn("from_frame", entries[0])  # the whole-cube form every build since 1.21 (and older ones) reads
+            self.assertEqual(load_session(root).mask_changes, self.mask.mask_changes())
+
+
 class DeleteHereTests(_Case):
     def test_persistent_deletes_from_this_frame_on_and_earlier_frames_keep_theirs(self) -> None:
         self.add((1, 500.0), "persistent", A)

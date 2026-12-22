@@ -148,8 +148,8 @@ class RoiLayoutRowTest(unittest.TestCase):
             self.roi_toolbox.add_roi(x, y, sample_diameter_px=10.0)
         _pump(0.3)
         undo_manager.clear()
-        self.strip = self.panel._roi_strip
-        self.ribbon = self.panel._slider_ribbon
+        self.strip = self.panel.navigation.roi_strip
+        self.ribbon = self.panel.navigation.slider_ribbon
 
     def tearDown(self) -> None:
         self.panel._renderer.stop()
@@ -234,7 +234,7 @@ class RoiLayoutRowTest(unittest.TestCase):
     def test_a_click_on_the_row_moves_the_cube_slider_and_the_cube(self) -> None:
         self.strip.index_requested.emit(4)
         _pump(0.2)
-        self.assertEqual(self.panel._cube_slider.value(), 4)
+        self.assertEqual(self.panel.navigation.cube_slider.value(), 4)
         self.assertEqual(int(self.selection.current_cube()), 4)
 
     def test_the_tooltip_belongs_to_the_mark_under_the_pointer(self) -> None:
@@ -245,7 +245,7 @@ class RoiLayoutRowTest(unittest.TestCase):
         self.assertIsNone(self.strip.mark_near(axis_x(3, _CUBES, self.strip.width())))
 
     def test_the_row_lines_up_with_the_cube_slider(self) -> None:
-        slider, strip = self.panel._cube_slider, self.strip
+        slider, strip = self.panel.navigation.cube_slider, self.strip
         self.assertEqual(slider.width(), strip.width())
         self.assertEqual(slider.mapTo(self.panel, QPoint(0, 0)).x(), strip.mapTo(self.panel, QPoint(0, 0)).x())
         # (Same width and left edge, so the strip also ends where the slider ends; the number field next to the
@@ -254,11 +254,11 @@ class RoiLayoutRowTest(unittest.TestCase):
     # -- ribbon: show / hide, colour, remembering -------------------------------------------------------------
 
     def test_the_eye_button_shows_and_hides_the_row(self) -> None:
-        self.assertFalse(self.panel._roi_row.isHidden())
+        self.assertFalse(self.panel.navigation.roi_row.isHidden())
         self.ribbon.roi_row_button.click()
-        self.assertTrue(self.panel._roi_row.isHidden())
+        self.assertTrue(self.panel.navigation.roi_row.isHidden())
         self.ribbon.roi_row_button.click()
-        self.assertFalse(self.panel._roi_row.isHidden())
+        self.assertFalse(self.panel.navigation.roi_row.isHidden())
         self.assertEqual(list(self.marks()), [0])
 
     def test_the_marks_are_the_themes_blue_and_there_is_no_colour_control_for_them(self) -> None:
@@ -269,13 +269,13 @@ class RoiLayoutRowTest(unittest.TestCase):
         self.assertEqual(self.strip._color, get_active_theme().accent_blue)
         for role in ("roi", "mask"):
             with self.assertRaises(ValueError):
-                self.panel._slider_colors.set(role, "#ff0000")  # these roles are gone: the rows under the sliders have fixed colours
+                self.panel.navigation.slider_colors.set(role, "#ff0000")  # these roles are gone: the rows under the sliders have fixed colours
 
     def test_the_toggles_are_remembered_without_saving_what_was_just_read(self) -> None:
         saved: list[dict] = []
         store = UiStateStore({"image/roi_row_visible": False, "image/roi_row_selected_only": True}, on_changed=saved.append)
         self.panel.restore_ui_state(store)
-        self.assertTrue(self.panel._roi_row.isHidden())
+        self.assertTrue(self.panel.navigation.roi_row.isHidden())
         self.assertTrue(self.ribbon.roi_selected_button.isChecked())
         self.assertFalse(self.ribbon.roi_row_button.isChecked())
         store.flush()
@@ -310,7 +310,7 @@ class RoiLayoutRowTest(unittest.TestCase):
         QtWidgets.QApplication.sendEvent(self.strip, event)
 
     def test_manual_steps_follow_what_play_steps_through(self) -> None:
-        step = self.panel._slideshow.step
+        step = self.panel.navigation.slideshow.step
         self.go_to(0, 500.0)
         step(1)  # every wavelength of every cube: the next one is the next wavelength
         self.assertEqual(self.frame(), (0, 550.0))
@@ -330,7 +330,7 @@ class RoiLayoutRowTest(unittest.TestCase):
         self.go_to(0)
         steps = []
         for direction in (1, 1, 1, -1, -1, -1):
-            self.panel._slideshow.step(direction)
+            self.panel.navigation.slideshow.step(direction)
             steps.append(self.frame())
         self.assertEqual(steps, [(2, 550.0), (4, 550.0), (4, 550.0), (2, 550.0), (0, 550.0), (0, 550.0)])  # no wrapping at the ends
 
@@ -338,10 +338,10 @@ class RoiLayoutRowTest(unittest.TestCase):
         self.make_states()
         self.set_mode(MODE_ROI_STATES)
         self.go_to(3)
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertEqual(self.frame()[0], 4)
         self.go_to(3)
-        self.panel._slideshow.step(-1)
+        self.panel.navigation.slideshow.step(-1)
         self.assertEqual(self.frame()[0], 2)
 
     def test_the_wheel_over_the_row_hops_between_marks_whatever_play_steps_through(self) -> None:
@@ -379,24 +379,24 @@ class RoiLayoutRowTest(unittest.TestCase):
         self.ribbon.roi_selected_button.click()
         self.selection.set_roi_selection({1})  # ROI 1 changed at cube 2 only
         self.go_to(0)
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertEqual(self.frame()[0], 2)
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertEqual(self.frame()[0], 2)  # no more marks for ROI 1
         self.selection.set_roi_selection({2})  # ROI 2: cube 4
         self.go_to(0)
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertEqual(self.frame()[0], 4)
 
     def test_play_in_roi_states_mode_visits_only_the_marks(self) -> None:
         self.make_states()
         self.set_mode(MODE_ROI_STATES)
         self.go_to(0)
-        self.panel._slideshow.play()
+        self.panel.navigation.slideshow.play()
         try:
-            self.assertEqual(self.panel._slideshow.upcoming_frames(3), [(2, 550.0), (4, 550.0)])
+            self.assertEqual(self.panel.navigation.slideshow.upcoming_frames(3), [(2, 550.0), (4, 550.0)])
         finally:
-            self.panel._slideshow.stop()
+            self.panel.navigation.slideshow.stop()
 
     def test_roi_states_is_a_choice_of_the_mode_menu_and_the_button_says_so(self) -> None:
         button = self.ribbon._mode_button
@@ -415,7 +415,7 @@ class RoiLayoutRowTest(unittest.TestCase):
         store = UiStateStore({"image/slideshow_mode": "roi_states"}, on_changed=saved.append)
         self.panel.restore_ui_state(store)
         self.assertEqual(self.ribbon.settings().mode, MODE_ROI_STATES)
-        self.assertEqual(self.panel._slideshow.settings().mode, MODE_ROI_STATES)
+        self.assertEqual(self.panel.navigation.slideshow.settings().mode, MODE_ROI_STATES)
 
     # -- right click on a mark ------------------------------------------------------------------------------
 

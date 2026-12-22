@@ -34,7 +34,8 @@ class Budget:
 BUDGETS = (
     # 2026-11-02: 2,630 lines / 120 methods after split batch 3 (3,492 / 178 before the audit's item D). 2026-11-15: the construction code
     # moved into canvas_build.py, ribbon_build.py, navigation_build.py (2,093 / 115). Measured 2026-11-25: 2,020 / 116.
-    Budget("panels/image/panel.py", 2150, "ImagePanel", 118,
+    # Lowered 2026-12-22 to 2,050 lines: the navigation bar became an object that owns its widgets (navigation_bar.py; 1,988 / 117).
+    Budget("panels/image/panel.py", 2050, "ImagePanel", 118,
            "a file of its own with a small builder (the pattern of panels/image/selection_tools.py)"),
     # Measured 2026-11-25: 2,399 lines, 108 methods (1,748 lines on 2026-11-02). Raised on purpose the same day to 2,500 / 113 for the array finder's command
     # (`place_found_array`) plus the helpers it shares with `stamp_array` (`_next_array_slot`, `_commit_array_plan`: stamp_array's undo code moved there, not copied).

@@ -85,8 +85,8 @@ class AxisZoomTest(unittest.TestCase):
         _pump(0.3)
         undo_manager.clear()
         self.selection.set_wavelength(500.0)  # the app does this on load; a bare panel has to be told (ROI-states steps keep it)
-        self.slider = self.panel._cube_slider
-        self.strip = self.panel._roi_strip
+        self.slider = self.panel.navigation.cube_slider
+        self.strip = self.panel.navigation.roi_strip
         self.window = self.slider.axis_window()
 
     def tearDown(self) -> None:
@@ -118,7 +118,7 @@ class AxisZoomTest(unittest.TestCase):
 
     def test_the_cube_slider_and_the_roi_row_share_one_window_and_the_wavelength_slider_has_its_own(self) -> None:
         self.assertIs(self.strip._window, self.window)
-        self.assertIsNot(self.panel._wavelength_slider.axis_window(), self.window)
+        self.assertIsNot(self.panel.navigation.wavelength_slider.axis_window(), self.window)
         self.assertEqual(self.window.count(), _CUBES)
 
     def test_ctrl_wheel_on_the_slider_zooms_both_and_a_mark_stays_under_its_tick(self) -> None:
@@ -248,7 +248,7 @@ class AxisZoomTest(unittest.TestCase):
         self.selection.set_cube(15)
         _pump(0.1)
         for expected in range(16, 23):
-            self.assertTrue(self.panel._slideshow.step(1, MODE_ALL))
+            self.assertTrue(self.panel.navigation.slideshow.step(1, MODE_ALL))
             _pump(0.05)
             self.assertEqual(int(self.selection.current_cube()), expected)
             self.assertAlmostEqual(self.handle_x(expected), self.slider.width() / 2.0)
@@ -284,7 +284,7 @@ class AxisZoomTest(unittest.TestCase):
         self.assertAlmostEqual(sum(self.window.view()) / 2.0, 32.0)
 
     def test_the_wavelength_slider_follows_with_its_own_window(self) -> None:
-        wavelength_window = self.panel._wavelength_slider.axis_window()
+        wavelength_window = self.panel.navigation.wavelength_slider.axis_window()
         self.assertIsNot(wavelength_window, self.window)
         self.window.zoom(4.0, 0.0)
         self.selection.set_cube(20)
@@ -297,11 +297,11 @@ class AxisZoomTest(unittest.TestCase):
 
         from lspr_imaging_app.panels.image.slideshow import MODE_ROI_STATES
 
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         ribbon.set_settings(replace(ribbon.settings(), mode=MODE_ROI_STATES), emit=True)
         self.window.zoom(5.0, 0.0)
         self.selection.set_cube(0)
-        self.panel._slideshow.step(1)  # the next mark is cube 30, far off screen
+        self.panel.navigation.slideshow.step(1)  # the next mark is cube 30, far off screen
         _pump(0.1)
         lo, hi = self.window.view()
         self.assertEqual(int(self.selection.current_cube()), 30)

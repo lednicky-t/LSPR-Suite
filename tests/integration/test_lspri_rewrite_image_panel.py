@@ -246,13 +246,13 @@ class RewriteImagePanelTest(unittest.TestCase):
     # -- lifecycle ------------------------------------------------------
 
     def test_empty_before_a_dataset_is_loaded(self) -> None:
-        self.assertFalse(self.panel._cube_slider.isEnabled())
+        self.assertFalse(self.panel.navigation.cube_slider.isEnabled())
         self.assertIn("No dataset", self.panel._frame_text.status)
 
     def test_renders_a_real_image_after_load(self) -> None:
         self._load()
-        self.assertTrue(self.panel._cube_slider.isEnabled())
-        self.assertEqual((self.panel._cube_slider.minimum(), self.panel._cube_slider.maximum()), (0, 1))
+        self.assertTrue(self.panel.navigation.cube_slider.isEnabled())
+        self.assertEqual((self.panel.navigation.cube_slider.minimum(), self.panel.navigation.cube_slider.maximum()), (0, 1))
         self.assertIsNotNone(self.panel._image_item.image)
         self.assertEqual(self.panel._image_item.image.shape, (64, 80))
 
@@ -272,7 +272,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.dataset.clear_dataset()
         _pump()
         self.assertIsNone(self.panel._image_item.image)
-        self.assertFalse(self.panel._cube_slider.isEnabled())
+        self.assertFalse(self.panel.navigation.cube_slider.isEnabled())
         self.assertIn("No dataset", self.panel._frame_text.status)
 
     # -- geometry -------------------------------------------------------
@@ -522,7 +522,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     def test_a_cube_short_a_wavelength_snaps_instead_of_erroring(self) -> None:
         self._load()
         self.selection.set_wavelength(550.0)
-        self.panel._cube_slider.setValue(1)  # the signal a real click produces (index 1 = cube 1)
+        self.panel.navigation.cube_slider.setValue(1)  # the signal a real click produces (index 1 = cube 1)
         _pump()
 
         self.assertIn(self.panel._current_wavelength(), (500.0, 600.0))
@@ -778,29 +778,29 @@ class RewriteImagePanelTest(unittest.TestCase):
 
     def test_cube_and_wavelength_sliders_are_ranged_on_load(self) -> None:
         self._load()
-        self.assertTrue(self.panel._cube_slider.isEnabled())
-        self.assertEqual((self.panel._cube_slider.minimum(), self.panel._cube_slider.maximum()), (0, 1))
-        self.assertTrue(self.panel._wavelength_slider.isEnabled())
+        self.assertTrue(self.panel.navigation.cube_slider.isEnabled())
+        self.assertEqual((self.panel.navigation.cube_slider.minimum(), self.panel.navigation.cube_slider.maximum()), (0, 1))
+        self.assertTrue(self.panel.navigation.wavelength_slider.isEnabled())
         # cube 0 has all three wavelengths.
-        self.assertEqual((self.panel._wavelength_slider.minimum(), self.panel._wavelength_slider.maximum()), (0, 2))
+        self.assertEqual((self.panel.navigation.wavelength_slider.minimum(), self.panel.navigation.wavelength_slider.maximum()), (0, 2))
 
     def test_wavelength_slider_reranges_for_a_cube_short_a_wavelength(self) -> None:
         """The rewrite's `wavelengths_for_cube` is per-cube, unlike the
         stable app's single dataset-wide wavelength array - the slider must
         re-tick on every cube change, not just once at dataset load."""
         self._load()
-        self.panel._cube_slider.setValue(1)  # cube 1 only has 500.0/600.0
-        self.assertEqual(self.panel._wavelength_slider.maximum(), 1)
+        self.panel.navigation.cube_slider.setValue(1)  # cube 1 only has 500.0/600.0
+        self.assertEqual(self.panel.navigation.wavelength_slider.maximum(), 1)
 
     def test_dragging_the_cube_slider_drives_selection(self) -> None:
         """The slider is the front door onto `SelectionModule.set_cube`."""
         self._load()
-        self.panel._cube_slider.setValue(1)  # click/drag, same signal a real gesture produces
+        self.panel.navigation.cube_slider.setValue(1)  # click/drag, same signal a real gesture produces
         self.assertEqual(self.selection.current_cube(), 1)
 
     def test_dragging_the_wavelength_slider_drives_selection(self) -> None:
         self._load()
-        self.panel._wavelength_slider.setValue(2)  # index 2 -> 600.0 nm on cube 0
+        self.panel.navigation.wavelength_slider.setValue(2)  # index 2 -> 600.0 nm on cube 0
         self.assertEqual(self.selection.current_wavelength(), 600.0)
 
     def test_selection_changed_elsewhere_still_updates_the_nav_widgets(self) -> None:
@@ -810,20 +810,20 @@ class RewriteImagePanelTest(unittest.TestCase):
         reflected, not just changes the panel's own slider caused."""
         self._load()
         self.selection.set_cube(1)  # bypasses the panel's own slider handlers entirely
-        self.assertEqual(self.panel._cube_slider.value(), 1)
+        self.assertEqual(self.panel.navigation.cube_slider.value(), 1)
 
     def test_reference_highlight_tracks_the_manual_reference_frame(self) -> None:
         self._load()
         self.reference_frame.set_manual_frame(1, 600.0)
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
-        self.assertIsNone(self.panel._cube_slider._reference_highlight_color)
-        self.assertIsNone(self.panel._wavelength_slider._reference_highlight_color)
+        self.assertIsNone(self.panel.navigation.cube_slider._reference_highlight_color)
+        self.assertIsNone(self.panel.navigation.wavelength_slider._reference_highlight_color)
 
         self.selection.set_cube(1)
         self.selection.set_wavelength(600.0)
-        self.assertIsNotNone(self.panel._cube_slider._reference_highlight_color)
-        self.assertIsNotNone(self.panel._wavelength_slider._reference_highlight_color)
+        self.assertIsNotNone(self.panel.navigation.cube_slider._reference_highlight_color)
+        self.assertIsNotNone(self.panel.navigation.wavelength_slider._reference_highlight_color)
 
     def test_the_sliders_have_no_number_fields_next_to_them(self) -> None:
         """Removed 2026-10-18 (maintainer request): the typed cube / wavelength fields (with the wavelength
@@ -831,7 +831,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         bar; each row is now just title + slider."""
         for name in ("_cube_spin", "_wavelength_spin", "_wavelength_completer", "_roi_row_spacer"):
             self.assertFalse(hasattr(self.panel, name), name)
-        self.assertFalse(hasattr(self.panel._mask_rows, "spacers"))
+        self.assertFalse(hasattr(self.panel.navigation.mask_rows, "spacers"))
 
         def row_holding(layout, widget):
             """The (nested) layout that directly holds *widget*."""
@@ -845,8 +845,8 @@ class RewriteImagePanelTest(unittest.TestCase):
                     return found
             return None
 
-        for slider in (self.panel._cube_slider, self.panel._wavelength_slider):
-            row = row_holding(self.panel._controls_bar.layout(), slider)
+        for slider in (self.panel.navigation.cube_slider, self.panel.navigation.wavelength_slider):
+            row = row_holding(self.panel.navigation.layout(), slider)
             self.assertIsNotNone(row, "the slider sits in a row of the navigation bar")
             self.assertEqual(row.count(), 2, "title + slider, nothing after the slider")
             self.assertIsInstance(row.itemAt(0).widget(), QtWidgets.QLabel)
@@ -858,7 +858,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     # the canvas with no line at all.
 
     def test_navigation_bar_has_no_border(self) -> None:
-        style = self.panel._controls_bar.styleSheet()
+        style = self.panel.navigation.styleSheet()
         self.assertIn("border: none", style)
         self.assertNotIn("border-top", style)
         self.assertNotIn("border-left", style)
@@ -866,7 +866,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertNotIn("border-bottom", style)
 
     def test_navigation_bar_theme_refresh_does_not_raise(self) -> None:
-        """`_refresh_controls_bar_theme` is still called on every live theme
+        """`NavigationBar.refresh_theme` is still called on every live theme
         switch (see `refresh_theme`) even though it sets no border color
         today - pinned so a future change there can't silently reintroduce
         a crash on theme switch without a test catching it."""
@@ -875,7 +875,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         set_active_theme(BRIGHT_THEME)
         try:
             self.panel.refresh_theme()
-            self.assertIn("border: none", self.panel._controls_bar.styleSheet())
+            self.assertIn("border: none", self.panel.navigation.styleSheet())
         finally:
             set_active_theme(APP_THEME)
             self.panel.refresh_theme()
@@ -909,7 +909,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         layout, not the whole panel. No right margin since 2026-10-18 (the
         gap between the sliders and the panel edge was too big): each slider
         still keeps `SIDE_INSET` px inside itself for its end tick labels."""
-        controls_layout = self.panel._controls_bar.layout()
+        controls_layout = self.panel.navigation.layout()
         self.assertEqual(controls_layout.contentsMargins().left(), 10)
         self.assertEqual(controls_layout.contentsMargins().top(), 0)
         self.assertEqual(controls_layout.contentsMargins().right(), 0)
@@ -926,7 +926,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         actually selected 470 nm. Every label must now equal `values[index]`
         exactly, for any gap shape - never a fabricated round number."""
         values = (200.0, 250.0, 470.0, 500.0, 600.0)
-        majors = self.panel._slider_marks.wavelength_slider_major_ticks(values)
+        majors = self.panel.navigation.slider_marks.wavelength_slider_major_ticks(values)
         for index, label in majors.items():
             self.assertEqual(label, f"{values[index]:.0f}")
         # The exact reported symptom: the tick nearest 400 nm must read
@@ -939,12 +939,12 @@ class RewriteImagePanelTest(unittest.TestCase):
         gets its own label - matches `_cube_slider_major_ticks`'s identical
         shape for the same reason."""
         values = (405.3, 452.1, 498.9)
-        majors = self.panel._slider_marks.wavelength_slider_major_ticks(values)
+        majors = self.panel.navigation.slider_marks.wavelength_slider_major_ticks(values)
         self.assertEqual(majors, {0: "405", 1: "452", 2: "499"})
 
     def test_wavelength_tick_labels_empty_for_fewer_than_two_points(self) -> None:
-        self.assertEqual(self.panel._slider_marks.wavelength_slider_major_ticks(()), {})
-        self.assertEqual(self.panel._slider_marks.wavelength_slider_major_ticks((500.0,)), {})
+        self.assertEqual(self.panel.navigation.slider_marks.wavelength_slider_major_ticks(()), {})
+        self.assertEqual(self.panel.navigation.slider_marks.wavelength_slider_major_ticks((500.0,)), {})
 
     # -- wavelength axis gap break (2026-09-30, revised same day) -----------
 
@@ -956,7 +956,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         must be labeled with their own real value, not left for the routine
         every-Nth-index rule to maybe skip."""
         values = (0.0, 470.0, 500.0, 550.0, 600.0)
-        majors = self.panel._slider_marks.wavelength_slider_major_ticks(values)
+        majors = self.panel.navigation.slider_marks.wavelength_slider_major_ticks(values)
         self.assertEqual(majors[0], "0")
         self.assertEqual(majors[1], "470")
 
@@ -965,7 +965,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         no real gap to mark - every label still comes from the ordinary
         every-Nth-index rule."""
         values = (470.0, 500.0, 550.0, 600.0, 650.0)
-        majors = self.panel._slider_marks.wavelength_slider_major_ticks(values)
+        majors = self.panel.navigation.slider_marks.wavelength_slider_major_ticks(values)
         self.assertEqual(majors, {index: f"{value:.0f}" for index, value in enumerate(values)})
 
     # -- navigation row layout polish (2026-09-30, maintainer request) ------
@@ -978,11 +978,11 @@ class RewriteImagePanelTest(unittest.TestCase):
         width, the two sliders started at different x positions."""
         # Located by content rather than assuming child order.
         labels = {label.text(): label for label in self.panel.findChildren(QtWidgets.QLabel)}
-        self.assertEqual(self.panel._cube_title.width(), labels["λ (nm)"].width())
+        self.assertEqual(self.panel.navigation.cube_title.width(), labels["λ (nm)"].width())
 
     def test_cube_title_names_the_unit(self) -> None:
         self._load()
-        self.assertEqual(self.panel._cube_title.text(), "Cube (#)")
+        self.assertEqual(self.panel.navigation.cube_title.text(), "Cube (#)")
 
     def test_set_reference_tick_marks_the_reference_cube_and_wavelength(self) -> None:
         self._load()
@@ -991,8 +991,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.selection.set_wavelength(500.0)
         # Cube 0 is viewed, but the marked ticks are the reference's own: cube 1 -> index 1,
         # and 600 nm in cube 0's wavelengths (500, 550, 600) -> index 2.
-        self.assertEqual(self.panel._cube_slider._reference_tick_index, 1)
-        self.assertEqual(self.panel._wavelength_slider._reference_tick_index, 2)
+        self.assertEqual(self.panel.navigation.cube_slider._reference_tick_index, 1)
+        self.assertEqual(self.panel.navigation.wavelength_slider._reference_tick_index, 2)
 
     def test_canvas_is_above_the_navigation_bar(self) -> None:
         """Moved to the bottom of the panel (2026-09-30, maintainer
@@ -1001,7 +1001,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         unnamed sub-layout, so find *that* sub-layout's position rather
         than assuming a stored reference to it exists."""
         outer_layout = self.panel.layout()
-        controls_index = outer_layout.indexOf(self.panel._controls_bar)
+        controls_index = outer_layout.indexOf(self.panel.navigation)
         canvas_index = None
         for i in range(outer_layout.count()):
             sub_layout = outer_layout.itemAt(i).layout()
@@ -1025,7 +1025,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self._load()
         values: list[str] = []
         self.panel.frame_status_changed.connect(lambda text, _tooltip: values.append(text))
-        self.panel._cube_slider.setValue(1)
+        self.panel.navigation.cube_slider.setValue(1)
         _pump()
         self.assertIn("Cube 1, 500 nm | N/A", values)
 
@@ -1449,6 +1449,46 @@ class RewriteImagePanelTest(unittest.TestCase):
         undo_manager.undo()
         self.assertIsNotNone(self.mask.resolve_mask_source((0, 500.0)))
 
+    def test_the_image_menu_extends_a_persistent_mask_to_the_start_of_its_cube(self) -> None:
+        """2026-12-22 (maintainer): an ignore mask drawn at the reference wavelength also covers the wavelengths recorded before it."""
+        extend = "Extend mask to the start of this cube"
+        self._load()
+        self.mask.set_wavelength_order(self.dataset.wavelengths_for_cube)  # the app's recording order (ascending: no frame times here)
+        interaction = self.panel._interaction
+        menu = interaction._mask_menu
+        offered: list[list[str]] = []
+        picked: list[str | None] = [None]
+
+        def fake_menu(_parent, entries, **_kwargs):
+            offered.append([label for label, available in entries if available])
+            return picked[0]
+
+        def right_click(x: float, y: float) -> list[str]:
+            offered.clear()
+            scene_pos = interaction._plot.vb.mapViewToScene(QPointF(x, y))
+            with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", fake_menu), patch.object(interaction, "_in_view", return_value=True):
+                interaction._click_select(None, scene_pos, Qt.MouseButton.RightButton)
+            return offered[0] if offered else []
+
+        cube = int(self.selection.current_cube())
+        first, later = self.dataset.wavelengths_for_cube(cube)[:2]
+        mask = np.zeros((64, 80), dtype=bool)
+        mask[10:20, 10:20] = True
+        self.mask.set_mask_change((cube, later), "persistent", mask)
+        self.selection.set_wavelength(later)
+        _pump_until(lambda: menu.on_mask_pixel(15.5, 15.5) and self.panel._current_wavelength() == later)
+        _pump_until(lambda: extend in right_click(15.5, 15.5))  # the editor follows the frame once it is rendered
+        self.assertIn(extend, right_click(15.5, 15.5))
+        self.assertIsNone(self.mask.resolve_mask_source((cube, first)))
+
+        picked[0] = extend
+        right_click(15.5, 15.5)
+        self.assertIsNotNone(self.mask.resolve_mask_source((cube, first)))
+        picked[0] = None
+        self.assertNotIn(extend, right_click(15.5, 15.5))  # it starts at the cube's first wavelength now
+        undo_manager.undo()
+        self.assertIsNone(self.mask.resolve_mask_source((cube, first)))
+
     def test_save_then_load_round_trips_the_current_mask(self) -> None:
         """"copy icons from mask to load/save mask as file" - Save writes
         whatever `resolve_mask_source` currently resolves at this frame;
@@ -1832,7 +1872,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.panel.resize(380, 600)
         self.panel.show()
         _pump(0.2)
-        top, slider = self.panel._top_drawer.ribbon, self.panel._ribbon_drawer.ribbon
+        top, slider = self.panel._top_drawer.ribbon, self.panel.navigation.ribbon_drawer.ribbon
         self.assertTrue(top.is_overflowing())
         self.assertTrue(slider.is_overflowing())
         ribbon = self.panel._tool_ribbon

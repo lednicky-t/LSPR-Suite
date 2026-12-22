@@ -102,8 +102,8 @@ class MaskScanUiTest(unittest.TestCase):
         self.events = self.panel._mask_pointers
         self.scan = self.panel._transient_scan
         self.controls = self.panel._mask_tab.scan_controls
-        self.rows = self.panel._mask_rows
-        self.ribbon = self.panel._slider_ribbon
+        self.rows = self.panel.navigation.mask_rows
+        self.ribbon = self.panel.navigation.slider_ribbon
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.finished: list[str] = []
@@ -269,12 +269,12 @@ class MaskScanUiTest(unittest.TestCase):
         self.assertTrue(button._actions[MODE_EVENTS].isChecked())
         self.assertIn("Scan pointers", button.toolTip())
         self.go_to(0)
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertEqual(self.frame()[0], 3)
         self.events.dismiss([r.id for r in self.events.records()])
         self.go_to(0)
         self.assertEqual(self.rows.event_state_cubes(), ())
-        self.panel._slideshow.step(1)
+        self.panel.navigation.slideshow.step(1)
         self.assertNotEqual(self.frame()[0], 3)  # a dismissed cube is not a stop
 
     def test_the_events_stepping_choice_is_remembered(self) -> None:
@@ -317,7 +317,7 @@ class MaskScanUiTest(unittest.TestCase):
 
     def test_only_the_cubes_in_view_are_scanned_when_the_switch_is_on(self) -> None:
         self.load()
-        window = self.panel._cube_slider.axis_window()
+        window = self.panel.navigation.cube_slider.axis_window()
         self.assertIsNone(self.panel._visible_cube_range())  # nothing zoomed: every cube is in view
         self.controls._range_button.setChecked(True)
         self.assertIsNone(self.controls.scan_params().cube_range)  # on, but the whole axis is shown: the whole dataset
@@ -333,7 +333,7 @@ class MaskScanUiTest(unittest.TestCase):
         self.run_scan()
         before = [r.event.frame for r in self.events.records()]
         self.finished.clear()
-        self.panel._cube_slider.axis_window().zoom(10.0, 1.0)  # the right end: cubes 1-5
+        self.panel.navigation.cube_slider.axis_window().zoom(10.0, 1.0)  # the right end: cubes 1-5
         self.controls._range_button.setChecked(True)
         self.assertEqual(self.controls.scan_params().cube_range, (1, 5))
         self.controls._scan_button.click()

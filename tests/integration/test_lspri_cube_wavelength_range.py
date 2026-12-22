@@ -171,7 +171,7 @@ class RangePanelTests(unittest.TestCase):
         base._pump(0.2)
         self.assertEqual(self.cube_slider.axis_window().view(), (1.0, 4.0))
         self.assertEqual(self.wavelength_slider.axis_window().view(), (1.0, 3.0))
-        self.assertIs(self.panel._roi_strip._window, self.cube_slider.axis_window())  # the rows under the slider follow
+        self.assertIs(self.panel.navigation.roi_strip._window, self.cube_slider.axis_window())  # the rows under the slider follow
         self._key(self.cube_slider, Qt.Key.Key_End)
         self.assertEqual(self.selection.current_cube(), 4)
         self._key(self.cube_slider, Qt.Key.Key_Right)
@@ -201,15 +201,15 @@ class RangePanelTests(unittest.TestCase):
         self.selection.set_wavelength_range((500.0, 550.0))
         base._pump(0.2)
         seen = []
-        while self.panel._slideshow.step(1) and len(seen) < 20:
+        while self.panel.navigation.slideshow.step(1) and len(seen) < 20:
             seen.append((self.selection.current_cube(), self.selection.current_wavelength()))
         self.assertEqual(seen, [(1, 550.0), (2, 500.0), (2, 550.0)])
         self.show(0, 650.0)  # outside: a step forward comes into the range
-        self.assertTrue(self.panel._slideshow.step(1))
+        self.assertTrue(self.panel.navigation.slideshow.step(1))
         self.assertEqual((self.selection.current_cube(), self.selection.current_wavelength()), (1, 500.0))
 
     def test_the_menu_boxes_set_the_range_and_move_the_slider_there(self) -> None:
-        button = self.panel._slider_ribbon.range_button
+        button = self.panel.navigation.slider_ribbon.range_button
         button.opening.emit()
         row = button.panel.cubes
         self.assertEqual((row.low.chosen(), row.high.chosen()), (0, 5))
@@ -232,7 +232,7 @@ class RangePanelTests(unittest.TestCase):
         self.assertEqual(self.selection.wavelength_range(), (550.0, 650.0))
 
     def test_the_panel_stays_open_for_the_slider_and_the_slider_writes_into_the_entered_box(self) -> None:
-        button = self.panel._slider_ribbon.range_button
+        button = self.panel.navigation.slider_ribbon.range_button
         self.selection.set_cube_range((2, 4))
         base._pump(0.2)
         self.assertEqual(self.cube_slider.axis_window().view(), (2.0, 4.0))
@@ -270,7 +270,7 @@ class RangePanelTests(unittest.TestCase):
         self.assertEqual(self.selection.cube_range(), (5, 5))
 
     def test_the_panel_closes_with_its_tick_button_esc_and_the_icon(self) -> None:
-        button = self.panel._slider_ribbon.range_button
+        button = self.panel.navigation.slider_ribbon.range_button
         window = button._window
         button.click()
         self.assertTrue(window.isVisible())
@@ -284,7 +284,7 @@ class RangePanelTests(unittest.TestCase):
         self.assertFalse(window.isVisible())
 
     def test_the_cube_boxes_are_in_the_unit_the_cube_axis_shows(self) -> None:
-        button = self.panel._slider_ribbon.range_button
+        button = self.panel.navigation.slider_ribbon.range_button
         display, dataset = self.panel._cube_display, self.panel._dataset
         with mock.patch.object(display, "effective_mode", return_value=MODE_TIME), mock.patch.object(
             display, "label_for", side_effect=lambda cube: f"{int(cube) * 2}:00"

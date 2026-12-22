@@ -104,6 +104,63 @@ class CompareTransformsTest(unittest.TestCase):
         self.assertAlmostEqual(st.correction_extent_px({600.0: grow}, self.SHAPE), 0.01 * float(np.hypot(449, 299)), places=6)
 
 
+class LandmarkAreaGeometryTest(unittest.TestCase):
+    """The 'inside the landmarks' number (2026-12-22): hull, overlap, area, and the worst point over an area."""
+
+    SQUARE = np.array([(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])
+
+    def test_the_hull_keeps_only_the_outer_corners(self) -> None:
+        points = np.vstack([self.SQUARE, [(50.0, 50.0), (20.0, 70.0), (100.0, 50.0)]])  # inside and on an edge
+        hull = st.convex_hull(points)
+        self.assertEqual(sorted(map(tuple, hull)), sorted(map(tuple, self.SQUARE)))
+        self.assertAlmostEqual(st.polygon_area(hull), 10000.0)
+
+    def test_too_few_or_collinear_points_have_no_area(self) -> None:
+        self.assertEqual(st.polygon_area(st.convex_hull(np.array([(0.0, 0.0), (5.0, 5.0)]))), 0.0)
+        self.assertEqual(st.polygon_area(st.convex_hull(np.array([(0.0, 0.0), (5.0, 5.0), (10.0, 10.0)]))), 0.0)
+
+    def test_the_overlap_of_two_squares(self) -> None:
+        other = st.convex_hull(self.SQUARE + 50.0)
+        overlap = st.intersect_convex(st.convex_hull(self.SQUARE), other)
+        self.assertAlmostEqual(st.polygon_area(overlap), 2500.0)
+        apart = st.intersect_convex(st.convex_hull(self.SQUARE), st.convex_hull(self.SQUARE + 500.0))
+        self.assertEqual(len(apart), 0)
+
+    def test_the_worst_point_inside_is_at_a_corner_and_matches_dense_sampling(self) -> None:
+        base = {600.0: np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])}
+        other = {600.0: np.array([[1.001, 0.0002, 0.05], [-0.0003, 0.999, -0.02]])}
+        hull = st.convex_hull(self.SQUARE + (30.0, 10.0))
+        exact = st.worst_inside_px(base, other, hull, 550.0)
+        xs, ys = np.meshgrid(np.linspace(30, 130, 201), np.linspace(10, 110, 201))
+        dense = np.column_stack([xs.ravel(), ys.ravel()])
+        sampled = float(np.hypot(*(st._apply(other[600.0], dense) - st._apply(base[600.0], dense)).T).max())
+        self.assertAlmostEqual(exact, sampled, places=9)  # the dense grid has the corners too, so they agree exactly
+
+    def test_no_area_gives_nan_and_the_reference_wavelength_is_left_out(self) -> None:
+        base = {550.0: np.eye(2, 3), 600.0: np.eye(2, 3)}
+        shifted = {550.0: np.array([[1.0, 0.0, 9.0], [0.0, 1.0, 0.0]]), 600.0: np.eye(2, 3)}
+        self.assertTrue(np.isnan(st.worst_inside_px(base, shifted, np.zeros((0, 2)), 550.0)))
+        self.assertEqual(st.worst_inside_px(base, shifted, self.SQUARE, 550.0), 0.0)
+
+
+class OddOneOutTest(unittest.TestCase):
+    def _result(self, pairs) -> st.StabilityResult:
+        return st.StabilityResult(0, 550.0, (), 5.0, (100, 100), pairs=tuple(pairs))
+
+    def test_the_cube_unlike_the_others_is_named_with_how_well_the_rest_agree(self) -> None:
+        result = self._result([(0, 1, 1.2), (0, 2, 1.5), (0, 3, 1.1), (1, 2, 0.2), (1, 3, 0.15), (2, 3, 0.25)])
+        odd = result.odd_one_out()
+        self.assertEqual(odd.cube_index, 0)
+        self.assertAlmostEqual(odd.median_px, 1.2)
+        self.assertAlmostEqual(odd.rest_max_px, 0.25)
+        self.assertAlmostEqual(result.peer_median_px(1), 0.2)
+
+    def test_below_three_cubes_there_is_no_odd_one(self) -> None:
+        self.assertIsNone(self._result([(0, 1, 2.0)]).odd_one_out())
+        self.assertIsNone(self._result([]).odd_one_out())
+        self.assertIsNone(self._result([]).peer_median_px(0))
+
+
 def _check(cubes, load, *, spectral=None, baseline_cube: int = 0, **extra) -> st.StabilityResult:
     """What Run does: the landmark fit of the reference cube first, then the check on `cubes` with that fit as the baseline."""
     params = _params()
@@ -136,6 +193,24 @@ class StabilityCheckTest(unittest.TestCase):
         self.assertAlmostEqual(worst.max_px, expected, delta=0.4)
         self.assertIn(worst.worst_wavelength_nm, (490.0, 610.0))
         self.assertLess(result.rows[1].max_px, st.STABLE_MAX_PX)  # the cube that did not change is not blamed
+        # Inside the landmarks the scale difference is smaller than at the image corners, and the area is a real part of the image.
+        self.assertLess(worst.inside_max_px, worst.max_px)
+        self.assertGreater(worst.inside_max_px, 0.0)
+        self.assertGreater(worst.area_fraction, 0.05)
+        self.assertLessEqual(worst.area_fraction, 1.0)
+        self.assertTrue(np.isnan(result.rows[0].inside_max_px))
+        # Cube against cube: the changed cube is the odd one; the other two agree with each other within the noise.
+        odd = result.odd_one_out()
+        self.assertEqual(odd.cube_index, 2)
+        self.assertLess(odd.rest_max_px, st.STABLE_MAX_PX)
+        self.assertEqual([(a, b) for a, b, _ in result.pairs], [(0, 1), (0, 2), (1, 2)])
+
+    def test_when_the_reference_cube_is_the_changed_one_the_others_agree_among_themselves(self) -> None:
+        result = _check((1, 2), _loader({0: 2 * synth.SCALE_PER_NM}), spectral=(0, 1, 2))
+        self.assertFalse(result.stable)  # every row differs from the reference ...
+        odd = result.odd_one_out()
+        self.assertEqual(odd.cube_index, 0)  # ... and the comparison among the cubes says why
+        self.assertLess(odd.rest_max_px, st.STABLE_MAX_PX)
 
     def test_the_reference_cube_is_the_baseline_and_is_not_measured_again(self) -> None:
         plain = _loader()

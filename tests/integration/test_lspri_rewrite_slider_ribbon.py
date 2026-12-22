@@ -98,14 +98,14 @@ class SliderRibbonTest(unittest.TestCase):
             RoiToolbox(), self.selection, ActiveToolModule(), self.reference, HighlightRangeModule(),
             mask_scope=MaskScopeModule(), frame_roles=self.roles,
         )
-        self.tools = self.panel._slider_ribbon.frame_tools
+        self.tools = self.panel.navigation.slider_ribbon.frame_tools
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
         self.selection.set_cube(0)
         self.selection.set_wavelength(550.0)
 
     def tearDown(self) -> None:
-        self.panel._slideshow.stop()
+        self.panel.navigation.slideshow.stop()
         self.panel._renderer.stop()
         self._tmp.cleanup()
 
@@ -175,7 +175,7 @@ class SliderRibbonTest(unittest.TestCase):
         _pump(0.1)
         self.assertEqual((self.selection.current_cube(), self.selection.current_wavelength()), (1, 600.0))
         # ... and the sliders follow: cube 1 is index 1 of cubes (0, 1); 600 nm is index 2 of (500, 550, 600).
-        self.assertEqual((self.panel._cube_slider.value(), self.panel._wavelength_slider.value()), (1, 2))
+        self.assertEqual((self.panel.navigation.cube_slider.value(), self.panel.navigation.wavelength_slider.value()), (1, 2))
         # The right-click menu has the same icon, and it closes the menu like every other one.
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
@@ -189,7 +189,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertEqual(closed, [True])
 
     def test_dock_role_field_names_a_reference_dark_or_ignored_frame_in_its_slider_colour(self) -> None:
-        colors = self.panel._slider_colors
+        colors = self.panel.navigation.slider_colors
         self.reference.set_manual_frame(1, 600.0)
         self.panel._frame_text.show_frame(1, 600.0)
         role = self.panel.frame_columns()[4]
@@ -220,7 +220,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.dataset.clear_dataset()
         _pump(0.1)
         self.assertFalse(self.tools._ignore_wl.isEnabled())
-        self.assertFalse(self.panel._slider_ribbon._play.isEnabled())
+        self.assertFalse(self.panel.navigation.slider_ribbon._play.isEnabled())
 
     def test_context_menu_widget_runs_the_same_commands_and_closes(self) -> None:
         menu_tools = FrameToolsWidget(stacked=True)
@@ -238,7 +238,7 @@ class SliderRibbonTest(unittest.TestCase):
 
         from PyQt6.QtCore import QEvent
 
-        slider = self.panel._cube_slider
+        slider = self.panel.navigation.cube_slider
         with mock.patch.object(QtWidgets.QMenu, "exec", return_value=None):
             for _ in range(3):
                 self.panel._show_slider_menu(slider, QPoint(5, 5))
@@ -250,7 +250,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.panel.tool_status_changed.connect(messages.append)
         self.panel._toggle_cube_unit()  # what a double-click on the Cube title does
         self.assertTrue(any("per-image timing" in message for message in messages), messages)
-        self.assertIn("per-image timing", self.panel._cube_title.toolTip())
+        self.assertIn("per-image timing", self.panel.navigation.cube_title.toolTip())
 
     def test_ignore_dark_and_skip_icons_wear_the_slider_colours_even_a_picked_one(self) -> None:
         """One colour per frame role (2026-12-17): ticks, dock subtitle, frame icons and the Skip icons."""
@@ -263,14 +263,14 @@ class SliderRibbonTest(unittest.TestCase):
         self.tools._ignore_cube.click()
         self.assertEqual(self.tools._icon_keys[self.tools._ignore_cube], ("cube", "#00ff00"))
         self.assertEqual(self.tools._icon_keys[self.tools._dark_pick], ("color-picker", "#0000ff"))
-        settings_panel = self.panel._slider_ribbon._settings_panel
+        settings_panel = self.panel.navigation.slider_ribbon._settings_panel
         self.assertEqual(settings_panel._role_colors, {"ignored": "#00ff00", "dark": "#0000ff"})
         self.panel._on_slider_color_changed("ignored", None)  # Reset: the theme's colour again, everywhere
         self.assertEqual(self.tools._icon_keys[self.tools._ignore_cube], ("cube", default_color("ignored")))
         self.assertEqual(settings_panel._role_color("ignored"), default_color("ignored"))
 
     def test_the_mode_button_says_only_play_follows_the_mode(self) -> None:
-        tip = self.panel._slider_ribbon._mode_button.toolTip()
+        tip = self.panel.navigation.slider_ribbon._mode_button.toolTip()
         self.assertTrue(tip.startswith("Play steps through:"), tip)
         self.assertNotIn("wheel", tip)
 
@@ -305,7 +305,7 @@ class SliderRibbonTest(unittest.TestCase):
 
         self.panel.show()
         _pump(0.2)
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
 
         def centre_y(widget) -> float:  # in the ribbon's coordinates, whatever the widget's own parent is
             return ribbon.mapFromGlobal(widget.mapToGlobal(widget.rect().center())).y()
@@ -325,7 +325,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_handle_rolls_the_ribbon_up_and_down_and_remembers(self) -> None:
         from lspr_imaging_app.panels.ui_state import UiStateStore
 
-        drawer = self.panel._ribbon_drawer
+        drawer = self.panel.navigation.ribbon_drawer
         store = UiStateStore()
         self.panel.restore_ui_state(store)
         self.panel.show()
@@ -354,7 +354,7 @@ class SliderRibbonTest(unittest.TestCase):
     # -- slideshow --------------------------------------------------------------
 
     def test_default_interval_is_half_a_second_without_timing_and_scales_with_speed(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.assertAlmostEqual(show.interval_seconds(), 0.5)
         show.set_settings(SlideshowSettings(speed=10))
         self.assertAlmostEqual(show.interval_seconds(), 0.05)
@@ -362,7 +362,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertAlmostEqual(show.interval_seconds(), 0.025)
 
     def test_play_steps_through_frames_and_stops_at_the_end(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         show.play()
@@ -377,7 +377,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertFalse(show.is_playing())
 
     def test_play_at_the_end_restarts_from_the_beginning(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(1)
         self.selection.set_wavelength(600.0)
         show.play()
@@ -385,7 +385,7 @@ class SliderRibbonTest(unittest.TestCase):
         show.stop()
 
     def test_the_real_timer_advances_frames(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.set_settings(SlideshowSettings(speed=10))
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
@@ -397,7 +397,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_fast_play_still_redraws_while_steps_keep_arriving(self) -> None:
         """The redraw timer must be a throttle while playing: a restarting debounce
         never fired at 5x+ (measured: 4 of 52 steps drawn)."""
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         shown: list[float] = []
         self.panel.image_rendered.connect(lambda _img, _cube, wl: shown.append(wl))
         show.set_settings(SlideshowSettings(speed=10, repeat=True))  # 50 ms steps
@@ -423,7 +423,7 @@ class SliderRibbonTest(unittest.TestCase):
         renderer._load_plane = slow
         shown: list[float] = []
         self.panel.image_rendered.connect(lambda _img, _cube, wl: shown.append(wl))
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.set_settings(SlideshowSettings(speed=10, repeat=True))
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
@@ -441,7 +441,7 @@ class SliderRibbonTest(unittest.TestCase):
         renderer = self.panel._renderer
         original = renderer.prefetch
         renderer.prefetch = lambda keys, **kw: (calls.append((list(keys), kw)), original(keys, **kw))[1]
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         self.assertEqual(show.upcoming_frames(3), [])  # not playing: nothing
@@ -464,8 +464,8 @@ class SliderRibbonTest(unittest.TestCase):
         from lspr_imaging_app.panels.image.roi_overlay import SAMPLE_WIDTH, SAMPLE_WIDTH_FAST
 
         circles = self.panel._roi_overlay.sample_circles
-        settings_panel = self.panel._slider_ribbon._settings_panel
-        show = self.panel._slideshow
+        settings_panel = self.panel.navigation.slider_ribbon._settings_panel
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         self.assertFalse(show.settings().thin_roi_outline)  # off by default: the look does not change unasked
@@ -485,7 +485,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_play_announces_itself_to_the_other_panels(self) -> None:
         playing_events = []
         self.panel.playback_changed.connect(playing_events.append)
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         show.play()
@@ -494,12 +494,12 @@ class SliderRibbonTest(unittest.TestCase):
 
     def test_there_is_no_calm_histogram_option_any_more(self) -> None:
         """Removed 2026-12-17: the Histogram keeps up with Play by itself (update when ready)."""
-        settings_panel = self.panel._slider_ribbon._settings_panel
+        settings_panel = self.panel.navigation.slider_ribbon._settings_panel
         self.assertFalse(hasattr(settings_panel, "_calm_histogram"))
-        self.assertFalse(hasattr(show_settings := self.panel._slideshow.settings(), "calm_histogram"), show_settings)
+        self.assertFalse(hasattr(show_settings := self.panel.navigation.slideshow.settings(), "calm_histogram"), show_settings)
 
     def test_play_waits_for_the_previous_frame_to_be_shown(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         show.play()
@@ -515,7 +515,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_steps_keep_a_fixed_rate_even_when_a_step_itself_takes_time(self) -> None:
         """The next step is due one interval after the previous one BEGAN: a 40 ms step with a 100 ms
         interval re-arms the timer for ~60 ms, not 100 ms (which made every cycle step cost + interval)."""
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.interval_seconds = lambda: 0.100
         slow = self.selection.set_wavelength
 
@@ -535,7 +535,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertEqual(show._timer.timerType(), Qt.TimerType.PreciseTimer)
 
     def test_pipelined_play_steps_inside_the_display_call_and_submits_the_render_request_at_once(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         renderer = self.panel._renderer
         submitted = []
         original = renderer.submit
@@ -577,7 +577,7 @@ class SliderRibbonTest(unittest.TestCase):
         the canvas's own repaint; the canvas's normal mode and a repaint come back when Play stops."""
         from PyQt6.QtWidgets import QGraphicsView
 
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         view = self.panel._view
         events: list[str] = []
         viewport = view.viewport()
@@ -604,7 +604,7 @@ class SliderRibbonTest(unittest.TestCase):
 
     def test_a_frame_arriving_just_before_the_next_step_is_shown_with_that_step(self) -> None:
         """2026-11-11: shown at once, the image and the step's widgets reached the screen in two window repaints."""
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         _pump(0.3)
@@ -625,7 +625,7 @@ class SliderRibbonTest(unittest.TestCase):
         _pump(0.2)
 
     def test_a_frame_far_from_the_next_step_is_shown_at_once_and_stop_drops_a_held_one(self) -> None:
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         _pump(0.3)
@@ -647,7 +647,7 @@ class SliderRibbonTest(unittest.TestCase):
 
         from lspr_imaging_app.panels.image.render import RenderResult
 
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         renderer = self.panel._renderer
         requests = []
         original = renderer.submit
@@ -682,7 +682,7 @@ class SliderRibbonTest(unittest.TestCase):
             return original(cube, wavelength)
 
         renderer._load_plane = slow
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.set_settings(SlideshowSettings(speed=10, repeat=True))
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
@@ -770,7 +770,7 @@ class SliderRibbonTest(unittest.TestCase):
             self.selection.set_cube(0)
             self.selection.set_wavelength(500.0)
             _pump(0.5)
-            show = self.panel._slideshow
+            show = self.panel.navigation.slideshow
             show.set_settings(SlideshowSettings(speed=10, repeat=True))
             show.play()
             _pump(1.2)
@@ -798,7 +798,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_playing_reports_stats_to_the_status_bar_and_a_summary_at_the_end(self) -> None:
         messages: list[str] = []
         self.panel.tool_status_changed.connect(messages.append)
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.set_settings(SlideshowSettings(speed=10, repeat=True))
         show.play()
         _pump(1.4)
@@ -810,12 +810,12 @@ class SliderRibbonTest(unittest.TestCase):
         self.roles.set_wavelength_ignored(550.0, True)
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
-        self.panel._slideshow.play()
-        self.panel._slideshow._advance()
+        self.panel.navigation.slideshow.play()
+        self.panel.navigation.slideshow._advance()
         self.assertEqual(self.selection.current_wavelength(), 600.0)
 
     def test_skip_icons_decide_whether_ignored_and_dark_frames_are_shown(self) -> None:
-        show, panel = self.panel._slideshow, self.panel._slider_ribbon._settings_panel
+        show, panel = self.panel.navigation.slideshow, self.panel.navigation.slider_ribbon._settings_panel
         self.roles.set_wavelength_ignored(550.0, True)
         self.roles.set_dark(600.0)
 
@@ -848,7 +848,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.panel._renderer.submit = lambda request: (requests.append(request), submit(request))[1]
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.play()
         show._advance()
         _pump()
@@ -867,7 +867,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.panel._renderer.submit = lambda request: (requests.append(request), submit(request))[1]
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         show.play()
         show._advance()
         _pump()
@@ -882,30 +882,30 @@ class SliderRibbonTest(unittest.TestCase):
         """The status bar's "of N fps" was set when Play started and stayed there after a speed click."""
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
-        show = self.panel._slideshow
+        show = self.panel.navigation.slideshow
         stats = self.panel._playback_stats
         show.play()
         self.assertTrue(stats.active)
         before = stats._target_interval_s
         self.assertAlmostEqual(before, show.interval_seconds())
-        self.panel._slider_ribbon._speed_button.click()  # next speed
+        self.panel.navigation.slider_ribbon._speed_button.click()  # next speed
         self.assertAlmostEqual(stats._target_interval_s, show.interval_seconds())
         self.assertLess(stats._target_interval_s, before)
         show.stop()
 
     def test_play_button_toggles_and_shows_pause(self) -> None:
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         self.selection.set_cube(0)
         self.selection.set_wavelength(500.0)
         ribbon._play.click()
-        self.assertTrue(self.panel._slideshow.is_playing())
+        self.assertTrue(self.panel.navigation.slideshow.is_playing())
         self.assertIn("Pause", ribbon._play.toolTip())
         ribbon._play.click()
-        self.assertFalse(self.panel._slideshow.is_playing())
+        self.assertFalse(self.panel.navigation.slideshow.is_playing())
         self.assertIn("Play", ribbon._play.toolTip())
 
     def test_ribbon_and_pop_out_changes_reach_the_controller_and_the_store(self) -> None:
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         panel = ribbon._settings_panel
         modes = ribbon._mode_button._actions
         saved: list[SlideshowSettings] = []
@@ -914,7 +914,7 @@ class SliderRibbonTest(unittest.TestCase):
             ribbon._speed_button.click()  # 1x, 2x, 5x, 10x
         modes[MODE_ONE_WAVELENGTH].trigger()
         panel._repeat.click()  # the pop-out works on its own copy of the settings: it must not undo the speed or the mode
-        settings = self.panel._slideshow.settings()
+        settings = self.panel.navigation.slideshow.settings()
         self.assertEqual((settings.speed, settings.mode, settings.repeat), (10, MODE_ONE_WAVELENGTH, True))
         self.assertEqual(saved[-1], settings)
         self.assertEqual(ribbon._speed_button.text(), "10x")
@@ -923,18 +923,18 @@ class SliderRibbonTest(unittest.TestCase):
         modes[MODE_ALL].trigger()
         self.assertTrue(panel._end_cube.isEnabled())  # the pop-out follows the mode chosen on the ribbon
         panel._end_cube.click()
-        self.assertEqual(self.panel._slideshow.settings().end, END_CUBE)
-        self.assertEqual(self.panel._slideshow.settings().speed, 10)
+        self.assertEqual(self.panel.navigation.slideshow.settings().end, END_CUBE)
+        self.assertEqual(self.panel.navigation.slideshow.settings().speed, 10)
 
     def test_speed_text_goes_round_on_a_click_and_stops_at_both_ends_on_the_wheel(self) -> None:
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         button = ribbon._speed_button
         shown = [button.text()]
         for _ in range(6):
             button.click()
             shown.append(button.text())
         self.assertEqual(shown, ["1x", "2x", "5x", "10x", "20x", "1x", "2x"])  # from the fastest back to 1x
-        self.assertEqual(self.panel._slideshow.settings().speed, 2)
+        self.assertEqual(self.panel.navigation.slideshow.settings().speed, 2)
 
         def wheel(delta: int) -> None:
             event = QWheelEvent(
@@ -955,10 +955,10 @@ class SliderRibbonTest(unittest.TestCase):
         wheel(-120 * 10)
         self.assertEqual(button.text(), "1x")  # stops at the lowest
         wheel(-120)
-        self.assertEqual((button.text(), self.panel._slideshow.settings().speed), ("1x", 1))
+        self.assertEqual((button.text(), self.panel.navigation.slideshow.settings().speed), ("1x", 1))
 
     def test_mode_menu_has_the_five_modes_and_each_icon_wears_the_colour_of_what_it_steps_through(self) -> None:
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         button = ribbon._mode_button
         self.assertEqual(
             [mode for mode, _label, _description in MODES],
@@ -968,14 +968,14 @@ class SliderRibbonTest(unittest.TestCase):
         for mode in (MODE_ONE_WAVELENGTH, MODE_ALL, MODE_ROI_STATES, MODE_MASK_STATES, MODE_EVENTS):
             button._actions[mode].trigger()
             self.assertEqual(ribbon.settings().mode, mode)
-            self.assertEqual(self.panel._slideshow.settings().mode, mode)
+            self.assertEqual(self.panel.navigation.slideshow.settings().mode, mode)
             self.assertEqual(sum(action.isChecked() for action in button._actions.values()), 1)
             self.assertFalse(button.icon().isNull())
         # The colours are the sliders' and rows' own: one definition for both.
-        self.assertEqual(cube_color(), self.panel._cube_slider._accent_color)
-        self.assertEqual(wavelength_color(), self.panel._wavelength_slider._accent_color)
-        self.assertEqual(MASK_COLOR, self.panel._mask_rows.cube_strip._color)
-        self.assertEqual(EVENT_COLOR, self.panel._mask_rows.cube_strip._event_color)
+        self.assertEqual(cube_color(), self.panel.navigation.cube_slider._accent_color)
+        self.assertEqual(wavelength_color(), self.panel.navigation.wavelength_slider._accent_color)
+        self.assertEqual(MASK_COLOR, self.panel.navigation.mask_rows.cube_strip._color)
+        self.assertEqual(EVENT_COLOR, self.panel.navigation.mask_rows.cube_strip._event_color)
         for mode in (MODE_ONE_WAVELENGTH, MODE_ALL, MODE_ROI_STATES, MODE_MASK_STATES, MODE_EVENTS):
             self.assertFalse(mode_icon(mode).pixmap(16, 16).isNull())
 
@@ -986,7 +986,7 @@ class SliderRibbonTest(unittest.TestCase):
         store.set("image/slideshow_speed", 5)
         store.set("image/slideshow_mode", "events")
         self.panel._restore_slideshow_settings(store)
-        ribbon = self.panel._slider_ribbon
+        ribbon = self.panel.navigation.slider_ribbon
         self.assertEqual((ribbon._speed_button.text(), ribbon._mode_button.mode()), ("5x", MODE_EVENTS))
         self.assertTrue(ribbon._mode_button._actions[MODE_EVENTS].isChecked())
 
@@ -1001,13 +1001,13 @@ class SliderRibbonTest(unittest.TestCase):
         store.set("image/slideshow_thin_roi_outline", True)
         self.panel._restore_slideshow_settings(store)
         self.assertEqual(
-            self.panel._slideshow.settings(),
+            self.panel.navigation.slideshow.settings(),
             SlideshowSettings(speed=5, mode="one_wavelength", repeat=True, end=END_CUBE, thin_roi_outline=True),
         )
-        self.assertEqual(self.panel._slider_ribbon.settings(), self.panel._slideshow.settings())
+        self.assertEqual(self.panel.navigation.slider_ribbon.settings(), self.panel.navigation.slideshow.settings())
         store.set("image/slideshow_speed", 7)  # not a speed: a hand-edited file falls back to the defaults
         self.panel._restore_slideshow_settings(store)
-        self.assertEqual(self.panel._slideshow.settings(), SlideshowSettings())
+        self.assertEqual(self.panel.navigation.slideshow.settings(), SlideshowSettings())
 
     # -- slider colours and marks (2026-10-15) -----------------------------------
 
@@ -1015,20 +1015,20 @@ class SliderRibbonTest(unittest.TestCase):
         from lspr_ui import get_active_theme
 
         self.reference.set_manual_frame(1, 600.0)
-        cube_slider, wavelength_slider = self.panel._cube_slider, self.panel._wavelength_slider
+        cube_slider, wavelength_slider = self.panel.navigation.cube_slider, self.panel.navigation.wavelength_slider
         self.assertEqual(cube_slider._reference_tick_color, wavelength_slider._reference_tick_color)
         self.assertEqual(cube_slider._reference_tick_color, get_active_theme().accent_green)
 
     def test_dark_tick_marks_the_dark_wavelength_on_the_wavelength_slider_only(self) -> None:
         from lspr_ui import get_active_theme
 
-        wavelength_slider = self.panel._wavelength_slider
+        wavelength_slider = self.panel.navigation.wavelength_slider
         self.assertIsNone(wavelength_slider._dark_tick_index)  # no dark chosen
         self.tools._dark_pick.click()  # 550 nm, the second wavelength of cube 0
         self.assertEqual(self.roles.dark_wavelength(), 550.0)
         self.assertEqual(wavelength_slider._dark_tick_index, 1)
         self.assertEqual(wavelength_slider._dark_tick_color, get_active_theme().accent_purple)
-        self.assertIsNone(self.panel._cube_slider._dark_tick_index)
+        self.assertIsNone(self.panel.navigation.cube_slider._dark_tick_index)
         self.selection.set_wavelength(600.0)  # the tick is the dark's own, not the viewed frame's
         self.assertEqual(wavelength_slider._dark_tick_index, 1)
         self.tools._dark_clear.click()
@@ -1041,21 +1041,21 @@ class SliderRibbonTest(unittest.TestCase):
 
         self.reference.set_manual_frame(1, 600.0)
         self.tools._dark_pick.click()
-        colors = self.panel._slider_ribbon.slider_colors
+        colors = self.panel.navigation.slider_ribbon.slider_colors
         colors.popup("dark").hue_slider.setValue(120)  # the user drags the hue slider
-        self.assertEqual(self.panel._wavelength_slider._dark_tick_color, color_for_hue(120))
+        self.assertEqual(self.panel.navigation.wavelength_slider._dark_tick_color, color_for_hue(120))
         colors.popup("reference").hue_slider.setValue(30)
-        self.assertEqual(self.panel._cube_slider._reference_tick_color, color_for_hue(30))
-        self.assertEqual(self.panel._wavelength_slider._reference_tick_color, color_for_hue(30))
+        self.assertEqual(self.panel.navigation.cube_slider._reference_tick_color, color_for_hue(30))
+        self.assertEqual(self.panel.navigation.wavelength_slider._reference_tick_color, color_for_hue(30))
         self.assertIn("Dark", colors.button("dark").toolTip())  # hovering names what the swatch colours
         colors.popup("dark").reset_button.click()
-        self.assertEqual(self.panel._wavelength_slider._dark_tick_color, get_active_theme().accent_purple)
-        self.assertEqual(self.panel._cube_slider._reference_tick_color, color_for_hue(30))  # the others stay
+        self.assertEqual(self.panel.navigation.wavelength_slider._dark_tick_color, get_active_theme().accent_purple)
+        self.assertEqual(self.panel.navigation.cube_slider._reference_tick_color, color_for_hue(30))  # the others stay
 
     def test_an_ignored_cube_marks_its_tick_on_the_cube_slider_only(self) -> None:
         from lspr_ui import get_active_theme
 
-        cube_slider, wavelength_slider = self.panel._cube_slider, self.panel._wavelength_slider
+        cube_slider, wavelength_slider = self.panel.navigation.cube_slider, self.panel.navigation.wavelength_slider
         self.assertEqual(cube_slider._ignored_tick_indices, frozenset())
         self.tools._ignore_cube.click()  # cube 0 is viewed
         self.assertEqual(cube_slider._ignored_tick_indices, frozenset({0}))
@@ -1067,7 +1067,7 @@ class SliderRibbonTest(unittest.TestCase):
         self.assertEqual(cube_slider._ignored_tick_indices, frozenset())
 
     def test_an_ignored_wavelength_marks_its_tick_on_the_wavelength_slider_only(self) -> None:
-        cube_slider, wavelength_slider = self.panel._cube_slider, self.panel._wavelength_slider
+        cube_slider, wavelength_slider = self.panel.navigation.cube_slider, self.panel.navigation.wavelength_slider
         self.tools._ignore_wl.click()  # 550 nm: the second wavelength of every cube here
         self.assertEqual(wavelength_slider._ignored_tick_indices, frozenset({1}))
         self.assertEqual(cube_slider._ignored_tick_indices, frozenset())
@@ -1097,20 +1097,20 @@ class SliderRibbonTest(unittest.TestCase):
     def test_the_ignored_colour_is_one_of_the_slider_colours(self) -> None:
         self.tools._ignore_cube.click()
         self.tools._ignore_wl.click()
-        self.panel._slider_ribbon.slider_colors.color_changed.emit("ignored", "#112233")
-        self.assertEqual(self.panel._cube_slider._ignored_tick_color, "#112233")
-        self.assertEqual(self.panel._wavelength_slider._ignored_tick_color, "#112233")
-        self.panel._slider_ribbon.slider_colors.color_changed.emit("ignored", None)
-        self.assertNotEqual(self.panel._cube_slider._ignored_tick_color, "#112233")
+        self.panel.navigation.slider_ribbon.slider_colors.color_changed.emit("ignored", "#112233")
+        self.assertEqual(self.panel.navigation.cube_slider._ignored_tick_color, "#112233")
+        self.assertEqual(self.panel.navigation.wavelength_slider._ignored_tick_color, "#112233")
+        self.panel.navigation.slider_ribbon.slider_colors.color_changed.emit("ignored", None)
+        self.assertNotEqual(self.panel.navigation.cube_slider._ignored_tick_color, "#112233")
 
     def test_slider_colours_are_remembered(self) -> None:
         from lspr_imaging_app.panels.ui_state import UiStateStore
 
         store = UiStateStore()
         self.panel.restore_ui_state(store)
-        self.panel._slider_ribbon.slider_colors.color_changed.emit("ignored", "#112233")
+        self.panel.navigation.slider_ribbon.slider_colors.color_changed.emit("ignored", "#112233")
         self.assertEqual(store.get("image/slider_color_ignored"), "#112233")
-        self.panel._slider_ribbon.slider_colors.color_changed.emit("ignored", None)  # reset
+        self.panel.navigation.slider_ribbon.slider_colors.color_changed.emit("ignored", None)  # reset
         self.assertIsNone(store.get("image/slider_color_ignored"))
 
         store.set("image/slider_color_ignored", "#445566")
@@ -1120,7 +1120,7 @@ class SliderRibbonTest(unittest.TestCase):
         store.set("image/slider_color_dark", 7)  # not a colour: a hand-edited file falls back to the default
         store.set("image/slider_color_reference", "not a colour")
         self.panel._restore_slider_colors(store)
-        colors = self.panel._slider_colors
+        colors = self.panel.navigation.slider_colors
         self.assertEqual(colors.color("ignored"), "#445566")
         self.assertIsNone(colors.override("dark"))
         self.assertIsNone(colors.override("reference"))
