@@ -307,6 +307,16 @@ class ControllerIntervalTest(unittest.TestCase):
             show.set_settings(SlideshowSettings(mode=mode))
             self.assertAlmostEqual(show.interval_seconds(), 0.5, msg=mode)
 
+    def test_fps_timing_is_one_over_fps_in_every_mode_whatever_the_dataset_timing(self) -> None:
+        from lspr_imaging_app.panels.image.slideshow import FPS_CHOICES, TIMING_FPS
+
+        for dataset in (_Dataset(frame_s=0.2, sweep_s=3.0), _Dataset(frame_s=None, sweep_s=None)):
+            show = SlideshowController(dataset, _Selection(), None)
+            for mode in (MODE_ALL, MODE_ONE_WAVELENGTH, MODE_ROI_STATES, MODE_MASK_STATES, MODE_EVENTS):
+                for fps in FPS_CHOICES:
+                    show.set_settings(SlideshowSettings(mode=mode, timing=TIMING_FPS, fps=fps, speed=20))  # speed is not looked at
+                    self.assertAlmostEqual(show.interval_seconds(), 1.0 / fps, msg=(mode, fps))
+
 
 class PlayRefusedTest(unittest.TestCase):
     """Play with nothing to show stays Paused and says why (the panel puts it in the status bar), never silently (2026-12-17)."""

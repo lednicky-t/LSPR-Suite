@@ -957,6 +957,36 @@ class SliderRibbonTest(unittest.TestCase):
         wheel(-120)
         self.assertEqual((button.text(), self.panel.navigation.slideshow.settings().speed), ("1x", 1))
 
+    def test_speed_menu_switches_between_measurement_time_and_fps_and_the_pop_out_follows(self) -> None:
+        from lspr_imaging_app.panels.image.slideshow import TIMING_FPS, TIMING_MEASUREMENT
+
+        ribbon = self.panel.navigation.slider_ribbon
+        button = ribbon._speed_button
+        show = self.panel.navigation.slideshow
+        pop_out = ribbon._settings_panel
+        self.assertEqual(
+            [action.text() for action in button._menu.actions() if not action.isSeparator()],
+            ["1x", "2x", "5x", "10x", "20x", "5 fps", "10 fps", "20 fps", "30 fps", "40 fps"],
+        )
+        self.assertTrue(all(not action.icon().isNull() for action in button._actions.values()))
+        button.click()  # 2x
+        button._actions[(TIMING_FPS, 30)].trigger()
+        settings = show.settings()
+        self.assertEqual((settings.timing, settings.fps, settings.speed), (TIMING_FPS, 30, 2))  # the multiplier is kept
+        self.assertEqual(button.text(), "30 fps")
+        self.assertAlmostEqual(show.interval_seconds(), 1 / 30)
+        self.assertTrue(pop_out._timing_fps.isChecked() and not pop_out._timing_measurement.isChecked())
+        self.assertEqual(sum(action.isChecked() for action in button._actions.values()), 1)
+        button.click()  # a click steps through the fps list, from the fastest back to the slowest
+        self.assertEqual(button.text(), "40 fps")
+        button.click()
+        self.assertEqual((button.text(), show.settings().fps), ("5 fps", 5))
+        pop_out._timing_measurement.click()  # the pop-out switches back; the ribbon shows the kept multiplier
+        self.assertEqual((show.settings().timing, button.text()), (TIMING_MEASUREMENT, "2x"))
+        self.assertTrue(button._actions[(TIMING_MEASUREMENT, 2)].isChecked())
+        pop_out._timing_fps.click()
+        self.assertEqual(button.text(), "5 fps")
+
     def test_mode_menu_has_the_five_modes_and_each_icon_wears_the_colour_of_what_it_steps_through(self) -> None:
         ribbon = self.panel.navigation.slider_ribbon
         button = ribbon._mode_button
@@ -1005,6 +1035,16 @@ class SliderRibbonTest(unittest.TestCase):
             SlideshowSettings(speed=5, mode="one_wavelength", repeat=True, end=END_CUBE, thin_roi_outline=True),
         )
         self.assertEqual(self.panel.navigation.slider_ribbon.settings(), self.panel.navigation.slideshow.settings())
+        store.set("image/slideshow_timing", "fps")
+        store.set("image/slideshow_fps", 30)
+        self.panel._restore_slideshow_settings(store)
+        restored = self.panel.navigation.slideshow.settings()
+        self.assertEqual((restored.timing, restored.fps, restored.speed), ("fps", 30, 5))
+        self.assertEqual(self.panel.navigation.slider_ribbon._speed_button.text(), "30 fps")
+        store.set("image/slideshow_fps", 25)  # not an fps choice: a hand-edited file falls back to the defaults
+        self.panel._restore_slideshow_settings(store)
+        self.assertEqual(self.panel.navigation.slideshow.settings(), SlideshowSettings())
+        store.set("image/slideshow_fps", 10)
         store.set("image/slideshow_speed", 7)  # not a speed: a hand-edited file falls back to the defaults
         self.panel._restore_slideshow_settings(store)
         self.assertEqual(self.panel.navigation.slideshow.settings(), SlideshowSettings())
