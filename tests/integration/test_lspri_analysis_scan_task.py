@@ -219,9 +219,12 @@ class ScanTaskTests(unittest.TestCase):
         self.assertEqual(self.finished[0][1], "completed")
         self.assertIn("saved to scan.h5", self.finished[0][2])
         stored = scan_store.read_scan(path)
-        arrays = self.results[0][1]
-        self.assertTrue(np.array_equal(stored.values["mean"], arrays.values["mean"], equal_nan=True))
-        self.assertTrue(np.array_equal(stored.n_nominal, arrays.n_nominal))
+        self.assertIsNone(self.results[0][1])  # a run that saves keeps no whole-run arrays: the file is the result
+        expected = self._expected()
+        self.assertTrue(np.array_equal(stored.values["mean"], expected.values["mean"], equal_nan=True))
+        self.assertTrue(np.array_equal(stored.std, expected.std, equal_nan=True))
+        self.assertTrue(np.array_equal(stored.n_nominal, expected.n_nominal))
+        self.assertTrue(np.array_equal(stored.n_masked, expected.n_masked))
         self.assertTrue(stored.computed().all())
         self.assertEqual(stored.attrs["dataset"], "unit")
         self.assertEqual(stored.wavelength_nm, (500.0, 510.0))
@@ -430,9 +433,9 @@ class ScanTaskTests(unittest.TestCase):
         written: list[int] = []
         first_written = threading.Event()
 
-        def write_then_cancel(store, plan, arrays, items):
-            real_write(store, plan, arrays, items)
-            written.extend(item[0] for item in items)
+        def write_then_cancel(store, plan, items):
+            real_write(store, plan, items)
+            written.extend(item[0].cube_pos for item in items)
             self.task.cancel()
             first_written.set()
 
@@ -446,6 +449,16 @@ class ScanTaskTests(unittest.TestCase):
 
         with mock.patch.object(scan_store.ScanStore, "write_batch", write_then_cancel), mock.patch.object(scan_task_module, "scan_cubes", gated):
             yield written
+
+    def test_a_run_that_saves_never_builds_whole_run_arrays(self) -> None:
+        """Memory: with a file, each cube goes to the writer and is dropped; the [cube, roi, wavelength, side] arrays of the whole run
+        (~16 GB for 3,754 ROIs x 2,921 cubes) are never made."""
+        path = self._store_path()
+        with mock.patch.object(scan_task_module, "new_arrays", side_effect=AssertionError("whole-run arrays built")):
+            self._run(store_path=path, processes=1)
+        self.assertEqual(self.failed, [])
+        self.assertEqual(self.finished[0][1], "completed")
+        self.assertTrue(scan_store.read_scan(path).computed().all())
 
     def test_a_cancelled_run_keeps_the_finished_cubes_and_the_next_run_finishes_the_rest(self) -> None:
         path = self._store_path()

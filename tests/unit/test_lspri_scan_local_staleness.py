@@ -10,6 +10,7 @@ No Qt; the only files are a scan file in a temporary folder.
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 import tempfile
 import threading
@@ -449,7 +450,7 @@ class SubsetPlacementAndWritingTests(unittest.TestCase):
         arrays = new_arrays(self.plan)
         for pos in range(len(self.plan.jobs)):
             place(arrays, self.plan, self._result(pos, None, 1.0))
-            store.write_cube(self.plan, arrays, pos, self.hashes[pos])
+            store.write_cube(self.plan, arrays.cube(pos), self.hashes[pos])
         return store
 
     def test_write_cells_changes_the_given_rows_of_one_cube_and_nothing_else(self) -> None:
@@ -458,7 +459,7 @@ class SubsetPlacementAndWritingTests(unittest.TestCase):
         arrays = new_arrays(self.plan)
         place(arrays, self.plan, self._result(1, (2,), 5.0))
         new_hashes = self.hashes[1] ^ np.uint64(0xFFFF)  # different from the stored ones, and never 0
-        store.write_cells(self.plan, arrays, 1, (2,), new_hashes)
+        store.write_cells(self.plan, arrays.cube(1), (2,), new_hashes)
         after = scan_store.read_scan(self.path)
         row = self.plan.cube_indices[1]
         mean_before, mean_after = before.values["mean"], after.values["mean"]
@@ -477,13 +478,16 @@ class SubsetPlacementAndWritingTests(unittest.TestCase):
         arrays = new_arrays(self.plan)
         place(arrays, self.plan, self._result(0, (1, 2), 5.0))
 
-        class _Broken:
+        class _Broken:  # fails as soon as the writer reads it (indexing, or as a whole)
             def __getitem__(self, key):
                 raise OSError("disk full")
 
-        arrays.n_masked = _Broken()  # the last array written before the hashes
+            def __array__(self, *args, **kwargs):
+                raise OSError("disk full")
+
+        numbers = dataclasses.replace(arrays.cube(0), n_masked=_Broken())  # the last array written before the hashes
         with self.assertRaises(OSError):
-            store.write_cells(self.plan, arrays, 0, (1, 2), self.hashes[0])
+            store.write_cells(self.plan, numbers, (1, 2), self.hashes[0])
         after = scan_store.read_scan(self.path)
         row = self.plan.cube_indices[0]
         self.assertEqual(after.cell_hash[row].tolist()[1:3], [0, 0])  # never a current hash on half-written values
@@ -524,7 +528,7 @@ class WriteBatchAndWriterTests(unittest.TestCase):
         written as slabs (2026-10-28), and the cubes between the runs must not be touched."""
         store = self._store("a")
         for pos in range(5):
-            store.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
+            store.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
         before = scan_store.read_scan(store.path)
         fresh = new_arrays(self.plan)
         rng = np.random.default_rng(9)
@@ -535,7 +539,7 @@ class WriteBatchAndWriterTests(unittest.TestCase):
             ))
         new_hash = self.hashes ^ np.uint64(5)
         items = [(3, None, new_hash[3]), (0, (1,), new_hash[0]), (1, (0, 2), new_hash[1])]  # not in file order; cubes 2 and 4 are gaps
-        store.write_batch(self.plan, fresh, items)
+        store.write_batch(self.plan, [(fresh.cube(pos), idx, h) for pos, idx, h in items])
         after = scan_store.read_scan(store.path)
 
         def expect(old, new):
@@ -572,7 +576,7 @@ class WriteBatchAndWriterTests(unittest.TestCase):
 
         store = self._store("a")
         for pos in range(5):
-            store.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
+            store.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
         written: list[tuple[str, object]] = []
         original = h5py.Dataset.__setitem__
 
@@ -581,7 +585,7 @@ class WriteBatchAndWriterTests(unittest.TestCase):
             return original(dataset, key, value)
 
         with mock.patch.object(h5py.Dataset, "__setitem__", spy):
-            store.write_batch(self.plan, self.arrays, [(0, None, self.hashes[0]), (1, (1,), self.hashes[1]), (3, None, self.hashes[3])])
+            store.write_batch(self.plan, [(self.arrays.cube(0), None, self.hashes[0]), (self.arrays.cube(1), (1,), self.hashes[1]), (self.arrays.cube(3), None, self.hashes[3])])
         rows_written = set()
         for name, key in written:
             if not name.startswith(("/processed/scan", "/state", "/axes/acquired")):
@@ -594,37 +598,38 @@ class WriteBatchAndWriterTests(unittest.TestCase):
     def test_a_batch_writes_the_same_file_as_the_cubes_one_by_one_whole_and_partial(self) -> None:
         one_by_one, batched = self._store("a"), self._store("b")
         for pos in (0, 1, 2, 3):
-            one_by_one.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
-            batched.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
+            one_by_one.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
+            batched.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
         fresh = self.hashes ^ np.uint64(0xABCD)  # a later refresh of some ROIs of cubes 1 and 3, and a whole cube 4
-        one_by_one.write_cells(self.plan, self.arrays, 1, (0, 2), fresh[1])
-        one_by_one.write_cells(self.plan, self.arrays, 3, (3,), fresh[3])
-        one_by_one.write_cube(self.plan, self.arrays, 4, fresh[4])
-        batched.write_batch(self.plan, self.arrays, [(1, (0, 2), fresh[1]), (3, (3,), fresh[3]), (4, None, fresh[4])])
+        one_by_one.write_cells(self.plan, self.arrays.cube(1), (0, 2), fresh[1])
+        one_by_one.write_cells(self.plan, self.arrays.cube(3), (3,), fresh[3])
+        one_by_one.write_cube(self.plan, self.arrays.cube(4), fresh[4])
+        batched.write_batch(self.plan, [(self.arrays.cube(1), (0, 2), fresh[1]), (self.arrays.cube(3), (3,), fresh[3]), (self.arrays.cube(4), None, fresh[4])])
         self._same_file(one_by_one, batched)
 
     def test_a_cube_twice_in_one_batch_is_refused(self) -> None:
         store = self._store("a")
         with self.assertRaises(ValueError):
-            store.write_batch(self.plan, self.arrays, [(1, None, self.hashes[1]), (1, (0,), self.hashes[1])])
-        store.write_batch(self.plan, self.arrays, [])  # nothing to do is fine
+            store.write_batch(self.plan, [(self.arrays.cube(1), None, self.hashes[1]), (self.arrays.cube(1), (0,), self.hashes[1])])
+        store.write_batch(self.plan, [])  # nothing to do is fine
 
     def test_a_failure_half_way_through_a_batch_leaves_every_cube_of_it_marked_not_computed(self) -> None:
         store = self._store("a")
         for pos in range(5):
-            store.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
+            store.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
 
-        class _Broken:
+        class _Broken:  # fails as soon as the writer reads it (indexing, or as a whole)
             def __getitem__(self, key):
                 raise OSError("disk full")
 
-        saved = self.arrays.n_masked
-        self.arrays.n_masked = _Broken()
-        try:
-            with self.assertRaises(OSError):
-                store.write_batch(self.plan, self.arrays, [(0, None, self.hashes[0] ^ np.uint64(1)), (2, (1,), self.hashes[2] ^ np.uint64(1))])
-        finally:
-            self.arrays.n_masked = saved
+            def __array__(self, *args, **kwargs):
+                raise OSError("disk full")
+
+        def broken(pos: int):
+            return dataclasses.replace(self.arrays.cube(pos), n_masked=_Broken())
+
+        with self.assertRaises(OSError):
+            store.write_batch(self.plan, [(broken(0), None, self.hashes[0] ^ np.uint64(1)), (broken(2), (1,), self.hashes[2] ^ np.uint64(1))])
         stored = scan_store.read_scan(store.path)
         self.assertTrue((stored.cell_hash[0] == 0).all())  # the whole cube 0 and only ROI 1 of cube 2 are marked "never computed"
         self.assertEqual(stored.cell_hash[2].tolist()[1], 0)
@@ -634,10 +639,10 @@ class WriteBatchAndWriterTests(unittest.TestCase):
     def test_the_writer_writes_everything_submitted_and_the_file_equals_a_direct_write(self) -> None:
         direct, threaded = self._store("direct"), self._store("threaded")
         for pos in range(5):
-            direct.write_cube(self.plan, self.arrays, pos, self.hashes[pos])
-        writer = ScanWriter(threaded, self.plan, self.arrays)
+            direct.write_cube(self.plan, self.arrays.cube(pos), self.hashes[pos])
+        writer = ScanWriter(threaded, self.plan)
         for pos in range(5):
-            writer.submit(pos, None, self.hashes[pos])
+            writer.submit(self.arrays.cube(pos), None, self.hashes[pos])
         writer.finish()
         self.assertEqual((writer.cubes, writer.error), (5, None))
         self.assertGreaterEqual(writer.batches, 1)
@@ -650,19 +655,19 @@ class WriteBatchAndWriterTests(unittest.TestCase):
         sizes: list[int] = []
         entered, release = threading.Event(), threading.Event()
 
-        def slow_first(plan, arrays, items):
+        def slow_first(plan, items):
             sizes.append(len(items))
             if len(sizes) == 1:
                 entered.set()
                 release.wait(30)
-            real(plan, arrays, items)
+            real(plan, items)
 
         with mock.patch.object(store, "write_batch", slow_first):
-            writer = ScanWriter(store, self.plan, self.arrays)
-            writer.submit(0, None, self.hashes[0])
+            writer = ScanWriter(store, self.plan)
+            writer.submit(self.arrays.cube(0), None, self.hashes[0])
             self.assertTrue(entered.wait(30))  # the first cube is being written; these three queue up behind it
             for pos in (1, 2, 3):
-                writer.submit(pos, None, self.hashes[pos])
+                writer.submit(self.arrays.cube(pos), None, self.hashes[pos])
             release.set()
             writer.finish()
         self.assertEqual(sizes, [1, 3])
@@ -672,17 +677,74 @@ class WriteBatchAndWriterTests(unittest.TestCase):
     def test_a_writer_error_is_raised_to_the_collector_by_the_next_submit_and_by_finish(self) -> None:
         store = self._store("a")
         with mock.patch.object(store, "write_batch", side_effect=OSError("disk full")):
-            writer = ScanWriter(store, self.plan, self.arrays)
-            writer.submit(0, None, self.hashes[0])
+            writer = ScanWriter(store, self.plan)
+            writer.submit(self.arrays.cube(0), None, self.hashes[0])
             writer._thread.join(30)  # the writer has failed and stopped
             self.assertIsInstance(writer.error, OSError)
             with self.assertRaises(OSError):
-                writer.submit(1, None, self.hashes[1])
+                writer.submit(self.arrays.cube(1), None, self.hashes[1])
+            with self.assertRaises(OSError):
+                writer.finish()
+
+    def test_submit_waits_when_max_queued_cubes_are_waiting_so_memory_stays_bounded(self) -> None:
+        store = self._store("a")
+        real = store.write_batch
+        entered, release = threading.Event(), threading.Event()
+
+        def stuck_first(plan, items):
+            entered.set()
+            release.wait(30)
+            real(plan, items)
+
+        with mock.patch.object(ScanWriter, "MAX_QUEUED", 2), mock.patch.object(store, "write_batch", stuck_first):
+            writer = ScanWriter(store, self.plan)
+            writer.submit(self.arrays.cube(0), None, self.hashes[0])
+            self.assertTrue(entered.wait(30))  # cube 0 is being written; the queue is empty again
+            writer.submit(self.arrays.cube(1), None, self.hashes[1])
+            writer.submit(self.arrays.cube(2), None, self.hashes[2])  # the queue is full now
+            third_done = threading.Event()
+            threading.Thread(target=lambda: (writer.submit(self.arrays.cube(3), None, self.hashes[3]), third_done.set()), daemon=True).start()
+            self.assertFalse(third_done.wait(0.5))  # waits for room instead of growing the queue
+            release.set()
+            self.assertTrue(third_done.wait(30))
+            writer.finish()
+        self.assertEqual(writer.cubes, 4)
+        self.assertEqual(int(scan_store.read_scan(store.path).computed().any(axis=1).sum()), 4)
+
+    def test_a_writer_that_fails_while_the_queue_is_full_raises_instead_of_hanging(self) -> None:
+        store = self._store("a")
+        entered, release = threading.Event(), threading.Event()
+
+        def fail_after_a_while(plan, items):
+            entered.set()
+            release.wait(30)
+            raise OSError("disk full")
+
+        with mock.patch.object(ScanWriter, "MAX_QUEUED", 1), mock.patch.object(store, "write_batch", fail_after_a_while):
+            writer = ScanWriter(store, self.plan)
+            writer.submit(self.arrays.cube(0), None, self.hashes[0])
+            self.assertTrue(entered.wait(30))
+            writer.submit(self.arrays.cube(1), None, self.hashes[1])  # fills the queue
+            outcome: list[BaseException] = []
+
+            def blocked_submit() -> None:
+                try:
+                    writer.submit(self.arrays.cube(2), None, self.hashes[2])
+                except BaseException as exc:  # noqa: BLE001 - recorded for the assertion
+                    outcome.append(exc)
+
+            waiter = threading.Thread(target=blocked_submit, daemon=True)
+            waiter.start()
+            release.set()  # the writer fails; the waiting submit must see it
+            waiter.join(30)
+            self.assertFalse(waiter.is_alive())
+            self.assertEqual(len(outcome), 1)
+            self.assertIsInstance(outcome[0], OSError)
             with self.assertRaises(OSError):
                 writer.finish()
 
     def test_finish_with_nothing_submitted_just_stops_the_thread(self) -> None:
-        writer = ScanWriter(self._store("a"), self.plan, self.arrays)
+        writer = ScanWriter(self._store("a"), self.plan)
         writer.finish()
         self.assertEqual((writer.batches, writer.cubes), (0, 0))
 

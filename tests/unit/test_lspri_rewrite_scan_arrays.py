@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 
@@ -16,7 +17,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.analysis.scan import CubeResult, ScanSettings
-    from lspr_imaging_app.analysis.scan_arrays import new_arrays, place
+    from lspr_imaging_app.analysis.scan_arrays import cube_numbers, new_arrays, place
     from lspr_imaging_app.analysis.scan_jobs import ScanPlan
     from lspr_imaging_app.image_tools.background.model import BackgroundSettings
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
@@ -54,6 +55,21 @@ class PlaceTests(unittest.TestCase):
         self.assertTrue(np.all(arrays.n_masked[1][:, 1, :] == 0))
         self.assertTrue(np.all(np.isnan(arrays.values["mean"][0])))  # cube 0 not placed yet
         self.assertEqual(list(arrays.done), [False, True])
+
+    def test_cube_numbers_of_a_subset_fill_only_its_rows_and_cube_gives_views(self) -> None:
+        plan = _plan([(0, 1, 2), (0, 1, 2)])
+        result = replace(_result(0, 3, 4.0), roi_subset=(1,), values={"mean": np.full((1, 3, 2), 4.0)}, std=np.ones((1, 3, 2)),
+                         n_valid=np.full((1, 3, 2), 5), n_nominal=np.full((1, 3, 2), 6), n_masked=np.full((1, 3, 2), 2))
+        numbers = cube_numbers(plan, result)
+        self.assertEqual(numbers.values["mean"].shape, (2, 3, 2))
+        self.assertTrue(np.all(numbers.values["mean"][1] == 4.0))
+        self.assertTrue(np.all(np.isnan(numbers.values["mean"][0])))  # not computed in this run
+        self.assertTrue(np.all(numbers.n_valid[0] == 0))
+        arrays = new_arrays(plan)
+        arrays.put(numbers)
+        back = arrays.cube(0)
+        self.assertTrue(np.array_equal(back.values["mean"], numbers.values["mean"], equal_nan=True))
+        self.assertTrue(np.shares_memory(back.std, arrays.std))  # a view, no copy
 
     def test_completion_order_does_not_change_the_arrays(self) -> None:
         plan = _plan([(0, 1, 2), (0, 1, 2)])

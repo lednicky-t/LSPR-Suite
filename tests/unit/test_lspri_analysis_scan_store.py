@@ -131,7 +131,7 @@ class FileContentTests(_TempDirCase):
         arrays = _filled(plan)
         hashes = cell_hashes(plan)
         for p in range(len(plan.jobs)):
-            store.write_cube(plan, arrays, p, hashes[p])
+            store.write_cube(plan, arrays.cube(p), hashes[p])
         back = scan_store.read_scan(self.path)
         self.assertTrue(np.array_equal(back.values["mean"], arrays.values["mean"]))
         self.assertTrue(np.array_equal(back.std, arrays.std))
@@ -154,7 +154,7 @@ class FileContentTests(_TempDirCase):
         arrays = _filled(part)
         hashes = cell_hashes(plan)
         for p, cube in enumerate(part.cube_indices):
-            store.write_cube(part, arrays, p, hashes[cube])
+            store.write_cube(part, arrays.cube(p), hashes[cube])
         back = scan_store.read_scan(self.path)
         self.assertEqual(list(back.computed().any(axis=1)), [False, True, False, True])
         self.assertTrue(np.all(back.values["mean"][3] == 1.0))  # the first cube of the partial run was cube 3
@@ -203,12 +203,12 @@ class WritingIsCrashSafe(_TempDirCase):
         store.prepare(plan)
         arrays = _filled(plan)
         hashes = cell_hashes(plan)
-        store.write_cube(plan, arrays, 1, hashes[1])
+        store.write_cube(plan, arrays.cube(1), hashes[1])
         self.assertTrue(scan_store.read_scan(self.path).computed()[1].all())
         broken = _filled(plan, base=50.0)
         broken.n_nominal = broken.n_nominal[:, :2]  # the last write of the cube's data fails: 2 ROI rows instead of 3 (cannot broadcast)
         with self.assertRaises(Exception):
-            store.write_cube(plan, broken, 1, hashes[1])
+            store.write_cube(plan, broken.cube(1), hashes[1])
         back = scan_store.read_scan(self.path)
         self.assertFalse(back.computed()[1].any())  # the old hash was removed first: half-new values can never count as current
         self.assertTrue(back.computed()[[0, 2, 3]].sum() == 0)
@@ -229,7 +229,7 @@ class WritingIsCrashSafe(_TempDirCase):
 
         h5py.File.flush = spy
         try:
-            store.write_cube(plan, arrays, 0, cell_hashes(plan)[0])
+            store.write_cube(plan, arrays.cube(0), cell_hashes(plan)[0])
         finally:
             h5py.File.flush = original
         # flush 1: hash cleared; flush 2: values written, hash still 0; flush 3: hash set
@@ -244,7 +244,7 @@ class ReuseAndReplace(_TempDirCase):
         plan = app.plan()
         store = scan_store.ScanStore(self.path)
         store.prepare(plan)
-        store.write_cube(plan, _filled(plan), 2, cell_hashes(plan)[2])
+        store.write_cube(plan, _filled(plan).cube(2), cell_hashes(plan)[2])
         again = scan_store.ScanStore(self.path).prepare(plan)
         self.assertTrue(np.array_equal(again[2], cell_hashes(plan)[2]))
         self.assertTrue(np.all(again[[0, 1, 3]] == 0))
@@ -263,7 +263,7 @@ class ReuseAndReplace(_TempDirCase):
         plan = _App().plan()
         store = scan_store.ScanStore(self.path)
         store.prepare(plan)
-        store.write_cube(plan, _filled(plan), 0, cell_hashes(plan)[0])
+        store.write_cube(plan, _filled(plan).cube(0), cell_hashes(plan)[0])
         other = _App(ids=(1, 2, 3, 4)).plan()
         stored = scan_store.ScanStore(self.path).prepare(other)
         self.assertTrue(np.all(stored == 0))
@@ -276,7 +276,7 @@ class ReuseAndReplace(_TempDirCase):
         plan = _App().plan()
         store = scan_store.ScanStore(self.path)
         store.prepare(plan)
-        store.write_cube(plan, _filled(plan), 0, cell_hashes(plan)[0])
+        store.write_cube(plan, _filled(plan).cube(0), cell_hashes(plan)[0])
         with h5py.File(self.path, "r+") as f:  # make it look like a file from before n_masked existed
             del f["processed/scan/n_masked"]
             f.attrs["schema_version"], f.attrs["schema_minor"] = "1.0", 0
@@ -314,7 +314,7 @@ class UncompressedFileTests(_TempDirCase):
         arrays = _filled(plan, base=7.0)
         hashes = cell_hashes(plan)
         for p in range(len(plan.jobs) - 1):  # the last cube stays "never computed"
-            store.write_cube(plan, arrays, p, hashes[p])
+            store.write_cube(plan, arrays.cube(p), hashes[p])
         return store, arrays, hashes
 
     def _all_datasets_plain(self) -> bool:
@@ -331,14 +331,14 @@ class UncompressedFileTests(_TempDirCase):
         store.prepare(plan, dataset_label="run1")
         arrays, hashes = _filled(plan), cell_hashes(plan)
         for p in range(len(plan.jobs)):
-            store.write_cube(plan, arrays, p, hashes[p])
+            store.write_cube(plan, arrays.cube(p), hashes[p])
         size = self.path.stat().st_size
         rng = np.random.default_rng(4)
         for _ in range(5):
             arrays.values["mean"][:, 1] = rng.random(arrays.values["mean"][:, 1].shape)  # numbers that do not compress alike
             arrays.std[:, 1] = rng.random(arrays.std[:, 1].shape)
             for p in range(len(plan.jobs)):
-                store.write_cells(plan, arrays, p, (1,), hashes[p])
+                store.write_cells(plan, arrays.cube(p), (1,), hashes[p])
             self.assertEqual(self.path.stat().st_size, size)
 
     def test_a_gzip_file_is_converted_once_with_every_number_and_hash_kept(self) -> None:
@@ -358,7 +358,7 @@ class UncompressedFileTests(_TempDirCase):
         self.assertEqual((before.recipes, before.layouts, before.cube_indices, before.roi_ids), (after.recipes, after.layouts, after.cube_indices, after.roi_ids))
         self.assertEqual(before.attrs, after.attrs)
         # the file is still a working file: the next cube can be written and read back
-        again.write_cube(plan, arrays, len(plan.jobs) - 1, hashes[-1])
+        again.write_cube(plan, arrays.cube(len(plan.jobs) - 1), hashes[-1])
         self.assertTrue(np.all(scan_store.read_scan(self.path).cell_hash == hashes))
 
     def test_a_converted_file_is_not_converted_again(self) -> None:

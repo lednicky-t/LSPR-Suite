@@ -77,7 +77,7 @@ class _Case(unittest.TestCase):
         self.written = [0, 1]  # cube 2 is never scanned
         for p in self.written:
             self.arrays.done[p] = True
-            self.store.write_cube(self.plan, self.arrays, p, self.hashes[p])
+            self.store.write_cube(self.plan, self.arrays.cube(p), self.hashes[p])
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -129,7 +129,7 @@ class SpectraTests(_Case):
         arrays = self.arrays
         arrays.values["mean"][1, 0, 1, 0] = np.nan  # ROI 1, 510 nm, sample: no valid pixel
         arrays.n_valid[1, 0, 1, 0] = 0
-        self.store.write_cube(self.plan, arrays, 1, self.hashes[1])
+        self.store.write_cube(self.plan, arrays.cube(1), self.hashes[1])
         s = compute_spectra(self.stored(), self.request(fit_method="polynomial"))[0]
         self.assertEqual(len(s.wavelengths_nm), 2)
         self.assertEqual(s.n_missing, 1)
@@ -144,13 +144,13 @@ class SpectraTests(_Case):
 
     def test_a_cube_with_no_value_at_all_is_explained(self) -> None:
         self.arrays.values["mean"][1, 0, :, :] = np.nan
-        self.store.write_cube(self.plan, self.arrays, 1, self.hashes[1])
+        self.store.write_cube(self.plan, self.arrays.cube(1), self.hashes[1])
         self.assertIn("No wavelength", compute_spectra(self.stored(), self.request())[0].note)
 
     def test_a_fit_that_cannot_be_made_does_not_stop_the_spectrum(self) -> None:
         for key in ("polynomial", "gaussian"):
             self.arrays.values["mean"][1, 0, :, 0] = np.where(np.arange(3) == 0, 900.0, np.nan)  # one usable wavelength
-            self.store.write_cube(self.plan, self.arrays, 1, self.hashes[1])
+            self.store.write_cube(self.plan, self.arrays.cube(1), self.hashes[1])
             s = compute_spectra(self.stored(), self.request(fit_method=key))[0]
             self.assertEqual(len(s.values), 1, key)  # the spectrum is still there
             self.assertIsNone(s.fit_values, key)
