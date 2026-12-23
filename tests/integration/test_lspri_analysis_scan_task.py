@@ -31,7 +31,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.analysis import scan_jobs, scan_store
+    from lspr_imaging_app.analysis import scan_disk_space, scan_jobs, scan_store
     from lspr_imaging_app.analysis import scan_task as scan_task_module
     from lspr_imaging_app.analysis.scan import scan_cubes
     from lspr_imaging_app.analysis.scan_arrays import new_arrays, place
@@ -478,6 +478,29 @@ class ScanTaskTests(unittest.TestCase):
         self.assertEqual(self.finished[0][1], "failed")
         self.assertIn("Could not save the scan file", self.finished[0][2])
         self.assertIn("disk full", self.finished[0][2])
+
+    def test_a_run_without_room_on_the_drive_is_refused_before_the_first_cube(self) -> None:
+        """2026-12-23: a full drive part-way left the whole scan.h5 unreadable after 30 minutes. Now the run's growth is checked first."""
+        path = self._store_path()
+        with mock.patch.object(scan_disk_space, "free_bytes", return_value=0), \
+                mock.patch.object(scan_task_module, "scan_cubes", side_effect=AssertionError("cubes scanned")):
+            self._run(store_path=path, processes=1)
+        self.assertEqual(self.finished[0][1], "failed")
+        self.assertIn("Not enough space", self.finished[0][2])
+        self.assertIn("Nothing was scanned", self.finished[0][2])
+        self.assertFalse(scan_store.read_scan(path).computed().any())
+
+    def test_a_write_that_fails_on_a_full_drive_says_the_drive_is_full(self) -> None:
+        """HDF5's own text for it (2026-12-23) names no cause; the status bar now does."""
+        path = self._store_path()
+        hdf5_error = RuntimeError("Can't decrement id ref count (unable to extend file properly)")
+        with mock.patch.object(scan_task_module, "room_shortfall", return_value=None), \
+                mock.patch.object(scan_store.ScanStore, "write_batch", side_effect=hdf5_error), \
+                mock.patch.object(scan_disk_space, "free_bytes", return_value=0):
+            self._run(store_path=path, processes=1)
+        self.assertEqual(self.finished[0][1], "failed")
+        self.assertIn("is full (0 MB free)", self.finished[0][2])
+        self.assertNotIn("decrement", self.finished[0][2])
 
     def test_a_file_that_cannot_be_written_ends_the_run_with_a_readable_message(self) -> None:
         blocker = Path(self.tmp.name) / "a_file_not_a_folder"
