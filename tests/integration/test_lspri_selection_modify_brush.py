@@ -38,9 +38,11 @@ try:
         MaskModule,
         MaskScopeModule,
     )
-    from lspr_imaging_app.image_tools.brush_stroke import stroke_region
+    from lspr_imaging_app.image_tools.brush_stroke import BrushKind, stroke_region
     from lspr_imaging_app.image_tools.mask import raster_tools
     from lspr_imaging_app.panels.image import ImagePanel
+    from lspr_imaging_app.panels.image.brush_settings import BrushSettingsForm
+    from lspr_imaging_app.panels.ui_state import UiStateStore
     from lspr_imaging_app.roi import RoiToolbox
     from lspr_imaging_app.selection import (
         AreaSelectionMode,
@@ -91,11 +93,14 @@ def _pump(seconds: float = 0.1) -> None:
 
 
 class _Click:
-    def __init__(self, scene_pos: QPointF, button: Qt.MouseButton, modifiers: Qt.KeyboardModifier) -> None:
-        self._pos, self._button, self._modifiers = scene_pos, button, modifiers
+    def __init__(self, scene_pos: QPointF, button: Qt.MouseButton, modifiers: Qt.KeyboardModifier, double: bool = False) -> None:
+        self._pos, self._button, self._modifiers, self._double = scene_pos, button, modifiers, double
 
     def scenePos(self) -> QPointF:  # noqa: N802
         return self._pos
+
+    def double(self) -> bool:
+        return self._double
 
     def button(self) -> Qt.MouseButton:
         return self._button
@@ -468,6 +473,116 @@ class ModifyBrushTest(unittest.TestCase):
         self.assertTrue(self.toolbar.brush_menu.isVisible())
         self.assertTrue(self.form.isVisible())
         self.toolbar.brush_menu.close()
+
+    # -- the brush's straight lines ------------------------------------------------------------------------------------
+
+    def _arm_lines(self) -> None:
+        self.form.kind_buttons[BrushKind.LINES].click()
+        self._arm_brush()
+
+    def _click(self, x: float, y: float, modifiers=Qt.KeyboardModifier.NoModifier, double: bool = False) -> None:
+        self.panel._on_scene_clicked(_Click(self._scene(x, y), Qt.MouseButton.LeftButton, modifiers, double))
+
+    def _double_click(self, x: float, y: float) -> None:
+        """As pyqtgraph sends one: a plain click, then the same click marked double."""
+        self._click(x, y)
+        self._click(x, y, double=True)
+
+    def test_click_click_double_click_paints_the_polyline_as_one_undo_step(self) -> None:
+        self.form.size_spin.setValue(5)
+        self._arm_lines()
+        corners = [(20.5, 20.5), (80.5, 20.5), (80.5, 70.5)]
+        self._click(*corners[0])
+        self._click(*corners[1])
+        self.assertFalse(self.area.has_selection(), "nothing is painted before the line is finished")
+        np.testing.assert_allclose(self.panel.canvas.area_tool.line_corners(), corners[:2], atol=1e-6)
+        self._double_click(*corners[2])
+        self.assertFalse(self.panel.canvas.area_tool.line_in_progress())
+        np.testing.assert_array_equal(self._selected(), stroke_region(corners, 5.0, SHAPE))
+        self.assertEqual(undo_manager.undo_label, "Brush line")
+        undo_manager.undo()
+        self.assertFalse(self.area.has_selection(), "the whole line is one step")
+
+    def test_enter_finishes_backspace_takes_a_corner_back_and_esc_drops_the_line(self) -> None:
+        self.form.size_spin.setValue(3)
+        self._arm_lines()
+        interaction = self.panel._interaction
+        self._click(20.5, 30.5)
+        self._click(60.5, 30.5)
+        self._click(60.5, 90.5)
+        self.assertTrue(interaction.handle_key(Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier))
+        self.assertTrue(interaction.handle_key(Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+        np.testing.assert_array_equal(self._selected(), stroke_region([(20.5, 30.5), (60.5, 30.5)], 3.0, SHAPE))
+        self.area.clear()
+        self._click(20.5, 30.5)
+        self._click(60.5, 30.5)
+        self.assertTrue(self.panel._tool_escape.escape(), "the first Esc drops the line")
+        self.assertFalse(self.panel.canvas.area_tool.line_in_progress())
+        self.assertFalse(self.area.has_selection(), "and changes nothing")
+        self.assertTrue(self.toolbar.tool_button(AreaSelectionMode.BRUSH).isChecked(), "the brush is still armed")
+        self.panel._tool_escape.escape()
+        self.assertFalse(self.toolbar.tool_button(AreaSelectionMode.BRUSH).isChecked(), "the next Esc leaves the tool")
+        self.assertFalse(interaction.handle_key(Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier), "no line: Backspace is not used")
+
+    def test_ctrl_puts_the_next_corner_on_a_15_degree_direction(self) -> None:
+        self.form.size_spin.setValue(3)
+        self._arm_lines()
+        self._click(20.5, 20.5)
+        self._click(70.5, 23.5, Qt.KeyboardModifier.ControlModifier)
+        np.testing.assert_allclose(self.panel.canvas.area_tool.line_corners()[-1], (70.5, 20.5), atol=1e-6)
+
+    def test_the_first_click_fixes_how_the_line_combines(self) -> None:
+        self.form.size_spin.setValue(5)
+        first = stroke_region([(20.5, 20.5), (60.5, 20.5)], 5.0, SHAPE)
+        self.area.combine_region(first, REPLACE)
+        self._arm_lines()
+        self._click(20.5, 60.5, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(self.panel.canvas.area_tool.gesture_how(), ADD)
+        self._click(60.5, 60.5, Qt.KeyboardModifier.AltModifier)  # a later key changes nothing
+        self.panel._interaction.handle_key(Qt.Key.Key_Enter, Qt.KeyboardModifier.NoModifier)
+        np.testing.assert_array_equal(self._selected(), first | stroke_region([(20.5, 60.5), (60.5, 60.5)], 5.0, SHAPE))
+
+    def test_a_drag_places_one_segment(self) -> None:
+        self.form.size_spin.setValue(5)
+        self._arm_lines()
+        self._drag([(20.5, 40.5), (30.5, 40.5), (70.5, 40.5)])
+        np.testing.assert_allclose(self.panel.canvas.area_tool.line_corners(), [(20.5, 40.5), (70.5, 40.5)], atol=1e-6)
+        self._double_click(70.5, 40.5)
+        np.testing.assert_array_equal(self._selected(), stroke_region([(20.5, 40.5), (70.5, 40.5)], 5.0, SHAPE))
+
+    def test_the_kind_is_picked_in_the_pop_up_or_by_the_wheel_and_the_icon_follows(self) -> None:
+        button = self.toolbar.tool_button(AreaSelectionMode.BRUSH)
+        tool = self.panel.canvas.area_tool
+        freehand_icon = button.icon().pixmap(24, 24).toImage()
+        self.assertIs(self.form.kind(), BrushKind.FREEHAND)
+        button.wheel_steps.emit(1)
+        self.assertIs(self.form.kind(), BrushKind.LINES)
+        self.assertIs(tool.brush_kind(), BrushKind.LINES)
+        self.assertTrue(self.form.kind_buttons[BrushKind.LINES].isChecked())
+        self.assertNotEqual(button.icon().pixmap(24, 24).toImage(), freehand_icon, "the button shows the kind")
+        self.assertIn("Straight lines", button.toolTip())
+        self._arm_brush()
+        self._click(20.5, 20.5)
+        self.form.kind_buttons[BrushKind.FREEHAND].click()
+        self.assertIs(tool.brush_kind(), BrushKind.FREEHAND)
+        self.assertFalse(tool.line_in_progress(), "switching the kind drops an unfinished line")
+        self.assertFalse(self.area.has_selection())
+
+    def test_picking_another_tool_drops_the_line(self) -> None:
+        self._arm_lines()
+        self._click(20.5, 20.5)
+        self.toolbar.tool_button(AreaSelectionMode.RECTANGLE).click()
+        self.assertFalse(self.panel.canvas.area_tool.line_in_progress())
+
+    def test_the_kind_is_remembered(self) -> None:
+        saved: list[dict] = []
+        store = UiStateStore({}, on_changed=saved.append)
+        self.form.bind_ui_state(store)
+        self.form.set_kind(BrushKind.LINES)
+        self.assertEqual(store.get("selection/brush_kind"), "lines")
+        other = BrushSettingsForm(self.mask, self.panel)
+        other.bind_ui_state(UiStateStore({"selection/brush_kind": "lines"}))
+        self.assertIs(other.kind(), BrushKind.LINES)
 
     # -- the Mask tab: Replace and Selection from mask ------------------------------------------------------------
 
