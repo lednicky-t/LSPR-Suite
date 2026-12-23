@@ -45,7 +45,7 @@ try:
     from lspr_imaging_app.domain.roi_model import AreaRoi
     from lspr_imaging_app.domain.roi_shapes import Circle, MaskShape, Rectangle
     from lspr_imaging_app.roi.rasterize import crop_mask, expand_mask, remap_roi_mask
-    from lspr_imaging_app.roi.toolbox import _remap_roi_shape
+    from lspr_imaging_app.roi.remap import remap_roi_shape
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
@@ -248,7 +248,7 @@ class RemapRoiMaskAgainstGroundTruthTest(unittest.TestCase):
 
 
 class RemapRoiShapeDispatchTest(unittest.TestCase):
-    """`RoiToolbox._remap_roi_shape` - the per-geometry-type dispatch,
+    """`roi.remap.remap_roi_shape` - the per-geometry-type dispatch,
     tested directly since it is plain logic over a dataclass (no Qt)."""
 
     def _roi(self, **overrides: object) -> AreaRoi:
@@ -258,7 +258,7 @@ class RemapRoiShapeDispatchTest(unittest.TestCase):
 
     def test_a_circle_passes_through_unchanged(self) -> None:
         roi = self._roi()
-        shape, lost = _remap_roi_shape(roi, lambda x, y: (x, y), lambda m: None)
+        shape, lost = remap_roi_shape(roi, lambda x, y: (x, y), lambda m: None)
         self.assertEqual(shape, Circle(10.0))
         self.assertFalse(lost)
 
@@ -269,7 +269,7 @@ class RemapRoiShapeDispatchTest(unittest.TestCase):
         moved = crop_mask(np.roll(full, 2, axis=0))
         roi = self._roi(shape=MaskShape(original))
 
-        shape, lost = _remap_roi_shape(roi, lambda x, y: (x, y), lambda m: moved)
+        shape, lost = remap_roi_shape(roi, lambda x, y: (x, y), lambda m: moved)
 
         self.assertIs(shape.mask, moved)
         self.assertFalse(lost)
@@ -280,14 +280,14 @@ class RemapRoiShapeDispatchTest(unittest.TestCase):
         original = crop_mask(full)
         roi = self._roi(shape=MaskShape(original))
 
-        shape, lost = _remap_roi_shape(roi, lambda x, y: (x, y), lambda m: None)
+        shape, lost = remap_roi_shape(roi, lambda x, y: (x, y), lambda m: None)
 
         self.assertIs(shape, roi.shape)  # unchanged, not replaced with an empty mask
         self.assertTrue(lost)
 
     def test_a_rectangle_turns_with_the_image(self) -> None:
         roi = self._roi(shape=Rectangle(20.0, 6.0, 0.0), center_x=3.0, center_y=4.0)
-        shape, lost = _remap_roi_shape(roi, lambda x, y: (-y, x), lambda m: None)  # a quarter turn
+        shape, lost = remap_roi_shape(roi, lambda x, y: (-y, x), lambda m: None)  # a quarter turn
         self.assertEqual((shape.width_px, shape.height_px), (20.0, 6.0))
         self.assertAlmostEqual(shape.angle_deg, 90.0)
         self.assertFalse(lost)
