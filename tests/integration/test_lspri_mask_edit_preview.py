@@ -279,7 +279,7 @@ class MaskEditPreviewPanelTest(unittest.TestCase):
         )
         self.tab = self.panel.ribbon.mask_tab
         self.preview = self.tab.edit_preview
-        self.layer = self.panel._edit_preview_layer
+        self.layer = self.panel.canvas.edit_preview_layer
         # A threshold that picks out the bright patch and nothing of the noise (sigma 10 px, 300 % of the local background).
         _push_tool_settings(self.mask, relative_threshold_fraction=3.0, relative_profile_sigma_px=10.0)
 
@@ -289,7 +289,7 @@ class MaskEditPreviewPanelTest(unittest.TestCase):
 
     def _load(self) -> None:
         self.dataset.load_dataset(self.dataset_model)
-        _pump_until(lambda: self.panel._image_item.image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
 
     def _candidate(self, kind: str, frame=FRAME) -> np.ndarray | None:

@@ -189,7 +189,7 @@ class _PanelCase(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         for x, y in ((20.0, 20.0), (40.0, 30.0)):
             self.roi_toolbox.add_roi(x, y, sample_diameter_px=10.0)
         _pump(0.2)
@@ -201,7 +201,7 @@ class _PanelCase(unittest.TestCase):
         undo_manager.clear()
 
     def scene(self, x: float, y: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
 
     def right_click(self, x: float = 30.0, y: float = 30.0) -> None:
         self.panel._on_scene_clicked(_Click(self.scene(x, y), Qt.MouseButton.RightButton))
@@ -244,7 +244,7 @@ class ImagePanelExportTest(_PanelCase):
     def test_every_export_of_the_image_plot_is_the_picture_painted_without_the_cache(self) -> None:
         """2026-12-21: the signal map's Export pasted the overlay's kept screen picture into the 2x figure (ROIs shifted, at the wrong scale)."""
         folder = Path(self._tmp.name)
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         other = self.panel.image_figure.export_button("signal_map", self.panel, lambda: None)
         other.hide()
         for _ in range(20):  # until the overlay at rest is shown from a kept picture (the state in which the bug shows)
@@ -254,7 +254,7 @@ class ImagePanelExportTest(_PanelCase):
                 break
         self.assertGreater(layers.cached_states, 0, "the overlay is cached, or this test proves nothing")
         exported = [_pixels(button.save_figure(folder / f"{i}.png")) for i, button in enumerate((self.panel.image_export, other))]
-        bare = PlotExportButton("bare", lambda: self.panel._plot, None, self.panel)
+        bare = PlotExportButton("bare", lambda: self.panel.canvas.plot, None, self.panel)
         bare.hide()
         wrong = _pixels(bare.save_figure(folder / "bare.png"))
         for effect in layers._effects:
@@ -269,9 +269,9 @@ class FrameOnlyExportTest(_PanelCase):
     """Image frame only (2026-12-22): the whole image at every zoom, no axes, no empty space; one remembered setting for every Image export."""
 
     def zoom_in(self) -> tuple[list[float], list[float]]:
-        self.panel._plot.vb.setRange(xRange=(10.0, 30.0), yRange=(10.0, 26.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(10.0, 30.0), yRange=(10.0, 26.0), padding=0.0)
         _pump(0.1)
-        return [list(r) for r in self.panel._plot.vb.viewRange()]
+        return [list(r) for r in self.panel.canvas.plot.vb.viewRange()]
 
     def test_the_png_is_the_whole_image_and_the_view_is_put_back(self) -> None:
         folder = Path(self._tmp.name)
@@ -282,7 +282,7 @@ class FrameOnlyExportTest(_PanelCase):
         height, width = frame.shape[:2]
         self.assertAlmostEqual(width / height, 80 / 64, delta=0.03, msg="the image's own shape (80 x 64 px), not the plot's")
         self.assertNotEqual(frame.shape, whole_plot.shape)
-        np.testing.assert_allclose(self.panel._plot.vb.viewRange(), before, atol=1e-9, err_msg="the zoom is put back")
+        np.testing.assert_allclose(self.panel.canvas.plot.vb.viewRange(), before, atol=1e-9, err_msg="the zoom is put back")
         self.assertGreater(len(np.unique(frame[:, :, 0])), 20, "the noisy image fills the picture")
 
     def test_the_svg_has_the_frames_size(self) -> None:
@@ -296,7 +296,7 @@ class FrameOnlyExportTest(_PanelCase):
 
     def test_the_scale_bar_is_placed_inside_the_image_for_the_export_only(self) -> None:
         self.zoom_in()
-        bar = self.panel._scale_bar_item
+        bar = self.panel.canvas.scale_bar_item
         with self.panel.image_figure.frame_area() as area:
             if bar.isVisible():
                 self.assertTrue(area.adjusted(-1, -1, 1, 1).contains(bar.sceneBoundingRect()))

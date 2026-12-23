@@ -115,7 +115,7 @@ class ChromaticTabTest(unittest.TestCase):
 
     def _load(self, blank: bool = False, cubes: tuple[int, ...] = (0, 1)) -> None:
         self.dataset.load_dataset(_write_dataset(self.root, blank=blank, cubes=cubes))
-        _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None, 10.0)
 
     def _run_and_wait(self) -> None:
         self.tab.run_button().click()
@@ -205,36 +205,36 @@ class ChromaticTabTest(unittest.TestCase):
         self._load()
         self.tab.popover()._count.setValue(12)
         self._run_and_wait()
-        self.panel._decorations.draw_landmarks()
-        self.assertEqual(len(self.panel._landmark_fitted_item.data), 12)
-        self.assertEqual(len(self.panel._landmark_observed_item.data), 12)  # 550 nm was tracked
+        self.panel.canvas.decorations.draw_landmarks()
+        self.assertEqual(len(self.panel.canvas.landmark_fitted_item.data), 12)
+        self.assertEqual(len(self.panel.canvas.landmark_observed_item.data), 12)  # 550 nm was tracked
         self.tab.show_button().setChecked(False)
         _APP.processEvents()
-        self.panel._decorations.draw_landmarks()
-        self.assertEqual(len(self.panel._landmark_fitted_item.data), 0)
+        self.panel.canvas.decorations.draw_landmarks()
+        self.assertEqual(len(self.panel.canvas.landmark_fitted_item.data), 0)
 
     def test_view_group_holds_the_overlay_toggles_and_scope_switches_modes(self) -> None:
         self._load()
         self.tab.popover()._count.setValue(12)
         self._run_and_wait()
         # Current wavelength: 12 fitted dots, 12 estimated crosses (550 nm was tracked), and a line per cross to its dot.
-        self.panel._decorations.draw_landmarks()
-        self.assertEqual(len(self.panel._landmark_fitted_item.data), 12)
-        self.assertEqual(len(self.panel._landmark_observed_item.data), 12)
-        self.assertGreater(len(self.panel._landmark_line_item.getData()[0]), 0)
+        self.panel.canvas.decorations.draw_landmarks()
+        self.assertEqual(len(self.panel.canvas.landmark_fitted_item.data), 12)
+        self.assertEqual(len(self.panel.canvas.landmark_observed_item.data), 12)
+        self.assertGreater(len(self.panel.canvas.landmark_line_item.getData()[0]), 0)
         # Every wavelength at once: a fitted dot per landmark per wavelength (many colours), crosses where tracked, path lines.
         self.tab.scope_button().setChecked(True)
         _APP.processEvents()
-        self.panel._decorations.draw_landmarks()
-        self.assertEqual(len(self.panel._landmark_fitted_item.data), 12 * len(synth.WAVELENGTHS))
-        self.assertEqual(len(self.panel._landmark_observed_item.data), len(self.chromatic.landmarks()))
-        colours = {brush.color().name() for brush in self.panel._landmark_fitted_item.data["brush"]}
+        self.panel.canvas.decorations.draw_landmarks()
+        self.assertEqual(len(self.panel.canvas.landmark_fitted_item.data), 12 * len(synth.WAVELENGTHS))
+        self.assertEqual(len(self.panel.canvas.landmark_observed_item.data), len(self.chromatic.landmarks()))
+        colours = {brush.color().name() for brush in self.panel.canvas.landmark_fitted_item.data["brush"]}
         self.assertEqual(len(colours), len(synth.WAVELENGTHS))
         # Hiding landmarks disables the scope switch and empties the overlay.
         self.tab.show_button().setChecked(False)
         self.assertFalse(self.tab.scope_button().isEnabled())
-        self.panel._decorations.draw_landmarks()
-        self.assertEqual(len(self.panel._landmark_fitted_item.data), 0)
+        self.panel.canvas.decorations.draw_landmarks()
+        self.assertEqual(len(self.panel.canvas.landmark_fitted_item.data), 0)
 
     def test_with_the_correction_on_each_landmark_converges_to_one_point(self) -> None:
         """The overlay is a check of the correction: switched on, landmarks are
@@ -249,10 +249,10 @@ class ChromaticTabTest(unittest.TestCase):
         count, wavelengths = 12, len(synth.WAVELENGTHS)
 
         def spreads() -> tuple[float, float]:
-            self.panel._decorations.draw_landmarks()
-            dots = self.panel._landmark_fitted_item.data
+            self.panel.canvas.decorations.draw_landmarks()
+            dots = self.panel.canvas.landmark_fitted_item.data
             dots = np.column_stack([dots["x"], dots["y"]]).reshape(wavelengths, count, 2)
-            crosses = self.panel._landmark_observed_item.data
+            crosses = self.panel.canvas.landmark_observed_item.data
             crosses = np.column_stack([crosses["x"], crosses["y"]]).reshape(-1, count, 2)
             widest = lambda arr: float(np.max(np.hypot(*(arr - arr.mean(axis=0)).transpose(2, 0, 1))))  # noqa: E731
             return widest(dots), widest(crosses)
@@ -280,8 +280,8 @@ class ChromaticTabTest(unittest.TestCase):
         self._run_and_wait()
         self.tab.scope_button().setChecked(True)
         _APP.processEvents()
-        self.panel._decorations.draw_landmarks()
-        dots = self.panel._landmark_fitted_item.data
+        self.panel.canvas.decorations.draw_landmarks()
+        dots = self.panel.canvas.landmark_fitted_item.data
         dots = np.column_stack([dots["x"], dots["y"]]).reshape(len(synth.WAVELENGTHS), 12, 2)
         landmarks = dots.mean(axis=0)
         true = synth.disk_centres()
@@ -299,8 +299,8 @@ class ChromaticTabTest(unittest.TestCase):
         for wavelength in (synth.WAVELENGTHS[0], synth.REFERENCE_NM, synth.WAVELENGTHS[-1]):
             self.panel._selection.set_wavelength(wavelength)
             _pump_until(lambda: False, 0.3)
-            self.panel._decorations.draw_landmarks()
-            seen[wavelength] = self.panel._landmark_fitted_item.opts["brush"].color().name()  # one shared brush in this mode
+            self.panel.canvas.decorations.draw_landmarks()
+            seen[wavelength] = self.panel.canvas.landmark_fitted_item.opts["brush"].color().name()  # one shared brush in this mode
         self.assertEqual(len(set(seen.values())), 3)
 
     def test_view_toggles_are_reported_for_saving_and_restored(self) -> None:
@@ -317,8 +317,8 @@ class ChromaticTabTest(unittest.TestCase):
         try:
             self.assertFalse(panel.ribbon.chromatic_tab.show_button().isChecked())
             self.assertTrue(panel.ribbon.chromatic_tab.scope_button().isChecked())
-            self.assertFalse(panel._decorations.landmarks_visible)
-            self.assertTrue(panel._decorations.landmarks_all_wavelengths)
+            self.assertFalse(panel.canvas.decorations.landmarks_visible)
+            self.assertTrue(panel.canvas.decorations.landmarks_all_wavelengths)
         finally:
             panel._renderer.stop()
 
@@ -367,7 +367,7 @@ class ChromaticTabTest(unittest.TestCase):
         fresh = self.root / "second"  # a new folder: the plane loader caches by path, so reusing files would reuse the blanks
         fresh.mkdir()
         self.dataset.load_dataset(_write_dataset(fresh))
-        _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None, 10.0)
         pop = self.tab.popover()
         pop._count.setValue(12)
         pop._stride.setValue(2)
@@ -549,7 +549,7 @@ class ChromaticTabTest(unittest.TestCase):
                 tifffile.imwrite(str(path), synth.make_frame(wavelength, seed=cube))
                 records.append(ImageRecord(key=ImageKey(wavelength_nm=wavelength, spectral_cube_index=cube), path=path))
         self.dataset.load_dataset(ImageDataset(folder=self.root, records=records, source_format="image_stack"))
-        _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None, 10.0)
         summaries: list = []
         self.panel._chromatic_auto.completed.connect(summaries.append)
         self.tab.popover()._check.setChecked(True)

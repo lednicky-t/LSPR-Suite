@@ -169,7 +169,7 @@ class SelectionLockPanelTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
 
@@ -182,7 +182,7 @@ class SelectionLockPanelTest(unittest.TestCase):
     # -- helpers ----------------------------------------------------------------------------------------------------
 
     def _scene(self, row: float, col: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(col, row))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(col, row))
 
     def _drag_rectangle(self, top: int, left: int, bottom: int, right: int, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
         """Drag the armed Rectangle tool from (top, left) to (bottom, right), pixel-edge coordinates."""
@@ -297,7 +297,7 @@ class SelectionLockPanelTest(unittest.TestCase):
     # -- what is on the image ---------------------------------------------------------------------------------------------
 
     def test_everything_outside_the_lock_is_dimmed_and_the_border_is_drawn(self) -> None:
-        layer = self.panel._lock_layer
+        layer = self.panel.canvas.lock_layer
         self.assertFalse(layer.item.isVisible())
         box = self._lock_box()
         self.assertTrue(layer.item.isVisible())
@@ -312,15 +312,15 @@ class SelectionLockPanelTest(unittest.TestCase):
     def test_the_lock_is_hidden_over_the_uncropped_canvas_of_rotate_and_crop(self) -> None:
         self._lock_box()
         self.active_tool.set_active(ImageTool.CROP, True)
-        self.assertFalse(self.panel._lock_layer.item.isVisible())
+        self.assertFalse(self.panel.canvas.lock_layer.item.isVisible())
         self.active_tool.set_active(ImageTool.CROP, False)
-        self.assertTrue(self.panel._lock_layer.item.isVisible())
+        self.assertTrue(self.panel.canvas.lock_layer.item.isVisible())
 
     def test_the_ants_outline_the_selection_not_the_lock(self) -> None:
         self._lock_box()
-        self.assertFalse(self.panel._area_tool.is_animating(), "a lock alone selects nothing, so there are no ants")
+        self.assertFalse(self.panel.canvas.area_tool.is_animating(), "a lock alone selects nothing, so there are no ants")
         self.area.combine_region(_box(30, 40, 30, 40), REPLACE)
-        self.assertTrue(self.panel._area_tool.is_animating())
+        self.assertTrue(self.panel.canvas.area_tool.is_animating())
 
     # -- tools stay inside the lock -----------------------------------------------------------------------------------------
 

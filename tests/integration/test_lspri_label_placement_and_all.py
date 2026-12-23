@@ -135,18 +135,18 @@ class RoiLabelPlacementTest(_PanelCase):
 
     def test_the_default_place_is_right_where_the_labels_always_were(self) -> None:
         self.assertEqual(self.roi_tab.label_placement_picker.placement(), "right")
-        self.assertEqual(self.panel._roi_overlay.label_item.placement(), "right")
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.placement(), "right")
 
     def test_picking_a_cell_moves_the_labels_and_the_view_tab_copy_follows(self) -> None:
         self.roi_tab.label_placement_picker.button("bottom").click()
-        self.assertEqual(self.panel._roi_overlay.label_placement, "bottom")
-        self.assertEqual(self.panel._roi_overlay.label_item.placement(), "bottom")
+        self.assertEqual(self.panel.canvas.roi_overlay.label_placement, "bottom")
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.placement(), "bottom")
         self.assertEqual(self.view_tab._roi_placement_copy.placement(), "bottom")
 
     def test_picking_on_the_view_tab_copy_picks_it_on_the_rois_tab_too(self) -> None:
         self.view_tab._roi_placement_copy.button("top-left").click()
         self.assertEqual(self.roi_tab.label_placement_picker.placement(), "top-left")
-        self.assertEqual(self.panel._roi_overlay.label_item.placement(), "top-left")
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.placement(), "top-left")
 
     def test_the_pick_is_saved_and_restored_on_every_copy(self) -> None:
         saved: dict[str, object] = {}
@@ -165,7 +165,7 @@ class RoiLabelPlacementTest(_PanelCase):
             fresh.restore_ui_state(UiStateStore(dict(saved)))
             self.assertEqual(fresh.ribbon.roi_tab.label_placement_picker.placement(), "center")
             self.assertEqual(fresh.ribbon.view_tab._roi_placement_copy.placement(), "center")
-            self.assertEqual(fresh._roi_overlay.label_item.placement(), "center", "applied, not just shown")
+            self.assertEqual(fresh.canvas.roi_overlay.label_item.placement(), "center", "applied, not just shown")
         finally:
             fresh._renderer.stop()
             self.panel = fresh  # tearDown stops it again; harmless
@@ -178,15 +178,15 @@ class RoiLabelSizeTest(_PanelCase):
         view_popup = self.view_tab.menu_for(self.view_tab.roi_labels_button).actions()[0].defaultWidget()
         self.assertTrue(view_popup.isAncestorOf(self.view_tab._roi_size_copy))
         self.assertEqual(box.value(), 9)
-        self.assertEqual(self.panel._roi_overlay.label_item.point_size(), 9.0)
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.point_size(), 9.0)
 
     def test_changing_either_box_resizes_the_labels_and_the_other_box_follows(self) -> None:
         self.roi_tab.label_size_box.setValue(14)
-        self.assertEqual(self.panel._roi_overlay.label_item.point_size(), 14.0)
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.point_size(), 14.0)
         self.assertEqual(self.view_tab._roi_size_copy.value(), 14)
         self.view_tab._roi_size_copy.setValue(6)
         self.assertEqual(self.roi_tab.label_size_box.value(), 6)
-        self.assertEqual(self.panel._roi_overlay.label_item.point_size(), 6.0)
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.point_size(), 6.0)
 
     def test_the_size_is_saved_and_restored(self) -> None:
         saved: dict[str, object] = {}
@@ -204,7 +204,7 @@ class RoiLabelSizeTest(_PanelCase):
         try:
             fresh.restore_ui_state(UiStateStore(dict(saved)))
             self.assertEqual(fresh.ribbon.view_tab._roi_size_copy.value(), 12)
-            self.assertEqual(fresh._roi_overlay.label_item.point_size(), 12.0, "applied, not just shown")
+            self.assertEqual(fresh.canvas.roi_overlay.label_item.point_size(), 12.0, "applied, not just shown")
         finally:
             fresh._renderer.stop()
             self.panel = fresh
@@ -221,7 +221,7 @@ class GroupLabelPlacementTest(_PanelCase):
 
     def test_a_pick_reaches_the_overlay_and_the_view_tab_copy(self) -> None:
         self.roi_tab.group_label_menu.placement.button("bottom-right").click()
-        self.assertEqual(self.panel._roi_overlay.group_labels.side, "bottom-right")
+        self.assertEqual(self.panel.canvas.roi_overlay.group_labels.side, "bottom-right")
         self.assertEqual(self.view_tab._group_label_menu.placement.placement(), "bottom-right")
 
     def test_a_change_on_the_view_tab_copy_is_applied_and_saved_as_if_made_on_the_original(self) -> None:
@@ -234,7 +234,7 @@ class GroupLabelPlacementTest(_PanelCase):
         copy.box.setValue(55)
         copy.angle.rotate_button().click()  # 45 degrees
         store.flush()
-        settings = self.panel._roi_overlay.group_labels
+        settings = self.panel.canvas.roi_overlay.group_labels
         self.assertEqual((settings.side, settings.visible, settings.box_percent, settings.angle), ("left", True, 55.0, 45))
         original = self.roi_tab.group_label_menu
         self.assertEqual(original.settings(), settings)
@@ -273,10 +273,10 @@ class AllSectionTest(_PanelCase):
         return {
             "highlight": panel._highlight_tint.visible,
             "mask": panel._mask_tint.visible,
-            "sample": panel._roi_overlay.sample.visible,
-            "reference": panel._roi_overlay.reference.visible,
-            "labels": panel._roi_overlay.labels_visible,
-            "group labels": panel._roi_overlay.group_labels.visible,
+            "sample": panel.canvas.roi_overlay.sample.visible,
+            "reference": panel.canvas.roi_overlay.reference.visible,
+            "labels": panel.canvas.roi_overlay.labels_visible,
+            "group labels": panel.canvas.roi_overlay.group_labels.visible,
         }
 
     def test_the_section_is_the_first_one_with_show_all_and_hide_all(self) -> None:

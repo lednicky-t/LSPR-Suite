@@ -124,7 +124,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         from dataclasses import replace
@@ -146,7 +146,7 @@ class RoiGesturesTest(unittest.TestCase):
         """The scene point of the cursor over pixel-index coordinate ``(x, y)`` - the coordinates a ROI's centre is stored in, which the tests below speak in.
         The canvas draws that coordinate half a cell further in (`overlay_geometry.CELL_OFFSET`: pixel ``(row, col)`` covers ``[col, col + 1)``), so a cursor
         'at the middle of ROI 2' is at ``stored + CELL_OFFSET`` in the view. Distances and drags are unaffected; only where a point is on the canvas."""
-        return self.panel._plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
 
     def drag(self, button: Qt.MouseButton, points: list[tuple[float, float]], **kw) -> bool:
         """Start at the first point, move through the rest, finish at the last; returns whether the start was claimed."""
@@ -230,7 +230,7 @@ class RoiGesturesTest(unittest.TestCase):
         fire during a continuous drag: the circles must be drawn by the drag itself."""
         self.selection.set_roi_selection({2})
         self.panel._draw_roi_overlay()
-        curve = self.panel._roi_overlay.selection_curve
+        curve = self.panel.canvas.roi_overlay.selection_curve
         before = float(curve.getData()[0][~np.isnan(curve.getData()[0])].mean())
         self.panel._redraw_timer.stop()
         handler = self.panel._on_left_drag_event
@@ -272,7 +272,7 @@ class RoiGesturesTest(unittest.TestCase):
         self.selection.set_roi_selection({1})
         event = _Drag(self.scene(20.0, 20.0), Qt.MouseButton.RightButton, start=True, finish=False)
         event.ignore = mock.Mock()
-        self.panel._plot.vb.mouseDragEvent(event)
+        self.panel.canvas.plot.vb.mouseDragEvent(event)
         event.ignore.assert_called_once()
         self.assertEqual(self.centre(1), (20.0, 20.0))
 
@@ -393,7 +393,7 @@ class RoiGesturesTest(unittest.TestCase):
 
     def hover_cursor(self, x: float, y: float) -> Qt.CursorShape | None:
         self.panel._on_scene_moved(self.scene(x, y))
-        cursor = self.panel._view.viewport().cursor().shape()
+        cursor = self.panel.canvas.view.viewport().cursor().shape()
         return None if cursor == Qt.CursorShape.ArrowCursor else cursor
 
     def test_hovering_a_selected_rois_border_shows_a_resize_arrow_along_the_radius(self) -> None:
@@ -523,8 +523,8 @@ class RoiGesturesTest(unittest.TestCase):
 
     def test_the_reorder_preview_shows_the_new_numbers_while_the_pickup_is_open(self) -> None:
         """2026-11-25: live preview of the labels; the real ones are muted under it, and nothing is renumbered until the tick."""
-        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel._reorder_preview
-        real = self.panel._roi_overlay.label_item
+        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel.tab_tools.reorder_preview
+        real = self.panel.canvas.roi_overlay.label_item
         self.assertFalse(preview.is_showing())
         button.popup_menu.aboutToShow.emit()  # (the pick-up opened; numbering = rows from the top left: ROI numbers stay as they are)
         self.assertEqual([entry.text for entry in preview.labels()], ["1", "2", "3"])
@@ -539,12 +539,12 @@ class RoiGesturesTest(unittest.TestCase):
         self.assertEqual(real._muted, frozenset())
 
     def test_the_reorder_preview_covers_only_the_selected_rois(self) -> None:
-        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel._reorder_preview
+        button, preview = self.panel.ribbon.roi_tab._reorder_button, self.panel.tab_tools.reorder_preview
         self.selection.set_roi_selection({1, 3})
         button.picker.set_numbering("rows", 1.0, 1.0)
         button.popup_menu.aboutToShow.emit()
         self.assertEqual({round(entry[0] - CELL_OFFSET, 3): entry.text for entry in preview.labels()}, {20.0: "3", 60.0: "1"})
-        self.assertEqual(self.panel._roi_overlay.label_item._muted, frozenset({0, 2}))
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item._muted, frozenset({0, 2}))
         self.selection.set_roi_selection({1})  # fewer than two: nothing to preview
         button.picker.set_numbering("rows", 0.0, 0.0, emit=True)
         self.assertFalse(preview.is_showing())

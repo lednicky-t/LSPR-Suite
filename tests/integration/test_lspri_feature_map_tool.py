@@ -142,7 +142,7 @@ class FeatureMapToolTest(unittest.TestCase):
 
     def _load(self) -> None:
         self.dataset.load_dataset(self.dataset_model)
-        _pump_until(lambda: self.panel._image_item.image is not None and self.panel._image_item.levels is not None, 20.0)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None and self.panel.canvas.image_item.levels is not None, 20.0)
         _pump()
 
     def _open_tool(self) -> None:
@@ -326,7 +326,7 @@ class FeatureMapToolTest(unittest.TestCase):
         _pump(0.2)
         self.assertIsNone(self.task.result())
         self.geometry.set_rotation(0.0)
-        _pump_until(lambda: self.panel._image_item.image is not None, 10.0)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None, 10.0)
         _pump()
         self._process()
         self.chromatic.set_correction_enabled(True)  # a real user action: the chromatic correction switched on

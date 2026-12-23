@@ -19,6 +19,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent  # noqa: E402
+from tests._qt_cleanup import destroy_panel  # noqa: E402
 
 ensure_repo_paths()
 
@@ -110,11 +111,12 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.image_panel.resize(900, 600)
         self.image_panel.show()
         self.dataset.load_dataset(self.dataset_model)
-        _pump_until(lambda: self.image_panel._area_tool._image_shape is not None)  # first picture drawn
+        _pump_until(lambda: self.image_panel.canvas.area_tool._image_shape is not None)  # first picture drawn
         _pump()
 
     def tearDown(self) -> None:
         self.image_panel._renderer.stop()
+        destroy_panel(_APP, self.image_panel)
         self._tmp.cleanup()
 
     # -- picker / gesture / ants -------------------------------------------
@@ -143,7 +145,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
         self.assertFalse(hasattr(self._toolbar(), "deselect_button"))
         self.area.set_rectangle(5, 5, 20, 20)
-        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
         with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value="Deselect") as menu:
             self.image_panel._interaction._context_menu([], scene)
         entries = [label for label, _enabled in menu.call_args.args[1]]
@@ -158,7 +160,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         from PyQt6.QtCore import QPointF
 
         self.area.set_rectangle(5, 5, 20, 20)
-        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(40.5, 40.5))
+        scene = self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(40.5, 40.5))
         self.assertFalse(self.image_panel._interaction._point_in_selection(scene))
         with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value="Deselect") as menu:
             self.image_panel._interaction._context_menu([], scene)
@@ -175,7 +177,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         from PyQt6.QtCore import QPointF
 
         self.area.set_rectangle(5, 5, 20, 20)
-        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
         tool_entries = [("Select ROIs in selection", True), ("Lock", True), ("Unlock", False), ("Exit tool", True)]
         with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as menu:
             self.image_panel._interaction._context_menu(tool_entries, scene)
@@ -207,7 +209,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         from lspr_imaging_app.panels.image.roi_context_menu import ADD_ROI_SUBMENU, ADD_SELECTION_BLOBS, ADD_SELECTION_ONE
 
         interaction = self.image_panel._interaction
-        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
         target = "lspr_imaging_app.panels.image.interaction.show_tool_context_menu"
 
         with patch(target, return_value=None) as menu:  # nothing selected: still there, for Circle / Rectangle (2026-11-23), without Current selection
@@ -295,7 +297,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def test_the_wand_does_not_drag(self) -> None:
         self._pick(AreaSelectionMode.WAND)
-        self.assertFalse(self.image_panel._area_tool.begin_gesture(10.0, 10.0))
+        self.assertFalse(self.image_panel.canvas.area_tool.begin_gesture(10.0, 10.0))
 
     def test_repicking_the_same_mode_rearms_after_another_tool(self) -> None:
         self._pick(AreaSelectionMode.LASSO)
@@ -305,7 +307,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def test_rectangle_drag_commits_on_finish_and_clamps_to_the_image(self) -> None:
         self._pick(AreaSelectionMode.RECTANGLE)
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         self.assertTrue(tool.begin_gesture(10.0, 10.0))
         tool.update_gesture(500.0, 30.0)  # far past the right edge
         self.assertFalse(self.area.has_selection())  # nothing committed mid-drag
@@ -317,7 +319,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def test_lasso_drag_commits_a_polygon(self) -> None:
         self._pick(AreaSelectionMode.LASSO)
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         tool.begin_gesture(10.0, 10.0)
         for point in [(30.0, 10.0), (30.0, 30.0), (10.0, 30.0)]:
             tool.update_gesture(*point)
@@ -327,7 +329,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def test_a_drag_may_start_outside_the_image_and_selects_only_the_inside(self) -> None:
         self._pick(AreaSelectionMode.RECTANGLE)
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         self.assertTrue(tool.begin_gesture(-10.0, -10.0))
         tool.update_gesture(20.0, 30.0)
         tool.end_gesture()
@@ -341,7 +343,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         points dragged far outside must not make the border look selected
         beyond that span (clamping them onto the edge used to)."""
         self._pick(AreaSelectionMode.LASSO)
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         tool.begin_gesture(5.0, 10.0)
         for point in [(40.0, 10.0), (40.0, 50.0), (5.0, 50.0), (-30.0, 60.0), (-30.0, 0.0)]:
             tool.update_gesture(*point)
@@ -359,14 +361,14 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
 
     def test_a_drag_wholly_outside_the_image_selects_nothing(self) -> None:
         self._pick(AreaSelectionMode.RECTANGLE)
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         tool.begin_gesture(-20.0, 10.0)
         tool.update_gesture(-5.0, 30.0)
         tool.end_gesture()
         self.assertFalse(self.area.has_selection())
 
     def test_ants_animate_only_while_an_outline_exists(self) -> None:
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         self.assertFalse(tool.is_animating())
         self.area.set_rectangle(5, 5, 20, 20)
         self.assertTrue(tool.is_animating())
@@ -389,7 +391,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         includes it) and does NOT when inverted (so the outline must not run
         along it). Checked over repeated inverts - an earlier version only got
         the first one right."""
-        tool = self.image_panel._area_tool
+        tool = self.image_panel.canvas.area_tool
         self.area.set_rectangle(-5, 10, 20, 30)  # covers cols 0..19, rows 10..29
         for _ in range(5):
             border = self._border_points(tool._ants_item.path())
@@ -403,13 +405,13 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
     def test_inverted_outline_still_encloses_the_far_image_border(self) -> None:
         self.area.set_rectangle(-5, 10, 20, 30)
         self.area.invert()
-        rect = self.image_panel._area_tool._ants_item.path().boundingRect()
+        rect = self.image_panel.canvas.area_tool._ants_item.path().boundingRect()
         self.assertAlmostEqual(rect.width(), float(_SHAPE[1]))
         self.assertAlmostEqual(rect.height(), float(_SHAPE[0]))
 
     def test_whole_image_selection_outlines_the_image_border(self) -> None:
         self.area.set_rectangle(-5, -5, 500, 500)
-        rect = self.image_panel._area_tool._ants_item.path().boundingRect()
+        rect = self.image_panel.canvas.area_tool._ants_item.path().boundingRect()
         self.assertAlmostEqual(rect.width(), float(_SHAPE[1]))
 
     # -- ribbon / general group -------------------------------------------------
@@ -422,23 +424,23 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         # Since 2026-11-22 the toolbar is the content of a side rail (a grip over it), and the rail sits beside the canvas.
         rail = panel.side_rails.rail("selection")
         self.assertIs(toolbar.parentWidget(), rail)
-        self.assertIs(rail.parentWidget(), panel._view.parentWidget(), "beside the image canvas")
+        self.assertIs(rail.parentWidget(), panel.canvas.view.parentWidget(), "beside the image canvas")
         self.assertLess(
-            toolbar.mapTo(panel, toolbar.rect().topRight()).x(), panel._view.mapTo(panel, panel._view.rect().topLeft()).x() + 1, "left of the image"
+            toolbar.mapTo(panel, toolbar.rect().topRight()).x(), panel.canvas.view.mapTo(panel, panel.canvas.view.rect().topLeft()).x() + 1, "left of the image"
         )
         for tab in (panel.ribbon.mask_tab, panel.ribbon.roi_tab, panel.ribbon.view_tab):
             self.assertFalse(tab.isAncestorOf(toolbar))
-        self.assertIs(panel._cursor_overlay.icon_label.parent(), panel.ribbon.view_tab._display_range_controls)
+        self.assertIs(panel.tab_tools.cursor_overlay.icon_label.parent(), panel.ribbon.view_tab._display_range_controls)
 
     def test_cursor_readout_text_goes_to_the_canvas_not_the_button(self) -> None:
-        overlay = self.image_panel._cursor_overlay
+        overlay = self.image_panel.tab_tools.cursor_overlay
         overlay.toggle()
-        self.image_panel._cursor_readout.set_text("(3, 4) = 150")
-        self.assertEqual(self.image_panel._cursor_readout.label.text(), "(3, 4) = 150")
-        self.assertFalse(self.image_panel._cursor_readout.label.isHidden())
+        self.image_panel.canvas.cursor_readout.set_text("(3, 4) = 150")
+        self.assertEqual(self.image_panel.canvas.cursor_readout.label.text(), "(3, 4) = 150")
+        self.assertFalse(self.image_panel.canvas.cursor_readout.label.isHidden())
         self.assertEqual(overlay.icon_label.text(), "")
         overlay.toggle()
-        self.assertTrue(self.image_panel._cursor_readout.label.isHidden())
+        self.assertTrue(self.image_panel.canvas.cursor_readout.label.isHidden())
 
     def _open_tab(self, name: str) -> None:
         """Click the ribbon tab by its name: the tab order has changed before and will again."""
@@ -646,7 +648,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         from PyQt6.QtCore import QPointF
 
         self.area.set_rectangle(5, 5, 20, 20)
-        scene = self.image_panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
         entries = [("Select ROIs in selection", True), ("Lock", True), ("Unlock", False), ("Exit tool", True)]
         with patch("lspr_imaging_app.panels.image.interaction.show_tool_context_menu", return_value=None) as menu:
             self.image_panel._interaction._context_menu(entries, scene)
@@ -702,7 +704,7 @@ class AreaSelectionIntegrationTest(unittest.TestCase):
         self.assertEqual(button.width(), button.iconSize().width() + 4, "2 px each side of the icon")
         self.assertEqual(button.x(), 0)
         # "not symmetric": pyqtgraph's 9 px layout margin no longer sits between the icons and the image.
-        self.assertLessEqual(self.image_panel._plot.vb.sceneBoundingRect().left(), 2.0)
+        self.assertLessEqual(self.image_panel.canvas.plot.vb.sceneBoundingRect().left(), 2.0)
 
     def test_in_selection_gate_used_by_add_roi(self) -> None:
         self.area.set_rectangle(0, 0, 40, 64)

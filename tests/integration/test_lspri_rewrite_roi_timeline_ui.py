@@ -74,7 +74,7 @@ class RoiTimelineUiTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         for x, y in ((20.0, 20.0), (40.0, 30.0), (60.0, 45.0)):
@@ -94,7 +94,7 @@ class RoiTimelineUiTest(unittest.TestCase):
 
     def scene(self, x: float, y: float) -> QPointF:
         """The scene point of the cursor over pixel-index coordinate ``(x, y)`` (a ROI's stored centre): the canvas draws it half a cell further in (`CELL_OFFSET`)."""
-        return self.panel._plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x + CELL_OFFSET, y + CELL_OFFSET))
 
     def drag(self, points: list[tuple[float, float]]) -> None:
         handler = self.panel._on_left_drag_event
@@ -212,7 +212,7 @@ class RoiTimelineUiTest(unittest.TestCase):
     def test_the_overlay_shows_the_geometry_of_the_cube_being_viewed(self) -> None:
         self.roi_toolbox.move_roi(2, 50.0, 30.0, cube=1)
         self.selection.set_roi_selection({2})
-        curve = self.panel._roi_overlay.selection_curve
+        curve = self.panel.canvas.roi_overlay.selection_curve
 
         def centre_x() -> float:
             self.panel._draw_roi_overlay()

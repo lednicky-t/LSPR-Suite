@@ -230,12 +230,12 @@ class RoiGeometrySyncUndoBatchTest(unittest.TestCase):
             self.roi_toolbox, self.selection, self.active_tool, ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tool = self.panel._rotate_tool
+        self.tool = self.panel.canvas.rotate_tool
         self.panel.resize(900, 700)
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         _pump(0.1)
 
     def tearDown(self) -> None:
@@ -245,7 +245,7 @@ class RoiGeometrySyncUndoBatchTest(unittest.TestCase):
         undo_manager.clear()
 
     def _click(self, x: float, y: float, button: Qt.MouseButton = Qt.MouseButton.LeftButton) -> None:
-        vb = self.panel._plot.vb
+        vb = self.panel.canvas.plot.vb
         scene_pos = vb.mapViewToScene(QPointF(x, y))
 
         class _Click:

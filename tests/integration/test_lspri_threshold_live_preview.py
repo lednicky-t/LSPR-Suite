@@ -126,13 +126,13 @@ class ThresholdLivePreviewTest(unittest.TestCase):
         self.panel.resize(1100, 800)
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._selection_tools.value_selector._image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel._selection_tools.value_selector._image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
         self.selector = self.panel._selection_tools.value_selector
         self.form = self.selector.form
         self.preview = self.panel.ribbon.mask_tab.edit_preview
-        self.layer = self.panel._edit_preview_layer
+        self.layer = self.panel.canvas.edit_preview_layer
         self.button = self.toolbar.tool_button(AreaSelectionMode.THRESHOLD)
         self.form.threshold_spin.setValue(PERCENT)
         self.form.profile_sigma_spin.setValue(SIGMA)
@@ -271,7 +271,7 @@ class ThresholdLivePreviewTest(unittest.TestCase):
                 self.form.set_threshold_side(side)
                 self.assertTrue(self._shows(self._expected(side)))
                 tinted = self._tinted().copy()
-                scene = self.panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+                scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
 
                 class _Click:
                     def scenePos(self) -> QPointF:  # noqa: N802
@@ -369,7 +369,7 @@ class ThresholdLivePreviewTest(unittest.TestCase):
         self._arm()
         self.form.set_threshold_side("darker")
         self.assertTrue(self._shows(self._expected("darker")))
-        scene = self.panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
 
         class _Click:
             def scenePos(self) -> QPointF:  # noqa: N802

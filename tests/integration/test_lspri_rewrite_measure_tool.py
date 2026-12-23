@@ -146,8 +146,8 @@ class MeasureToolTest(unittest.TestCase):
             self.roi_toolbox, self.selection, self.active_tool, ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tool = self.panel._measure_tool
-        self.controls = self.panel._measure_controls
+        self.tool = self.panel.canvas.measure_tool
+        self.controls = self.panel.canvas.measure_controls
         self.status_messages: list[str] = []
         self.panel.tool_status_changed.connect(self.status_messages.append)
         self.enterContext(mock.patch.object(QtWidgets.QMenu, "exec", _pick_first_enabled_action))
@@ -155,7 +155,7 @@ class MeasureToolTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         _pump(0.1)
 
     def tearDown(self) -> None:
@@ -165,19 +165,19 @@ class MeasureToolTest(unittest.TestCase):
         undo_manager.clear()
 
     def _click(self, x: float, y: float, button: Qt.MouseButton = Qt.MouseButton.LeftButton) -> None:
-        vb = self.panel._plot.vb
+        vb = self.panel.canvas.plot.vb
         scene_pos = vb.mapViewToScene(QPointF(x, y))
         self.panel._on_scene_clicked(_Click(scene_pos, button))
 
     def _drag_event(self, x: float, y: float, *, start: bool = False, finish: bool = False) -> _Drag:
-        scene_pos = self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        scene_pos = self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
         return _Drag(scene_pos, start=start, finish=finish)
 
     def _move(self, x: float, y: float) -> None:
         """A plain mouse move (no button), routed the way pyqtgraph would -
         through `ImagePanel._on_scene_moved`, same as `_click` does for
         `_on_scene_clicked`."""
-        scene_pos = self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        scene_pos = self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
         self.panel._on_scene_moved(scene_pos)
 
     def assertPointAlmostEqual(self, actual, expected) -> None:  # noqa: N802
@@ -237,7 +237,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._move(60.0, 0.0)  # never clicked - just hovering
-        self.panel._crop_measure.on_measure_apply_requested(50.0, 0.0)
+        self.panel.canvas.crop_measure.on_measure_apply_requested(50.0, 0.0)
         settings = self.geometry.settings()
         self.assertTrue(settings.calibration_enabled)
         self.assertAlmostEqual(settings.microns_per_pixel_x, 50.0 / 60.0)
@@ -392,19 +392,19 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(10.0, 20.0)
         self._click(70.0, 22.0)
-        scene_pos = self.panel._plot.vb.mapViewToScene(QPointF(70.0, 22.0))
+        scene_pos = self.panel.canvas.plot.vb.mapViewToScene(QPointF(70.0, 22.0))
         self.panel._on_scene_moved(scene_pos)
-        self.assertEqual(self.panel._view.viewport().cursor().shape(), Qt.CursorShape.SizeAllCursor)
-        away = self.panel._plot.vb.mapViewToScene(QPointF(40.0, 40.0))
+        self.assertEqual(self.panel.canvas.view.viewport().cursor().shape(), Qt.CursorShape.SizeAllCursor)
+        away = self.panel.canvas.plot.vb.mapViewToScene(QPointF(40.0, 40.0))
         self.panel._on_scene_moved(away)
-        self.assertNotEqual(self.panel._view.viewport().cursor().shape(), Qt.CursorShape.SizeAllCursor)
+        self.assertNotEqual(self.panel.canvas.view.viewport().cursor().shape(), Qt.CursorShape.SizeAllCursor)
 
     def test_apply_button_lands_under_point_two(self) -> None:
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(10.0, 20.0)
         self._click(70.0, 22.0)
-        expected_scene = self.panel._plot.vb.mapViewToScene(QPointF(70.0, 22.0))
-        expected_view_x = self.panel._view.mapFromScene(expected_scene).x()
+        expected_scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(70.0, 22.0))
+        expected_view_x = self.panel.canvas.view.mapFromScene(expected_scene).x()
         apply_x_in_view = self.controls.x() + self.controls.apply_button_center_x()
         self.assertAlmostEqual(apply_x_in_view, expected_view_x, delta=2)
 
@@ -414,7 +414,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._click(60.0, 0.0)  # dx_px = 60
-        self.panel._crop_measure.on_measure_apply_requested(50.0, 0.0)  # 50 um over 60 px
+        self.panel.canvas.crop_measure.on_measure_apply_requested(50.0, 0.0)  # 50 um over 60 px
         settings = self.geometry.settings()
         self.assertTrue(settings.calibration_enabled)
         self.assertAlmostEqual(settings.microns_per_pixel_x, 50.0 / 60.0)
@@ -427,7 +427,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._click(60.0, 0.0)
-        self.panel._crop_measure.on_measure_apply_requested(0.0, 0.0)
+        self.panel.canvas.crop_measure.on_measure_apply_requested(0.0, 0.0)
         self.assertFalse(self.geometry.settings().calibration_enabled)
         self.assertIn("Enter a real dx", self.status_messages[-1])
 
@@ -435,7 +435,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._click(60.0, 0.0)
-        self.panel._crop_measure.on_measure_apply_requested(50.0, 0.0)
+        self.panel.canvas.crop_measure.on_measure_apply_requested(50.0, 0.0)
         self.assertEqual(self.geometry.settings().display_units, "um")
 
     def test_apply_exits_measure_mode(self) -> None:
@@ -445,7 +445,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._click(60.0, 0.0)
-        self.panel._crop_measure.on_measure_apply_requested(50.0, 0.0)
+        self.panel.canvas.crop_measure.on_measure_apply_requested(50.0, 0.0)
         self.assertIsNone(self.active_tool.active())
         self.assertFalse(self.controls.isVisible())
 
@@ -453,7 +453,7 @@ class MeasureToolTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.MEASURE, True)
         self._click(0.0, 0.0)
         self._click(60.0, 0.0)
-        self.panel._crop_measure.on_measure_apply_requested(0.0, 0.0)  # rejected - no real distance
+        self.panel.canvas.crop_measure.on_measure_apply_requested(0.0, 0.0)  # rejected - no real distance
         self.assertIs(self.active_tool.active(), ImageTool.MEASURE)
 
     # -- absolute values ----------------------------------------------------

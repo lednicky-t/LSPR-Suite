@@ -165,7 +165,7 @@ class SelectByValueTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._selection_tools.value_selector._image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel._selection_tools.value_selector._image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
         self.selector = self.panel._selection_tools.value_selector
@@ -188,7 +188,7 @@ class SelectByValueTest(unittest.TestCase):
 
     def _image_click(self, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
         """A left click on the image (anywhere: the value tools are image-wide), as the panel receives it."""
-        scene = self.panel._plot.vb.mapViewToScene(QPointF(10.5, 10.5))
+        scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(10.5, 10.5))
         self.panel._on_scene_clicked(_Click(scene, Qt.MouseButton.LeftButton, modifiers))
 
     def _click_button(self, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:

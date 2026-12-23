@@ -250,9 +250,9 @@ class SelectionOutlineAndBadgeTest(unittest.TestCase):
         self.image_panel.resize(900, 600)
         self.image_panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.image_panel._area_tool._image_shape is not None)
+        _pump_until(lambda: self.image_panel.canvas.area_tool._image_shape is not None)
         _pump_until(lambda: False, timeout=0.5)  # let the view settle on the picture (the existing selection tests pause too)
-        self.tool = self.image_panel._area_tool
+        self.tool = self.image_panel.canvas.area_tool
         self.outlines = self.tool._outlines
         self.badge = self.image_panel._selection_tools.combine_badge
         self.toolbar = self.image_panel._selection_tools.toolbar
@@ -267,7 +267,7 @@ class SelectionOutlineAndBadgeTest(unittest.TestCase):
             self.toolbar.tool_button(mode).click()
 
     def _scene(self, x: float, y: float) -> QPointF:
-        return self.image_panel._plot.vb.mapViewToScene(QPointF(x, y))
+        return self.image_panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
 
     def _shown(self) -> set[str]:
         items = {PAST: self.outlines.past_items(), PRESENT: self.outlines.present_items(), RESULT: self.outlines.result_items()}
@@ -509,7 +509,7 @@ class SelectionOutlineAndBadgeTest(unittest.TestCase):
     def test_the_timer_follows_the_keys_with_the_pointer_standing_still_and_stops_when_the_pointer_leaves(self) -> None:
         self._pick(AreaSelectionMode.RECTANGLE)
         self.assertIsNone(self._follow(_NONE))
-        viewport = self.image_panel._view.viewport()
+        viewport = self.image_panel.canvas.view.viewport()
         inside = viewport.mapToGlobal(QPoint(20, 20))
         with patch("lspr_imaging_app.panels.image.combine_badge.QGuiApplication") as gui, patch(
             "lspr_imaging_app.panels.image.combine_badge.QCursor"

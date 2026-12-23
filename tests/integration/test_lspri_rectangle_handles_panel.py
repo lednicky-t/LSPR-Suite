@@ -70,7 +70,7 @@ class RectangleHandlesPanelTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         self.rect_a = self.toolbox.add_shaped_roi(30.0, 34.0, Rectangle(20.0, 10.0, 0.0))
@@ -107,12 +107,12 @@ class RectangleHandlesPanelTest(unittest.TestCase):
         return claimed
 
     def scene(self, x: float, y: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
 
     # -- what is drawn --------------------------------------------------------------------------
 
     def test_handles_are_drawn_for_the_selected_rectangles_only(self) -> None:
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         self.selection.set_roi_selection({self.rect_a})
         self.panel._draw_roi_overlay()
         self.assertEqual(overlay.rect_handles.count(), 1)
@@ -128,7 +128,7 @@ class RectangleHandlesPanelTest(unittest.TestCase):
 
     def test_a_locked_roi_selection_draws_and_grabs_no_handles(self) -> None:
         """2026-12-18: the handles hide a small ROI's colour; with the selection locked none is drawn and none can be grabbed. Unlocking brings them back."""
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         self.selection.set_roi_selection({self.rect_a})
         self.panel._draw_roi_overlay()
         self.assertEqual(overlay.rect_handles.count(), 1)

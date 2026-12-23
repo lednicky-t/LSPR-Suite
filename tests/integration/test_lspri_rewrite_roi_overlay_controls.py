@@ -101,7 +101,7 @@ class RoiOverlayControlsTest(unittest.TestCase):
     def points(self, source) -> int:
         """Points of the circles of one colour (a colour string; None = all) or of a curve item."""
         if source is None or isinstance(source, str):
-            xs = self.panel._roi_overlay.sample_circles.outline_xy(source)[0]
+            xs = self.panel.canvas.roi_overlay.sample_circles.outline_xy(source)[0]
         else:
             xs = source.getData()[0]
         return 0 if xs is None else int(sum(1 for x in xs if x == x))  # NaN separators do not count
@@ -141,7 +141,7 @@ class RoiOverlayControlsTest(unittest.TestCase):
 
     def test_the_sample_toggle_hides_the_circles_and_the_selection_highlight_but_not_the_rings(self) -> None:
         """Since 2026-11-22 the circle item is shared with the Reference switch, so "hidden" means "holds no sample ROIs"."""
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         self.two_rois()
         self.selection.set_roi_selection({2})
         _pump(0.2)
@@ -167,11 +167,11 @@ class RoiOverlayControlsTest(unittest.TestCase):
         self.assertEqual(self.points(None), 0)
         # (Hidden sample ROIs are not computed at all - testing10: ~7 ms per frame for nothing - so the colour is not
         # in the item yet; showing the circles again draws them, with the new colour.)
-        self.assertNotIn("#112233", self.panel._roi_overlay.sample_circles.colors())
+        self.assertNotIn("#112233", self.panel.canvas.roi_overlay.sample_circles.colors())
         self.sample._toggle_button.click()
         _pump(0.3)
         self.assertGreater(self.points(None), 0)
-        self.assertIn("#112233", self.panel._roi_overlay.sample_circles.colors())
+        self.assertIn("#112233", self.panel.canvas.roi_overlay.sample_circles.colors())
 
     def test_the_sample_colour_is_the_colour_of_rois_with_none_of_their_own(self) -> None:
         self.two_rois()
@@ -186,22 +186,22 @@ class RoiOverlayControlsTest(unittest.TestCase):
         self.two_rois()
         with mock.patch(_DIALOG, return_value=QColor()):
             self.sample._color_button.click()
-        self.assertEqual(self.panel._roi_overlay.sample.color, "#f59e0b")
+        self.assertEqual(self.panel.canvas.roi_overlay.sample.color, "#f59e0b")
 
     def test_sample_transparency_applies_to_every_sample_circle_including_new_ones(self) -> None:
         self.two_rois()
         self.sample._alpha_slider.setValue(50)
-        self.assertAlmostEqual(self.panel._roi_overlay.sample.alpha, 0.5)
-        for color in self.panel._roi_overlay.sample_circles.colors():
-            self.assertAlmostEqual(self.panel._roi_overlay.sample_circles.outline_color(color).alphaF(), 0.5, delta=0.01, msg=color)
+        self.assertAlmostEqual(self.panel.canvas.roi_overlay.sample.alpha, 0.5)
+        for color in self.panel.canvas.roi_overlay.sample_circles.colors():
+            self.assertAlmostEqual(self.panel.canvas.roi_overlay.sample_circles.outline_color(color).alphaF(), 0.5, delta=0.01, msg=color)
         self.roi_toolbox.set_roi_colors((2,), "#445566")
         _pump(0.3)
-        self.assertAlmostEqual(self.panel._roi_overlay.sample_circles.outline_color("#445566").alphaF(), 0.5, delta=0.01)
-        self.assertEqual(self.panel._roi_overlay.sample_circles.outline_color("#445566").name(), "#445566", "alpha does not touch the colour")
+        self.assertAlmostEqual(self.panel.canvas.roi_overlay.sample_circles.outline_color("#445566").alphaF(), 0.5, delta=0.01)
+        self.assertEqual(self.panel.canvas.roi_overlay.sample_circles.outline_color("#445566").name(), "#445566", "alpha does not touch the colour")
 
     def test_sample_circles_are_filled_with_their_colour_and_the_fill_follows_transparency(self) -> None:
         self.two_rois()
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         own = self.roi_toolbox.roi_by_id(1).sample_color_hex
         for color in (own, overlay.sample.color):
             self.assertGreater(overlay.sample_circles.circle_count(color), 0, f"{color}: the circle is drawn")
@@ -214,71 +214,71 @@ class RoiOverlayControlsTest(unittest.TestCase):
 
     def test_reference_rings_are_filled_as_rings_and_follow_their_own_transparency(self) -> None:
         self.two_rois()
-        fill = self.panel._roi_overlay.reference_fill
+        fill = self.panel.canvas.roi_overlay.reference_fill
         self.assertFalse(fill.path().isEmpty())
         from PyQt6.QtCore import QPointF
         self.assertFalse(fill.path().contains(QPointF(60.0, 45.0)), "the ring's inner opening is empty")
         self.reference._alpha_slider.setValue(40)
         self.assertAlmostEqual(fill.brush().color().alphaF(), 0.4, delta=0.01)
-        self.assertEqual(fill.brush().color().name(), self.panel._roi_overlay.reference.color)
+        self.assertEqual(fill.brush().color().name(), self.panel.canvas.roi_overlay.reference.color)
 
     def test_the_selection_highlight_is_not_made_transparent(self) -> None:
         self.two_rois()
         self.sample._alpha_slider.setValue(10)
-        self.assertEqual(self.pen_color(self.panel._roi_overlay.selection_curve).alphaF(), 1.0)
+        self.assertEqual(self.pen_color(self.panel.canvas.roi_overlay.selection_curve).alphaF(), 1.0)
 
     # -- reference rings ---------------------------------------------------------------------
 
     def test_the_reference_toggle_hides_only_the_rings(self) -> None:
         self.two_rois()
         self.reference._toggle_button.click()
-        self.assertFalse(self.panel._roi_overlay.reference_curve.isVisible())
-        self.assertTrue(self.panel._roi_overlay.sample_circles.isVisible())
+        self.assertFalse(self.panel.canvas.roi_overlay.reference_curve.isVisible())
+        self.assertTrue(self.panel.canvas.roi_overlay.sample_circles.isVisible())
         self.reference._toggle_button.click()
-        self.assertTrue(self.panel._roi_overlay.reference_curve.isVisible())
+        self.assertTrue(self.panel.canvas.roi_overlay.reference_curve.isVisible())
 
     def test_reference_colour_and_transparency(self) -> None:
         self.two_rois()
         with mock.patch(_DIALOG, return_value=QColor("#ff00ff")):
             self.reference._color_button.click()
         self.reference._alpha_slider.setValue(30)
-        pen = self.pen_color(self.panel._roi_overlay.reference_curve)
+        pen = self.pen_color(self.panel.canvas.roi_overlay.reference_curve)
         self.assertEqual(pen.name(), "#ff00ff")
         self.assertAlmostEqual(pen.alphaF(), 0.3, delta=0.01)
-        self.assertEqual(self.panel._roi_overlay.sample_circles.outline_color("#f59e0b").alphaF(), 1.0, "sample circles untouched")
+        self.assertEqual(self.panel.canvas.roi_overlay.sample_circles.outline_color("#f59e0b").alphaF(), 1.0, "sample circles untouched")
 
     # -- labels ----------------------------------------------------------------------------------
 
     def test_labels_are_off_until_toggled_then_show_number_and_name(self) -> None:
         self.two_rois()
-        self.assertEqual(self.panel._roi_overlay.label_item.labels(), [])
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.labels(), [])
         self.roi_toolbox.set_roi_label(2, "spot B")
         _pump(0.3)
         self.panel.ribbon.roi_tab.labels_button.click()
-        texts = {entry.text for entry in self.panel._roi_overlay.label_item.labels()}
+        texts = {entry.text for entry in self.panel.canvas.roi_overlay.label_item.labels()}
         self.assertEqual(texts, {"1", "2 spot B"})
-        entry = next(entry for entry in self.panel._roi_overlay.label_item.labels() if entry.text == "1")
+        entry = next(entry for entry in self.panel.canvas.roi_overlay.label_item.labels() if entry.text == "1")
         self.assertEqual((entry.x, entry.y, entry.half_width, entry.half_height, entry.box), (40.0 + CELL_OFFSET, 30.0 + CELL_OFFSET, 5.0, 5.0, False), "anchored at the right edge of the circle (drawn half a cell in)")
         self.panel.ribbon.roi_tab.labels_button.click()
-        self.assertEqual(self.panel._roi_overlay.label_item.labels(), [])
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.labels(), [])
 
     def test_labels_follow_the_rois(self) -> None:
         self.two_rois()
         self.panel.ribbon.roi_tab.labels_button.click()
         self.roi_toolbox.add_roi(20.0, 15.0, sample_diameter_px=10.0)
         _pump(0.3)
-        self.assertEqual(len(self.panel._roi_overlay.label_item.labels()), 3)
+        self.assertEqual(len(self.panel.canvas.roi_overlay.label_item.labels()), 3)
         self.roi_toolbox.delete_rois((3,))
         _pump(0.3)
-        self.assertEqual(len(self.panel._roi_overlay.label_item.labels()), 2)
+        self.assertEqual(len(self.panel.canvas.roi_overlay.label_item.labels()), 2)
 
     def test_labels_are_hidden_with_the_circles_while_a_preview_tool_is_active(self) -> None:
         self.two_rois()
         self.panel.ribbon.roi_tab.labels_button.click()
-        self.assertEqual(len(self.panel._roi_overlay.label_item.labels()), 2)
+        self.assertEqual(len(self.panel.canvas.roi_overlay.label_item.labels()), 2)
         self.active_tool.set_active(ImageTool.CROP, True)
         _pump(0.3)
-        self.assertEqual(self.panel._roi_overlay.label_item.labels(), [])
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.labels(), [])
 
     def test_the_label_text(self) -> None:
         self.assertEqual(label_text(7, None), "7")
@@ -294,7 +294,7 @@ class RoiOverlayControlsTest(unittest.TestCase):
         image = QImage(900, 700, QImage.Format.Format_ARGB32)
         image.fill(0)
         painter = QPainter(image)
-        self.panel._roi_overlay.label_item.paint(painter)
+        self.panel.canvas.roi_overlay.label_item.paint(painter)
         painter.end()
         self.panel.hide()
 
@@ -324,8 +324,8 @@ class RoiOverlayControlsTest(unittest.TestCase):
             self.assertEqual(fresh.ribbon.roi_tab.sample_controls._color.name(), "#abcdef")
             self.assertEqual(fresh.ribbon.roi_tab.reference_controls._alpha_slider.value(), 40)
             self.assertTrue(fresh.ribbon.roi_tab.labels_button.isChecked())
-            self.assertFalse(fresh._roi_overlay.sample.visible, "the restored state is applied, not just shown")
-            self.assertAlmostEqual(fresh._roi_overlay.reference_curve.opts["pen"].color().alphaF(), 0.4, delta=0.01)
+            self.assertFalse(fresh.canvas.roi_overlay.sample.visible, "the restored state is applied, not just shown")
+            self.assertAlmostEqual(fresh.canvas.roi_overlay.reference_curve.opts["pen"].color().alphaF(), 0.4, delta=0.01)
         finally:
             fresh._renderer.stop()
 
@@ -342,18 +342,18 @@ class RoiOverlayControlsTest(unittest.TestCase):
             "image/roi_reference_alpha": True, "image/roi_labels": 1,
         })
         self.panel.restore_ui_state(store)
-        self.assertTrue(self.panel._roi_overlay.sample.visible)
-        self.assertEqual(self.panel._roi_overlay.sample.color, "#f59e0b")
-        self.assertEqual(self.panel._roi_overlay.sample.alpha, 1.0)
-        self.assertEqual(self.panel._roi_overlay.reference.alpha, 1.0)
-        self.assertFalse(self.panel._roi_overlay.labels_visible)
+        self.assertTrue(self.panel.canvas.roi_overlay.sample.visible)
+        self.assertEqual(self.panel.canvas.roi_overlay.sample.color, "#f59e0b")
+        self.assertEqual(self.panel.canvas.roi_overlay.sample.alpha, 1.0)
+        self.assertEqual(self.panel.canvas.roi_overlay.reference.alpha, 1.0)
+        self.assertFalse(self.panel.canvas.roi_overlay.labels_visible)
 
     def test_clearing_the_dataset_empties_the_labels(self) -> None:
         self.two_rois()
         self.panel.ribbon.roi_tab.labels_button.click()
         self.dataset.clear_dataset()
         _pump(0.3)
-        self.assertEqual(self.panel._roi_overlay.label_item.labels(), [])
+        self.assertEqual(self.panel.canvas.roi_overlay.label_item.labels(), [])
 
     @staticmethod
     def _painted_width(button: QToolButton) -> int:
@@ -396,7 +396,7 @@ class RoiOverlayControlsTest(unittest.TestCase):
             self.roi_toolbox.add_roi(x, 30.0, sample_diameter_px=10.0)
         self.roi_toolbox.group_rois((1, 2, 3), "Row A")
         _pump(0.3)
-        item = self.panel._roi_overlay.group_label_item
+        item = self.panel.canvas.roi_overlay.group_label_item
         self.assertFalse(item.isVisible(), "hidden until the menu turns it on")
         menu = self.panel.ribbon.roi_tab._group_controls.label_menu
         menu.show_button.click()

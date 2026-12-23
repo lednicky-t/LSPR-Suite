@@ -166,7 +166,7 @@ class ImagePanelEscapeTest(unittest.TestCase):
         for tool in ImageTool:
             self.active_tool.set_active(tool, True)
             _pump(0.05)
-            _press_esc(self.panel._view)
+            _press_esc(self.panel.canvas.view)
             self.assertIsNone(self.active_tool.active(), f"{tool}: Esc on the image did not leave it")
 
     def test_every_selection_tool_is_left_by_esc_and_the_selection_stays(self) -> None:
@@ -174,7 +174,7 @@ class ImagePanelEscapeTest(unittest.TestCase):
             self.panel._area_selection.set_mode(mode)
             self.active_tool.set_active(ImageTool.SELECT_AREA, True)
             _pump(0.05)
-            _press_esc(self.panel._view)
+            _press_esc(self.panel.canvas.view)
             self.assertIsNone(self.active_tool.active(), f"{mode}: Esc did not leave the tool")
 
     def test_esc_works_with_the_focus_on_a_toolbar_button_of_the_panel(self) -> None:
@@ -190,23 +190,23 @@ class ImagePanelEscapeTest(unittest.TestCase):
     def test_arming_a_tool_puts_the_keyboard_on_the_image(self) -> None:
         self.active_tool.set_active(ImageTool.MEASURE, True)
         _pump(0.05)
-        self.assertIs(QApplication.focusWidget(), self.panel._view)
+        self.assertIs(QApplication.focusWidget(), self.panel.canvas.view)
 
     def test_rotate_drops_its_first_point_with_the_first_esc_and_is_left_by_the_second(self) -> None:
         self.active_tool.set_active(ImageTool.ROTATE, True)
         _pump(0.05)
-        self.panel._rotate_tool.on_left_click(10.0, 10.0)
-        self.assertIsNotNone(self.panel._rotate_tool.first_point())
-        _press_esc(self.panel._view)
-        self.assertIsNone(self.panel._rotate_tool.first_point())
+        self.panel.canvas.rotate_tool.on_left_click(10.0, 10.0)
+        self.assertIsNotNone(self.panel.canvas.rotate_tool.first_point())
+        _press_esc(self.panel.canvas.view)
+        self.assertIsNone(self.panel.canvas.rotate_tool.first_point())
         self.assertIs(self.active_tool.active(), ImageTool.ROTATE)
-        _press_esc(self.panel._view)
+        _press_esc(self.panel.canvas.view)
         self.assertIsNone(self.active_tool.active())
 
     def test_with_no_tool_on_esc_does_nothing(self) -> None:
         self.assertIsNone(self.active_tool.active())
         self.assertFalse(self.panel._tool_escape.action.isEnabled())
-        _press_esc(self.panel._view)
+        _press_esc(self.panel.canvas.view)
         self.assertIsNone(self.active_tool.active())
 
 

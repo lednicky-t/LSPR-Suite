@@ -156,7 +156,7 @@ class ImageLayersPanelTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel.canvas.image_item.levels is not None)
         self.roi_id = self.toolbox.add_roi(*ROI_CENTRE, sample_diameter_px=16.0)
         blobs = np.zeros(SHAPE, dtype=bool)
         blobs[BLOB_A] = True
@@ -178,7 +178,7 @@ class ImageLayersPanelTest(unittest.TestCase):
     def _wand_click(self, row: float, col: float) -> None:
         if self.active_tool.active() is not ImageTool.SELECT_AREA:
             self.toolbar.tool_button(AreaSelectionMode.WAND).click()
-        scene = self.panel._plot.vb.mapViewToScene(QPointF(col + 0.5, row + 0.5))
+        scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(col + 0.5, row + 0.5))
         self.panel._on_scene_clicked(_Click(scene))
         self.assertTrue(_pump_until(lambda: not self.panel._selection_tools.wand.is_busy()))
         _pump(0.05)
@@ -197,20 +197,20 @@ class ImageLayersPanelTest(unittest.TestCase):
         self.assertTrue(all(self.layers.is_visible(layer) for layer in LAYERS))
 
     def test_the_mask_tint_is_drawn_above_the_roi_circles(self) -> None:
-        roi_layer = self.panel._roi_overlay.layers.data
+        roi_layer = self.panel.canvas.roi_overlay.layers.data
         self.assertGreater(self.panel._mask_tint.item.zValue(), roi_layer.zValue())
-        self.assertGreater(self.panel._lock_layer.item.zValue(), self.panel._mask_tint.item.zValue())
+        self.assertGreater(self.panel.canvas.lock_layer.item.zValue(), self.panel._mask_tint.item.zValue())
 
     def test_hiding_the_image_layer_hides_the_frame_and_shows_the_cover(self) -> None:
         self.button.form.eye_buttons[IMAGE].click()
         self.assertFalse(self.layers.is_visible(IMAGE))
-        self.assertEqual(self.panel._image_item.opacity(), 0.0)
+        self.assertEqual(self.panel.canvas.image_item.opacity(), 0.0)
         self.assertTrue(self.panel._image_cover.item.isVisible())
         rect = self.panel._image_cover.item.mapRectToParent(self.panel._image_cover.item.boundingRect())
         self.assertAlmostEqual(rect.width(), SHAPE[1])
         self.assertAlmostEqual(rect.height(), SHAPE[0])
         self.button.form.eye_buttons[IMAGE].click()
-        self.assertEqual(self.panel._image_item.opacity(), 1.0)
+        self.assertEqual(self.panel.canvas.image_item.opacity(), 1.0)
         self.assertFalse(self.panel._image_cover.item.isVisible())
 
     def test_mask_and_roi_eyes_are_the_existing_toggles(self) -> None:
@@ -313,7 +313,7 @@ class ImageLayersPanelTest(unittest.TestCase):
         self.button.bind_ui_state(store)
         self.assertEqual(self.layers.active(), ROI)
         self.assertFalse(self.layers.is_visible(IMAGE))
-        self.assertEqual(self.panel._image_item.opacity(), 0.0)
+        self.assertEqual(self.panel.canvas.image_item.opacity(), 0.0)
         self.layers.set_active(MASK)
         self.layers.set_visible(IMAGE, True)
         self.assertEqual(store.values[IMAGE_ACTIVE_LAYER.key], MASK)

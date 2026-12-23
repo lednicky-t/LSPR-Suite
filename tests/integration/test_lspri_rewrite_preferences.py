@@ -300,7 +300,7 @@ class WindowTests(unittest.TestCase):
         dialog.cache_combo.setCurrentIndex(dialog.cache_combo.findData(0))
         dialog.button_box.button(Button.Ok).click()
         self.assertEqual(self.panel.overlay_cache_mb, 0)
-        self.assertFalse(self.panel._roi_overlay.layers.enabled)
+        self.assertFalse(self.panel.canvas.roi_overlay.layers.enabled)
         self.assertEqual(self._open().values().overlay_cache_mb, 0, "reopening shows what was applied")
 
     def test_gpu_drawing_without_opengl_stays_off_and_says_so(self) -> None:

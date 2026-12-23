@@ -18,7 +18,6 @@ easy to break by "just" mutating state directly in a handler.
 
 from __future__ import annotations
 
-import gc
 import sys
 import tempfile
 import time
@@ -28,13 +27,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent  # noqa: E402
+from tests._qt_cleanup import destroy_panel  # noqa: E402
 
 ensure_repo_paths()
 
@@ -65,14 +65,8 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
     raise
 
 def _destroy(panel) -> None:
-    """Destroy a test's panel now, in order (the cure of `test_lspri_rewrite_chromatic_tab.py`, 2026-10-18). Left alone, the panels of all earlier tests wait
-    for the cyclic garbage collector and are destroyed in one go in the middle of a later test's event loop, which crashes Qt natively (the known
-    "many panels GC'd at once" class; with the collector off this file never crashed, and adding the signal map on 2026-11-10 moved it to every run)."""
-    panel.hide()
-    panel.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
-    _APP.processEvents()
-    gc.collect()
+    """Destroy a test's panel now, in order (`tests/_qt_cleanup.destroy_panel` says why)."""
+    destroy_panel(_APP, panel)
 
 import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
@@ -157,7 +151,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         # The first picture is drawn once the render thread has delivered it: wait for that, not for a
         # fixed time. The image and its levels are set in the same `setImage` call.
-        _pump_until(lambda: self.panel._image_item.image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
 
     # -- Background tab -----------------------------------------------------
@@ -204,10 +198,10 @@ class RewriteImagePanelTest(unittest.TestCase):
 
     def test_show_background_renders_the_estimate_not_the_data(self) -> None:
         self._load()
-        data = np.array(self.panel._image_item.image, copy=True)
+        data = np.array(self.panel.canvas.image_item.image, copy=True)
         self.panel.ribbon.background_tab._show_button.click()
         _pump()
-        shown = np.asarray(self.panel._image_item.image)
+        shown = np.asarray(self.panel.canvas.image_item.image)
         self.assertEqual(shown.shape, data.shape)
         # The 4000-count bright spot is smoothed away in the estimate (sigma 48 px).
         self.assertLess(float(shown.max()), 1000.0)
@@ -216,7 +210,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertGreater(float(self.panel._current_display_image.max()), 3000.0)
         self.panel.ribbon.background_tab._show_button.click()
         _pump()
-        self.assertGreater(float(np.asarray(self.panel._image_item.image).max()), 3000.0)
+        self.assertGreater(float(np.asarray(self.panel.canvas.image_item.image).max()), 3000.0)
 
     # -- highlight tint (decided from the frame's min / max before any mask is built) -------
 
@@ -253,8 +247,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         self._load()
         self.assertTrue(self.panel.navigation.cube_slider.isEnabled())
         self.assertEqual((self.panel.navigation.cube_slider.minimum(), self.panel.navigation.cube_slider.maximum()), (0, 1))
-        self.assertIsNotNone(self.panel._image_item.image)
-        self.assertEqual(self.panel._image_item.image.shape, (64, 80))
+        self.assertIsNotNone(self.panel.canvas.image_item.image)
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (64, 80))
 
     def test_rendering_happens_off_the_gui_thread(self) -> None:
         """CLAUDE.md: long image processing must not run on the main
@@ -271,7 +265,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self._load()
         self.dataset.clear_dataset()
         _pump()
-        self.assertIsNone(self.panel._image_item.image)
+        self.assertIsNone(self.panel.canvas.image_item.image)
         self.assertFalse(self.panel.navigation.cube_slider.isEnabled())
         self.assertIn("No dataset", self.panel._frame_text.status)
 
@@ -282,11 +276,11 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.geometry.set_image_tools_enabled(True)
         self.geometry.set_crop(8, 6, 48, 40)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (40, 48))
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (40, 48))
 
         self.geometry.set_image_tools_enabled(False)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (64, 80))
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (64, 80))
 
     # -- overlays -------------------------------------------------------
 
@@ -296,8 +290,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.roi_toolbox.add_roi(60.0, 45.0, sample_diameter_px=10.0)
         _pump()
 
-        sample_x, _ = self.panel._roi_overlay.sample_circles.outline_xy()
-        reference_x, _ = self.panel._roi_overlay.reference_curve.getData()
+        sample_x, _ = self.panel.canvas.roi_overlay.sample_circles.outline_xy()
+        reference_x, _ = self.panel.canvas.roi_overlay.reference_curve.getData()
         # N circles joined by N-1 NaN separators (the sample circles are one painted item, the rings one curve).
         self.assertEqual(len(sample_x), 2 * _CIRCLE_POINTS + 1)
         self.assertEqual(len(reference_x), 4 * _CIRCLE_POINTS + 3)
@@ -328,7 +322,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertEqual(submitted, [], "a ROI move must not re-render the frame")
         self.assertTrue(drawn, "the ROI overlay must still be redrawn")
         # The overlay really followed the ROI: its circle is centred on the new position (drawn half a cell in: `CELL_OFFSET`; the outline's mean is a hair off its middle).
-        sample_x, _sample_y = self.panel._roi_overlay.sample_circles.outline_xy()
+        sample_x, _sample_y = self.panel.canvas.roi_overlay.sample_circles.outline_xy()
         self.assertAlmostEqual(float(np.nanmean(sample_x)), 45.0 + CELL_OFFSET, delta=0.25)
 
     def test_a_roi_move_still_renders_when_the_background_estimate_excludes_the_rois(self) -> None:
@@ -368,9 +362,9 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.selection.set_roi_selection({roi_a})
         _pump()
 
-        self.assertEqual(len(self.panel._roi_overlay.selection_curve.getData()[0]), _CIRCLE_POINTS)
+        self.assertEqual(len(self.panel.canvas.roi_overlay.selection_curve.getData()[0]), _CIRCLE_POINTS)
         # Since fa61b11 the selected ROI stays on its own curve too (border on top): 2 circles + 1 separator.
-        self.assertEqual(len(self.panel._roi_overlay.sample_circles.outline_xy()[0]), 2 * _CIRCLE_POINTS + 1)
+        self.assertEqual(len(self.panel.canvas.roi_overlay.sample_circles.outline_xy()[0]), 2 * _CIRCLE_POINTS + 1)
 
     def test_overlay_follows_the_chromatic_affine_once(self) -> None:
         """At a wavelength with a chromatic correction the circle must sit where
@@ -385,7 +379,7 @@ class RewriteImagePanelTest(unittest.TestCase):
             self.panel._draw_roi_overlay()
             frame = (self.panel._current_cube(), self.panel._current_wavelength())
             center = self.roi_toolbox.display_position(roi_id, frame, shifted)
-            xs, ys = self.panel._roi_overlay.sample_circles.outline_xy()
+            xs, ys = self.panel.canvas.roi_overlay.sample_circles.outline_xy()
             self.assertEqual(center, (43.0, 28.0))  # pixel-index coordinates: the stored centre carried through the affine once
             drawn = (center[0] + CELL_OFFSET, center[1] + CELL_OFFSET)  # the canvas draws them half a cell in
             self.assertAlmostEqual(float(np.nanmean(xs[:-1])), drawn[0], places=6)
@@ -396,13 +390,13 @@ class RewriteImagePanelTest(unittest.TestCase):
         """Circles of one colour (a colour string; None = every circle) or on a curve item, counted by
         their points (NaN separators between circles do not count)."""
         if source is None or isinstance(source, str):
-            xs = self.panel._roi_overlay.sample_circles.outline_xy(source)[0]
+            xs = self.panel.canvas.roi_overlay.sample_circles.outline_xy(source)[0]
         else:
             xs = source.getData()[0]
         return 0 if xs is None else int(np.isfinite(xs).sum())
 
     def _default_color(self) -> str:
-        return self.panel._roi_overlay.sample.color
+        return self.panel.canvas.roi_overlay.sample.color
 
     def test_each_roi_is_drawn_in_its_own_colour(self) -> None:
         self._load()
@@ -416,7 +410,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         for color in (first, second):
             self.assertEqual(self._points(color), _CIRCLE_POINTS, color)
-            self.assertEqual(self.panel._roi_overlay.sample_circles.outline_color(color).name(), color)
+            self.assertEqual(self.panel.canvas.roi_overlay.sample_circles.outline_color(color).name(), color)
         self.assertEqual(self._points(self._default_color()), _CIRCLE_POINTS, "the ungrouped ROI keeps the default colour")
 
     def test_recolouring_moves_a_roi_to_another_colour_and_leaves_nothing_on_the_old_one(self) -> None:
@@ -444,7 +438,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.selection.set_roi_selection({1})
         _pump()
 
-        self.assertEqual(self._points(self.panel._roi_overlay.selection_curve), _CIRCLE_POINTS)
+        self.assertEqual(self._points(self.panel.canvas.roi_overlay.selection_curve), _CIRCLE_POINTS)
         # Since fa61b11 the selected ROI keeps its own colour and fill; the highlight is a border drawn on top.
         self.assertGreater(self._points(self.roi_toolbox.roi_by_id(1).sample_color_hex), 0, "still drawn in its own colour")
         self.assertEqual(self._points(self.roi_toolbox.roi_by_id(2).sample_color_hex), _CIRCLE_POINTS)
@@ -477,7 +471,7 @@ class RewriteImagePanelTest(unittest.TestCase):
             self.roi_toolbox.set_roi_colors((1,), f"#{i + 1:02x}{i + 1:02x}ff")
             self.panel._draw_overlays()
         # one painted item: only the colour in use exists, nothing piles up however often a ROI is recoloured
-        self.assertEqual(self.panel._roi_overlay.sample_circles.colors(), ["#3c3cff"])
+        self.assertEqual(self.panel.canvas.roi_overlay.sample_circles.colors(), ["#3c3cff"])
         self.assertEqual(self._points("#3c3cff"), _CIRCLE_POINTS)
 
     def test_clearing_the_dataset_empties_every_roi_circle(self) -> None:
@@ -487,7 +481,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         _pump()
         self.dataset.clear_dataset()
         _pump(0.2)
-        self.assertEqual(self.panel._roi_overlay.sample_circles.circle_count(), 0)
+        self.assertEqual(self.panel.canvas.roi_overlay.sample_circles.circle_count(), 0)
 
     # -- interaction ----------------------------------------------------
 
@@ -526,7 +520,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         _pump()
 
         self.assertIn(self.panel._current_wavelength(), (500.0, 600.0))
-        self.assertIsNotNone(self.panel._image_item.image)
+        self.assertIsNotNone(self.panel.canvas.image_item.image)
         self.assertNotIn("Cannot show", self.panel._tool_status)
 
     def test_a_missing_frame_is_reported_not_raised(self) -> None:
@@ -582,7 +576,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.geometry.set_image_tools_enabled(True)
         self.geometry.set_rotation(3.0)
         _pump()
-        item = self.panel._image_item
+        item = self.panel.canvas.image_item
         self.assertTrue(np.isnan(item.image).any(), "the rotated frame has no-data corners")
         self.assertEqual(item.image.dtype, np.float32)
         self.assertIsNotNone(item._prepared_qimage, "the picture made on the render thread is in use")
@@ -594,7 +588,7 @@ class RewriteImagePanelTest(unittest.TestCase):
 
     def test_an_upright_frame_is_drawn_by_pyqtgraph_and_its_range_comes_from_the_render_thread(self) -> None:
         self._load()
-        item = self.panel._image_item
+        item = self.panel.canvas.image_item
         self.assertFalse(np.isnan(item.image).any())
         self.assertIsNone(item._prepared_qimage)
         self.assertEqual(self.panel._last_data_range, (float(item.image.min()), float(item.image.max())))
@@ -602,7 +596,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     # -- fixed display range (2026-10-14, maintainer request: every frame must be comparable) --------
 
     def _levels_on_screen(self) -> np.ndarray:
-        return np.asarray(self.panel._image_item.levels, dtype=np.float32)
+        return np.asarray(self.panel.canvas.image_item.levels, dtype=np.float32)
 
     def _wait_for_levels(self, expected, atol: float = 0.0) -> None:
         """Pump until the picture on screen has the *expected* levels (the render thread draws them, so a
@@ -611,7 +605,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         expected = np.asarray(expected, dtype=np.float32)
 
         def matches() -> bool:
-            levels = self.panel._image_item.levels
+            levels = self.panel.canvas.image_item.levels
             return levels is not None and np.allclose(np.asarray(levels, dtype=np.float32), expected, rtol=0, atol=atol)
 
         _pump_until(matches)
@@ -645,7 +639,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self._load()
         self.panel.set_display_range(True, 150.0, 3000.0)
         _pump()
-        item = self.panel._image_item
+        item = self.panel.canvas.image_item
         reference = pg.ImageItem(axisOrder="row-major")
         reference.setImage(np.array(item.image, copy=True), autoLevels=False, levels=np.asarray((150.0, 3000.0), np.float32))
         np.testing.assert_array_equal(self._painted_rgba(item), self._painted_rgba(reference))
@@ -658,7 +652,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.geometry.set_rotation(3.0)
         self.panel.set_display_range(True, 150.0, 3000.0)
         _pump()
-        item = self.panel._image_item
+        item = self.panel.canvas.image_item
         finite = np.isfinite(item.image)
         self.assertFalse(finite.all(), "the rotated frame has no-data corners")
         self.assertIsNotNone(item._prepared_qimage, "made on the render thread with the fixed range")
@@ -754,7 +748,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         request) - here, reading `_image_item.image` directly rather than
         snapping to a 1D curve, since this is a 2D pixel lookup."""
         self._load()
-        overlay = self.panel._cursor_overlay
+        overlay = self.panel.tab_tools.cursor_overlay
         self.assertFalse(overlay._enabled)
         overlay.toggle()
         self.assertTrue(overlay._enabled)
@@ -763,12 +757,12 @@ class RewriteImagePanelTest(unittest.TestCase):
         x, y, text = result
         self.assertEqual((x, y), (38.5, 30.5))
         self.assertIn("(38, 30)", text)
-        expected = float(self.panel._image_item.image[30, 38])
+        expected = float(self.panel.canvas.image_item.image[30, 38])
         self.assertIn(f"{expected:.0f}", text)  # whole numbers, see no_data.format_pixel_value
 
     def test_cursor_overlay_off_image_returns_none(self) -> None:
         self._load()
-        overlay = self.panel._cursor_overlay
+        overlay = self.panel.tab_tools.cursor_overlay
         overlay.toggle()
         self.assertIsNone(overlay._value_at(-5.0, -5.0))
         self.assertIsNone(overlay._value_at(9999.0, 9999.0))
@@ -1135,7 +1129,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         top_bar_layout = self.panel.ribbon.layout()
         self.assertIs(self.panel.ribbon.tool_info.parent(), self.panel.ribbon)
         # (Moved again 2026-10-23: the cursor toggle is the first icon of the View tab's "Image" group.)
-        self.assertIs(self.panel._cursor_overlay.icon_label.parent(), self.panel.ribbon.view_tab.display_range_controls)
+        self.assertIs(self.panel.tab_tools.cursor_overlay.icon_label.parent(), self.panel.ribbon.view_tab.display_range_controls)
         # The ribbon sits in its roll-up drawer (2026-10-16), which is what the bar's layout holds.
         ribbon_index = top_bar_layout.indexOf(self.panel.ribbon.drawer)
         info_index = top_bar_layout.indexOf(self.panel.ribbon.tool_info)
@@ -1671,8 +1665,8 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertFalse(fields["c_labels"])
         self.assertFalse(fields["c_mask"])
         self.assertGreater(fields["c_target_fps"], 0.0)
-        self.panel._roi_overlay.labels_visible = True
-        self.panel._roi_overlay.reference.visible = False
+        self.panel.canvas.roi_overlay.labels_visible = True
+        self.panel.canvas.roi_overlay.reference.visible = False
         changed = self.panel._play_config_fields()
         self.assertTrue(changed["c_labels"])
         self.assertFalse(changed["c_reference"])
@@ -1684,11 +1678,11 @@ class RewriteImagePanelTest(unittest.TestCase):
     def _step_overlay(self, cube: int, wavelength: float) -> None:
         """What the slideshow does per frame for the overlay: select the frame, run the per-frame redraw, paint once. The view is
         held still (no picture is kept for `SETTLE_MS` after a pan / zoom, and loading the dataset just set the view range)."""
-        self.panel._roi_overlay.layers._view_settled()
+        self.panel.canvas.roi_overlay.layers._view_settled()
         self.selection.set_cube(cube)
         self.selection.set_wavelength(wavelength)
         self.panel._draw_roi_overlay(only_if_changed=True)
-        self.panel._view.grab()  # a paint: this is where a picture is made and kept
+        self.panel.canvas.view.grab()  # a paint: this is where a picture is made and kept
 
     def _chromatic_shifts(self):
         """`affine_for` patched to a different shift per wavelength (like a chromatic correction)."""
@@ -1700,9 +1694,9 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
         wavelengths = (500.0, 550.0, 600.0)
         shifts = {w: np.array([[1.0, 0.0, 1.5 * index], [0.0, 1.0, -index]]) for index, w in enumerate(wavelengths)}
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         with patch.object(self.chromatic, "affine_for", side_effect=lambda frame: shifts[frame[1]]):
-            with patch.object(self.panel._roi_overlay, "draw", wraps=self.panel._roi_overlay.draw) as draw:
+            with patch.object(self.panel.canvas.roi_overlay, "draw", wraps=self.panel.canvas.roi_overlay.draw) as draw:
                 for _lap in range(2):  # the first lap(s) make the pictures
                     for wavelength in wavelengths:
                         self._step_overlay(0, wavelength)
@@ -1724,13 +1718,13 @@ class RewriteImagePanelTest(unittest.TestCase):
 
         self._load()
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         self.panel._draw_roi_overlay()  # what a ROI click, edit or style change runs
         self.assertTrue(layers.settle_pending)
-        self.panel._view.grab()
+        self.panel.canvas.view.grab()
         self.assertEqual(layers.cached_states, 0, "not before it has held")
         QTest.qWait(SETTLE_MS + 150)
-        self.panel._view.grab()
+        self.panel.canvas.view.grab()
         self.assertEqual(layers.cached_states, 1)
 
     def test_a_roi_timeline_does_not_make_every_cube_a_new_overlay_state(self) -> None:
@@ -1741,9 +1735,9 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.roi_toolbox.move_roi(roi_id, 44.0, 33.0, cube=0, scope="persistent")  # a timeline exists, with one change
         self.assertTrue(self.roi_toolbox.has_timeline())
         self.assertEqual(self.roi_toolbox.geometry_segment(0), self.roi_toolbox.geometry_segment(1))
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         with self._chromatic_shifts():
-            with patch.object(self.panel._roi_overlay, "draw", wraps=self.panel._roi_overlay.draw) as draw:
+            with patch.object(self.panel.canvas.roi_overlay, "draw", wraps=self.panel.canvas.roi_overlay.draw) as draw:
                 for _lap in range(2):
                     for wavelength in (500.0, 550.0, 600.0):
                         self._step_overlay(0, wavelength)
@@ -1757,7 +1751,7 @@ class RewriteImagePanelTest(unittest.TestCase):
     def test_editing_a_roi_drops_the_cached_overlay(self) -> None:
         self._load()
         roi_id = self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         with self._chromatic_shifts():
             for _lap in range(2):
                 for wavelength in (500.0, 550.0, 600.0):
@@ -1766,12 +1760,12 @@ class RewriteImagePanelTest(unittest.TestCase):
             self.roi_toolbox.set_roi_colors((roi_id,), "#112233")  # a ROI edit bumps the revision: a new epoch
             self._step_overlay(0, 500.0)
             self.assertEqual(layers.cached_states, 0)
-            self.assertIn("#112233", self.panel._roi_overlay.sample_circles.colors())
+            self.assertIn("#112233", self.panel.canvas.roi_overlay.sample_circles.colors())
 
     def test_a_forced_redraw_starts_the_cache_afresh(self) -> None:
         self._load()
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
-        layers = self.panel._roi_overlay.layers
+        layers = self.panel.canvas.roi_overlay.layers
         with self._chromatic_shifts():
             for _lap in range(2):
                 for wavelength in (500.0, 550.0, 600.0):
@@ -1796,7 +1790,7 @@ class RewriteImagePanelTest(unittest.TestCase):
         self.assertEqual(info.width(), _BUTTON_SIZE)
         self.assertEqual(info.iconSize().width(), _ICON_SIZE)
         self.assertEqual(info.styleSheet(), transparent_icon_button_stylesheet())
-        cursor = self.panel._cursor_overlay.icon_label
+        cursor = self.panel.tab_tools.cursor_overlay.icon_label
         self.assertEqual((cursor.width(), cursor.height()), (BUTTON_SIZE, BUTTON_SIZE))
         self.assertEqual(cursor.iconSize().width(), ICON_SIZE)
 
@@ -1814,7 +1808,7 @@ class RewriteImagePanelTest(unittest.TestCase):
                 break
         self.assertIsNotNone(canvas_column)
         # Since 2026-11-14 the view sits in a row with the selection toolbar, below the top bar (the row is the side rails' widget since 2026-11-22).
-        self.assertTrue(self.panel.side_rails.isAncestorOf(self.panel._view))
+        self.assertTrue(self.panel.side_rails.isAncestorOf(self.panel.canvas.view))
         self.assertLess(canvas_column.indexOf(self.panel.ribbon), canvas_column.indexOf(self.panel.side_rails))
         style = self.panel.ribbon.styleSheet()
         self.assertIn("border: none", style)
@@ -2008,7 +2002,7 @@ class RewriteImagePanelViewportPersistenceTest(unittest.TestCase):
         self.dataset.load_dataset(self.dataset_model)
         _pump()
         self.assertTrue(panel._view_range_restored)
-        self.assertIsNotNone(panel._image_item.image)
+        self.assertIsNotNone(panel.canvas.image_item.image)
 
     def test_a_saved_range_is_applied_after_the_first_render(self) -> None:
         """`setAspectLocked(True)` (panel.py's `_build_ui`) means an exact
@@ -2025,7 +2019,7 @@ class RewriteImagePanelViewportPersistenceTest(unittest.TestCase):
         baseline = self._build_panel(initial_view_range=None)
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        full_x_range = baseline._plot.vb.viewRange()[0]
+        full_x_range = baseline.canvas.plot.vb.viewRange()[0]
         full_span = full_x_range[1] - full_x_range[0]
         baseline._renderer.stop()
         baseline.close()
@@ -2033,7 +2027,7 @@ class RewriteImagePanelViewportPersistenceTest(unittest.TestCase):
         panel = self._build_panel(initial_view_range=((5.0, 45.0), (2.0, 30.0)))
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        x_range, y_range = panel._plot.vb.viewRange()
+        x_range, y_range = panel.canvas.plot.vb.viewRange()
         self.assertAlmostEqual(self._center(*x_range), 25.0, delta=0.5)
         self.assertAlmostEqual(self._center(*y_range), 16.0, delta=0.5)
         self.assertGreaterEqual(x_range[1] - x_range[0], 39.5)
@@ -2064,10 +2058,10 @@ class RewriteImagePanelViewportPersistenceTest(unittest.TestCase):
         panel = self._build_panel(initial_view_range=((5.0, 45.0), (2.0, 30.0)))
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         panel._selection.set_wavelength(550.0)
         _pump()
-        x_range, _ = panel._plot.vb.viewRange()
+        x_range, _ = panel.canvas.plot.vb.viewRange()
         # Moved to (roughly) the manual target's own center, not snapped
         # back to the restored range's center (25.0).
         self.assertAlmostEqual(self._center(*x_range), 40.0, delta=2.0)
@@ -2078,7 +2072,7 @@ class RewriteImagePanelViewportPersistenceTest(unittest.TestCase):
         _pump()
         received: list[tuple[float, float, float, float]] = []
         panel.view_range_changed.connect(lambda *args: received.append(args))
-        panel._plot.vb.setRange(xRange=(10.0, 50.0), yRange=(5.0, 40.0), padding=0.0)
+        panel.canvas.plot.vb.setRange(xRange=(10.0, 50.0), yRange=(5.0, 40.0), padding=0.0)
         _pump(1.0)  # longer than _VIEW_RANGE_PERSIST_DEBOUNCE_MS
         self.assertTrue(received)
         x_min, x_max, y_min, y_max = received[-1]

@@ -196,11 +196,11 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.panel.resize(900, 600)
         self.panel.show()
         self.dataset.load_dataset(dataset)
-        _pump_until(lambda: self.panel._area_tool._image_shape is not None)
+        _pump_until(lambda: self.panel.canvas.area_tool._image_shape is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
         self.style = self.toolbar.style
-        self.outlines = self.panel._area_tool._outlines
+        self.outlines = self.panel.canvas.area_tool._outlines
 
     def tearDown(self) -> None:
         self.panel._renderer.stop()
@@ -210,7 +210,7 @@ class SelectionViewPopupTest(unittest.TestCase):
     # -- one style for everyone -----------------------------------------------------------------------------
 
     def test_the_outlines_the_icons_and_the_pop_up_share_one_style(self) -> None:
-        self.assertIs(self.style, self.panel._area_tool.style)
+        self.assertIs(self.style, self.panel.canvas.area_tool.style)
         self.assertIs(self.style, self.outlines.style)
         self.assertIs(self.style, self.toolbar.view_form._style)
 
@@ -293,7 +293,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.area.set_rectangle(10, 10, 40, 40)
         self.style.set_border_shown(PAST, False)
         self.assertFalse(self.outlines.is_animating())
-        tool = self.panel._area_tool
+        tool = self.panel.canvas.area_tool
         self.assertTrue(tool.begin_gesture(20.0, 20.0))
         tool.update_gesture(50.0, 45.0)
         self.assertTrue(self.outlines.present_items()[1].isVisible())
@@ -304,7 +304,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.toolbar.tool_button(AreaSelectionMode.RECTANGLE).click()
         self.style.set_step(PRESENT, 4)
         self.style.set_color(PRESENT, "#00ff00")
-        tool = self.panel._area_tool
+        tool = self.panel.canvas.area_tool
         self.assertTrue(tool.begin_gesture(10.0, 10.0))
         tool.update_gesture(40.0, 30.0)
         fill = self.outlines.fill_item(PRESENT)
@@ -319,7 +319,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         """A selection, then the rectangle tool pressed with Subtract: the result outline (the selection as it will stand) is drawn at once."""
         self.area.set_rectangle(5, 5, 20, 20)
         self.toolbar.tool_button(AreaSelectionMode.RECTANGLE).click()
-        self.assertTrue(self.panel._area_tool.begin_gesture(30.0, 30.0, SUBTRACT))
+        self.assertTrue(self.panel.canvas.area_tool.begin_gesture(30.0, 30.0, SUBTRACT))
         self.assertTrue(self.outlines.result_items()[1].isVisible())
 
     def test_the_result_dashes_have_the_selections_colour_and_follow_it_not_the_drawn_shapes(self) -> None:
@@ -330,7 +330,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.assertEqual(ants.pen().color().name(), "#123456", "recoloured with the selection")
         self.style.set_color(PRESENT, "#654321")
         self.assertEqual(ants.pen().color().name(), "#123456", "the drawn shape's colour does not reach it")
-        self.panel._area_tool.cancel_gesture()
+        self.panel.canvas.area_tool.cancel_gesture()
 
     def test_the_result_is_filled_like_the_selection(self) -> None:
         self._start_subtract_drag()
@@ -342,7 +342,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.assertTrue(fill.isVisible())
         self.assertAlmostEqual(fill.brush().color().alphaF(), 0.5, places=2)
         self.assertEqual(fill.brush().color().name(), self.style.color(PAST))
-        self.panel._area_tool.cancel_gesture()
+        self.panel.canvas.area_tool.cancel_gesture()
 
     def test_the_result_border_goes_with_the_selections_border_switch(self) -> None:
         self._start_subtract_drag()
@@ -353,7 +353,7 @@ class SelectionViewPopupTest(unittest.TestCase):
         self.style.set_border_shown(PAST, False)
         self.assertFalse(base.isVisible() or ants.isVisible(), "the selection's border is off, so the result's is too")
         self.assertFalse(self.outlines.is_animating(), "nothing is left to crawl")
-        self.panel._area_tool.cancel_gesture()
+        self.panel.canvas.area_tool.cancel_gesture()
 
     # -- the Venn icons ----------------------------------------------------------------------------------------
 

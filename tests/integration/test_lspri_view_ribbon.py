@@ -157,7 +157,7 @@ class RailTests(_PanelCase):
         self.assertEqual(self.rails.sides(), {"selection": LEFT, "view": RIGHT})
         self.assertTrue(self.selection_rail.is_expanded() and self.view_rail.is_expanded())
         self._show()
-        image = self.panel._view.geometry()
+        image = self.panel.canvas.view.geometry()
         self.assertLess(self.selection_rail.geometry().right(), image.left() + 1)
         self.assertGreater(self.view_rail.geometry().left(), image.right() - 1)
 
@@ -194,7 +194,7 @@ class RailTests(_PanelCase):
     def test_both_on_the_left_the_toolbar_is_at_the_edge_and_the_view_ribbon_next_to_the_image(self) -> None:
         self.rails.set_side("view", LEFT)
         self._show()
-        selection, view, image = self.selection_rail.geometry(), self.view_rail.geometry(), self.panel._view.geometry()
+        selection, view, image = self.selection_rail.geometry(), self.view_rail.geometry(), self.panel.canvas.view.geometry()
         self.assertEqual(selection.left(), 0)
         self.assertEqual(view.left(), selection.right() + 1)
         self.assertEqual(image.left(), view.right() + 1)
@@ -202,7 +202,7 @@ class RailTests(_PanelCase):
     def test_both_on_the_right_the_order_is_mirrored(self) -> None:
         self.rails.set_side("selection", RIGHT)
         self._show()
-        selection, view, image = self.selection_rail.geometry(), self.view_rail.geometry(), self.panel._view.geometry()
+        selection, view, image = self.selection_rail.geometry(), self.view_rail.geometry(), self.panel.canvas.view.geometry()
         self.assertEqual(selection.right(), self.rails.width() - 1)
         self.assertEqual(view.right(), selection.left() - 1)
         self.assertEqual(image.right(), view.left() - 1)
@@ -211,12 +211,12 @@ class RailTests(_PanelCase):
         self.rails.set_side("selection", RIGHT)
         self.rails.set_side("view", LEFT)
         self._show()
-        self.assertLess(self.view_rail.geometry().right(), self.panel._view.geometry().left() + 1)
-        self.assertGreater(self.selection_rail.geometry().left(), self.panel._view.geometry().right() - 1)
+        self.assertLess(self.view_rail.geometry().right(), self.panel.canvas.view.geometry().left() + 1)
+        self.assertGreater(self.selection_rail.geometry().left(), self.panel.canvas.view.geometry().right() - 1)
 
     def test_the_image_has_no_margin_against_the_toolbar_on_whichever_side_it_is(self) -> None:
         def margins() -> tuple[int, int]:
-            box = self.panel._view.ci.layout.getContentsMargins()
+            box = self.panel.canvas.view.ci.layout.getContentsMargins()
             return int(box[0]), int(box[2])
 
         self.assertEqual(margins(), (0, 9))
@@ -227,17 +227,17 @@ class RailTests(_PanelCase):
 
     def test_rolling_a_rail_up_leaves_only_its_handle_and_the_image_gets_the_room(self) -> None:
         self._show()
-        before = self.panel._view.width()
+        before = self.panel.canvas.view.width()
         self.assertTrue(self.view_rail.set_expanded(False))
         _wait_for_roll(self.view_rail)
         self.assertTrue(self.view_rail.content.isHidden())
         self.assertEqual((self.view_rail.width(), self.view_rail.height()), (14, 12), "only the handle is left")
-        self.assertGreater(self.panel._view.width(), before)
+        self.assertGreater(self.panel.canvas.view.width(), before)
         self.assertIn("Show the view ribbon", self.view_rail.grip.toolTip())
         self.assertTrue(self.view_rail.set_expanded(True))
         _wait_for_roll(self.view_rail)
         self.assertFalse(self.view_rail.content.isHidden())
-        self.assertEqual(self.panel._view.width(), before)
+        self.assertEqual(self.panel.canvas.view.width(), before)
         self.assertFalse(self.view_rail.set_expanded(True), "already down")
 
     def test_a_double_click_on_the_grip_rolls_it_up_and_a_click_on_the_handle_rolls_it_down(self) -> None:
@@ -514,7 +514,7 @@ class OrderTests(_PanelCase):
 
     def test_the_scale_bar_icon_is_in_the_image_group_right_after_the_cursor_icon(self) -> None:
         tab = self.view_tab
-        cursor = self.panel._cursor_overlay.icon_label
+        cursor = self.panel.tab_tools.cursor_overlay.icon_label
         box = tab.display_range_controls.layout()
         order = [box.itemAt(index).widget() for index in range(box.count())]
         controls = tab.display_range_controls

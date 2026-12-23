@@ -178,7 +178,7 @@ class ModifyBrushTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel.selection_regions.displayed_shape() is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel.selection_regions.displayed_shape() is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
         self.menu = self.panel._selection_tools.modify_menu
@@ -193,7 +193,7 @@ class ModifyBrushTest(unittest.TestCase):
     # -- helpers ---------------------------------------------------------------------------------------------------
 
     def _scene(self, x: float, y: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
 
     def _selected(self) -> np.ndarray:
         selected = self.area.selected_mask(SHAPE)
@@ -420,7 +420,7 @@ class ModifyBrushTest(unittest.TestCase):
         self.assertEqual(self.mask.settings().brush_size_px, 21)
         self._arm_brush()
         self.panel._interaction.on_scene_moved(self._scene(60.0, 60.0))
-        ring = self.panel._area_tool._cursor_items[-1]
+        ring = self.panel.canvas.area_tool._cursor_items[-1]
         self.assertTrue(ring.isVisible())
         self.assertAlmostEqual(ring.rect().width(), 21.0)
         self.assertAlmostEqual(ring.rect().center().x(), 60.0)
@@ -443,7 +443,7 @@ class ModifyBrushTest(unittest.TestCase):
         drag(80.0, 0.0)  # one doubling to the right
         self.assertEqual(self.form.size_spin.value(), 20)
         self.assertEqual(self.mask.settings().brush_size_px, 20, "the size is the mask tools' setting")
-        ring = self.panel._area_tool._cursor_items[-1]
+        ring = self.panel.canvas.area_tool._cursor_items[-1]
         self.assertTrue(ring.isVisible())
         self.assertAlmostEqual(ring.rect().width(), 20.0)
         self.assertAlmostEqual(ring.rect().center().x(), 60.0, places=1)

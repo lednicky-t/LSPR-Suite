@@ -258,7 +258,7 @@ class ImagePanelTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._image_item.image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel.canvas.image_item.image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.tab = self.panel.ribbon.roi_tab
         self.first = self.roi_toolbox.add_roi(40.0, 40.0)
@@ -271,7 +271,7 @@ class ImagePanelTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def _scene(self, x: float, y: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
 
     def _click_on_image(self, x: float, y: float) -> None:
         self.panel._on_scene_clicked(_Click(self._scene(x, y)))

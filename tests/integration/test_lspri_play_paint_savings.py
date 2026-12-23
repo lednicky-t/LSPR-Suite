@@ -56,7 +56,7 @@ class OpaqueViewportTest(unittest.TestCase):
         self.addCleanup(window.close)
         panel = window.findChild(ImagePanel)
         self.assertFalse(panel.gpu_drawing, "offscreen: processor drawing")
-        self.assertTrue(panel._view.viewport().testAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent))
+        self.assertTrue(panel.canvas.view.viewport().testAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent))
 
 
 class NoDataOnRenderThreadTest(unittest.TestCase):

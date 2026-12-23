@@ -158,7 +158,7 @@ class RotateToolTest(unittest.TestCase):
             self.roi_toolbox, self.selection, self.active_tool, ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tool = self.panel._rotate_tool
+        self.tool = self.panel.canvas.rotate_tool
         self.status_messages: list[str] = []
         self.panel.tool_status_changed.connect(self.status_messages.append)
         # QMenu.exec() blocks on a real event loop waiting for a click that
@@ -181,7 +181,7 @@ class RotateToolTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         _pump(0.1)
 
     def tearDown(self) -> None:
@@ -201,7 +201,7 @@ class RotateToolTest(unittest.TestCase):
     def _click(self, x: float, y: float, button: Qt.MouseButton = Qt.MouseButton.LeftButton) -> None:
         """A click at *view* coordinate (x, y), routed the way pyqtgraph
         would: view -> scene position -> the panel's own click handler."""
-        vb = self.panel._plot.vb
+        vb = self.panel.canvas.plot.vb
         scene_pos = vb.mapViewToScene(QPointF(x, y))
         self.panel._on_scene_clicked(_Click(scene_pos, button))
 
@@ -381,7 +381,7 @@ class RotateToolTest(unittest.TestCase):
 
         self.active_tool.set_active(ImageTool.ROTATE, True)
         event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier)
-        QtWidgets.QApplication.sendEvent(self.panel._view, event)
+        QtWidgets.QApplication.sendEvent(self.panel.canvas.view, event)
         self.assertAlmostEqual(self._rotation(), 0.1)
 
     # -- panel behavior while rotating --------------------------------------
@@ -389,33 +389,33 @@ class RotateToolTest(unittest.TestCase):
     def test_preview_is_uncropped_with_a_crop_outline_and_returns_cropped(self) -> None:
         self.geometry.set_crop(8, 6, 48, 40)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (40, 48))
-        outline_x = self.panel._crop_outline_curve.getData()[0]
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (40, 48))
+        outline_x = self.panel.canvas.crop_outline_curve.getData()[0]
         self.assertTrue(outline_x is None or len(outline_x) == 0)  # no outline outside the tool
 
         self.active_tool.set_active(ImageTool.ROTATE, True)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (64, 80))  # whole image
-        xs, ys = self.panel._crop_outline_curve.getData()
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (64, 80))  # whole image
+        xs, ys = self.panel.canvas.crop_outline_curve.getData()
         self.assertEqual((min(xs), max(xs), min(ys), max(ys)), (8.0, 56.0, 6.0, 46.0))
 
         # The crop itself is untouched by rotating, and re-applied on exit.
         self.assertTrue(self.geometry.settings().crop.enabled)
         self.active_tool.set_active(ImageTool.ROTATE, False)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (40, 48))
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (40, 48))
 
     def test_roi_overlay_is_hidden_while_rotating_and_restored_after(self) -> None:
         self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
         _pump()
-        self.assertGreater(len(self.panel._roi_overlay.sample_circles.outline_xy()[0]), 0)
+        self.assertGreater(len(self.panel.canvas.roi_overlay.sample_circles.outline_xy()[0]), 0)
         self.active_tool.set_active(ImageTool.ROTATE, True)
         _pump()
-        xs = self.panel._roi_overlay.sample_circles.outline_xy()[0]
+        xs = self.panel.canvas.roi_overlay.sample_circles.outline_xy()[0]
         self.assertTrue(xs is None or len(xs) == 0)
         self.active_tool.set_active(ImageTool.ROTATE, False)
         _pump()
-        self.assertGreater(len(self.panel._roi_overlay.sample_circles.outline_xy()[0]), 0)
+        self.assertGreater(len(self.panel.canvas.roi_overlay.sample_circles.outline_xy()[0]), 0)
 
     def test_clicks_never_select_rois_while_rotating(self) -> None:
         roi_id = self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
@@ -445,7 +445,7 @@ class RotateToolTest(unittest.TestCase):
     # -- controls table ---------------------------------------------------
 
     def test_view_box_only_pans_with_the_middle_button(self) -> None:
-        self.assertIsInstance(self.panel._plot.vb, ImageViewBox)
+        self.assertIsInstance(self.panel.canvas.plot.vb, ImageViewBox)
 
         class _Drag:
             def __init__(self, button: Qt.MouseButton) -> None:
@@ -459,7 +459,7 @@ class RotateToolTest(unittest.TestCase):
 
         for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
             drag = _Drag(button)
-            self.panel._plot.vb.mouseDragEvent(drag)
+            self.panel.canvas.plot.vb.mouseDragEvent(drag)
             self.assertTrue(drag.ignored, button)
 
     def test_help_text_lists_the_tools_controls_and_the_always_available_ones(self) -> None:

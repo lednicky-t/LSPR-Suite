@@ -81,6 +81,23 @@ def destroy_new_top_level_widgets(app, existing: set[int]) -> int:
     return count
 
 
+def destroy_panel(app, panel) -> None:
+    """Destroy a test's bare panel (an `ImagePanel` built without a window) now, in order: hide, `deleteLater`, deliver the deletion,
+    then collect. Left alone, a test's panel waits for the cyclic garbage collector, which can clear the Python side of its children
+    (e.g. the `NavigationBar`'s attributes) before Qt destroys the widgets, so their event filters run on half-cleared objects
+    ("'NavigationBar' object has no attribute 'cube_title'"), and the panels of several tests destroyed in one go inside a later
+    test's event loop crashed Qt natively (`test_lspri_rewrite_chromatic_tab.py`, 2026-10-18)."""
+    import gc
+
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    panel.hide()
+    panel.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    app.processEvents()
+    gc.collect()
+
+
 def top_level_addresses(app) -> set[int]:
     from PyQt6 import sip
 

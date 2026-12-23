@@ -463,7 +463,7 @@ class SliderRibbonTest(unittest.TestCase):
     def test_fast_roi_outlines_are_thin_only_while_playing_and_only_when_switched_on(self) -> None:
         from lspr_imaging_app.panels.image.roi_overlay import SAMPLE_WIDTH, SAMPLE_WIDTH_FAST
 
-        circles = self.panel._roi_overlay.sample_circles
+        circles = self.panel.canvas.roi_overlay.sample_circles
         settings_panel = self.panel.navigation.slider_ribbon._settings_panel
         show = self.panel.navigation.slideshow
         self.selection.set_cube(0)
@@ -578,7 +578,7 @@ class SliderRibbonTest(unittest.TestCase):
         from PyQt6.QtWidgets import QGraphicsView
 
         show = self.panel.navigation.slideshow
-        view = self.panel._view
+        view = self.panel.canvas.view
         events: list[str] = []
         viewport = view.viewport()
         viewport.update = lambda *args: events.append("canvas repaint")
@@ -698,8 +698,8 @@ class SliderRibbonTest(unittest.TestCase):
 
     def _count_roi_draws(self):
         calls = []
-        original = self.panel._roi_overlay.draw
-        self.panel._roi_overlay.draw = lambda *a, **k: (calls.append(1), original(*a, **k))[1]
+        original = self.panel.canvas.roi_overlay.draw
+        self.panel.canvas.roi_overlay.draw = lambda *a, **k: (calls.append(1), original(*a, **k))[1]
         return calls
 
     def test_roi_overlay_is_not_redrawn_on_a_plain_wavelength_step_but_is_when_anything_changes(self) -> None:

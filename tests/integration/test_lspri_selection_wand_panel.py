@@ -161,7 +161,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         self.messages: list[str] = []
         self.panel.tool_status_changed.connect(self.messages.append)
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
-        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel._image_item.levels is not None)
+        _pump_until(lambda: self.panel._selection_tools.wand._image is not None and self.panel.canvas.image_item.levels is not None)
         _pump()
         self.form = self.panel._selection_tools.toolbar.wand_form
 
@@ -175,7 +175,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         self.panel._selection_tools.toolbar.tool_button(AreaSelectionMode.WAND).click()
 
     def _click(self, row: int, col: int, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> None:
-        scene = self.panel._plot.vb.mapViewToScene(QPointF(col + 0.5, row + 0.5))
+        scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(col + 0.5, row + 0.5))
         self.panel._on_scene_clicked(_Click(scene, Qt.MouseButton.LeftButton, modifiers))
         self.assertTrue(_pump_until(lambda: not self.panel._selection_tools.wand.is_busy()), "the wand finished")
         _pump(0.05)
@@ -197,7 +197,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         self.assertTrue(np.all(selected[disk]))
         self.assertFalse(np.any(selected & ~_disk(BRIGHT[0], BRIGHT[1], BRIGHT[2] + 2)))
         self.assertIsNotNone(self.area.region())
-        self.assertTrue(self.panel._area_tool.is_animating(), "the ants run around a pixel-map selection")
+        self.assertTrue(self.panel.canvas.area_tool.is_animating(), "the ants run around a pixel-map selection")
 
     def test_shift_adds_and_alt_takes_away(self) -> None:
         self._arm_wand()
@@ -353,7 +353,7 @@ class SelectionWandPanelTest(unittest.TestCase):
 
     def _right_drag(self, down: tuple[float, float], here: tuple[float, float], *, start: bool = False, finish: bool = False) -> bool:
         event = _Drag(QPointF(*down), QPointF(*here), start=start, finish=finish)
-        self.panel._plot.vb.mouseDragEvent(event)
+        self.panel.canvas.plot.vb.mouseDragEvent(event)
         return event.accepted
 
     def test_a_right_drag_with_the_wand_armed_sets_the_threshold_and_grow(self) -> None:
@@ -363,7 +363,7 @@ class SelectionWandPanelTest(unittest.TestCase):
         self.assertIs(form.settings().method, WandMethod.CONTRAST)
         form.contrast_threshold.setValue(3.0)
         form.grow.setValue(0)
-        centre = self.panel._plot.vb.mapViewToScene(QPointF(80.0, 60.0))
+        centre = self.panel.canvas.plot.vb.mapViewToScene(QPointF(80.0, 60.0))
         x0, y0 = centre.x(), centre.y()
         self.assertTrue(self._right_drag((x0, y0), (x0 + 5, y0 - 2), start=True))
         self.assertTrue(self.panel._selection_tools.wand_drag.readout.isVisible(), "the numbers are shown beside the cursor while the button is down")
@@ -383,7 +383,7 @@ class SelectionWandPanelTest(unittest.TestCase):
 
     def test_a_right_drag_makes_the_region_bigger_to_the_right_for_every_method(self) -> None:
         self._arm_wand()
-        centre = self.panel._plot.vb.mapViewToScene(QPointF(80.0, 60.0))
+        centre = self.panel.canvas.plot.vb.mapViewToScene(QPointF(80.0, 60.0))
         x0, y0 = centre.x(), centre.y()
         for method_picked in self.form.method_buttons:
             self.form.set_method(method_picked)

@@ -124,7 +124,7 @@ class WindowRestoreTests(unittest.TestCase):
         zarr_action.trigger()
         self.assertEqual(image.ribbon.current_category(), "OME-Zarr")
         self.assertIs(image._mask_scope.scope(), MaskScope.INDIVIDUAL)
-        self.assertTrue(image._cursor_overlay._enabled)
+        self.assertTrue(image.tab_tools.cursor_overlay._enabled)
         self.assertTrue(_panel(window, "Histogram", HistogramPanel)._plot.cursor_overlay()._enabled)
 
     def test_garbage_saved_values_fall_back_to_defaults(self) -> None:
@@ -142,7 +142,7 @@ class WindowRestoreTests(unittest.TestCase):
         window = self._build(on_settings_changed=saved.append)
         image = _panel(window, "Image", ImagePanel)
         image._mask_scope.set_scope(MaskScope.INDIVIDUAL)
-        image._cursor_overlay.toggle()
+        image.tab_tools.cursor_overlay.toggle()
         window.findChildren(ExportTab)[0]._chunk_spin.setValue(256)
         _wait_until(lambda: any("mask/scope" in s.ui_state for s in saved))
         state = saved[-1].ui_state

@@ -87,7 +87,7 @@ class SelectionToolbarRightClickTest(unittest.TestCase):
         self.panel.resize(900, 600)
         self.panel.show()
         self.dataset.load_dataset(dataset)
-        _pump_until(lambda: self.panel._area_tool._image_shape is not None)
+        _pump_until(lambda: self.panel.canvas.area_tool._image_shape is not None)
         _pump()
         self.toolbar = self.panel._selection_tools.toolbar
         self.layers_button = self.panel._selection_tools.layers_button

@@ -120,10 +120,10 @@ class PanelOptionTests(unittest.TestCase):
         self.assertEqual(self.panel.overlay_cache_mb, 256)
         self.panel.set_overlay_cache_mb(0)
         self.assertEqual(self.panel.overlay_cache_mb, 0)
-        self.assertFalse(self.panel._roi_overlay.layers.enabled)
+        self.assertFalse(self.panel.canvas.roi_overlay.layers.enabled)
         self.assertEqual(store.get(IMAGE_OVERLAY_CACHE_MB.key), 0)
         self.panel.set_overlay_cache_mb(512)
-        self.assertTrue(self.panel._roi_overlay.layers.enabled)
+        self.assertTrue(self.panel.canvas.roi_overlay.layers.enabled)
         self.assertEqual(store.get(IMAGE_OVERLAY_CACHE_MB.key), 512)
 
     def test_the_saved_choice_comes_back_and_a_bad_saved_value_falls_back_to_the_default(self) -> None:
@@ -169,8 +169,8 @@ class PanelOptionTests(unittest.TestCase):
             time.sleep(0.01)
         # No picture is kept for `SETTLE_MS` after the view range changed: the load set it, and this panel is never shown, so its first
         # paint delivers a pending resize that changes it again. Paint once, then hold the view still.
-        self.panel._view.grab()
-        self.panel._roi_overlay.layers._view_settled()
+        self.panel.canvas.view.grab()
+        self.panel.canvas.roi_overlay.layers._view_settled()
         roi_id = self.roi_toolbox.add_roi(40.0, 30.0, sample_diameter_px=10.0)
         shifts = {w: np.array([[1.0, 0.0, 1.5 * i], [0.0, 1.0, -i]]) for i, w in enumerate((500.0, 550.0, 600.0))}
         selection = self.panel._selection
@@ -179,15 +179,15 @@ class PanelOptionTests(unittest.TestCase):
                 for wavelength in (500.0, 550.0, 600.0):
                     selection.set_wavelength(wavelength)
                     self.panel._draw_roi_overlay(only_if_changed=True)
-                    self.panel._view.grab()
+                    self.panel.canvas.view.grab()
             selection.set_wavelength(600.0)
             self.panel._draw_roi_overlay(only_if_changed=True)  # a hit: the items still hold 500 nm, the last one drawn
-            stale_xs, _ = self.panel._roi_overlay.sample_circles.outline_xy()
+            stale_xs, _ = self.panel.canvas.roi_overlay.sample_circles.outline_xy()
             # the position is in pixel-index coordinates, the overlay is drawn half a cell further in (`CELL_OFFSET`)
             stale = self.roi_toolbox.display_position(roi_id, (0, 500.0), shifts[500.0])
             self.assertAlmostEqual(float(np.nanmean(stale_xs[:-1])), stale[0] + CELL_OFFSET, places=6, msg="the scenario must start with stale items")
             self.panel.set_overlay_cache_mb(0)
-            xs, _ys = self.panel._roi_overlay.sample_circles.outline_xy()
+            xs, _ys = self.panel.canvas.roi_overlay.sample_circles.outline_xy()
             expected = self.roi_toolbox.display_position(roi_id, (0, 600.0), shifts[600.0])
             self.assertAlmostEqual(float(np.nanmean(xs[:-1])), expected[0] + CELL_OFFSET, places=6, msg="stale overlay left on screen")
 

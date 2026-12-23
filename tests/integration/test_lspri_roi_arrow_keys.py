@@ -22,7 +22,7 @@ class RoiArrowKeyTests(unittest.TestCase):
 
     def press(self, arrow: str, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier) -> bool:
         event = QKeyEvent(QEvent.Type.KeyPress, _ARROWS[arrow], modifiers)
-        return bool(self.panel.eventFilter(self.panel._view, event))
+        return bool(self.panel.eventFilter(self.panel.canvas.view, event))
 
     # -- an arrow selects the nearest ROI that way -------------------------------------------------------------------------------
 
@@ -99,7 +99,7 @@ class RoiArrowKeyTests(unittest.TestCase):
         self.assertEqual((self.centre(1), self.centre(3)), ((21.0, 20.0), (60.0, 45.0)))
 
     def test_the_move_is_in_image_pixels_whatever_the_zoom(self) -> None:
-        self.panel._plot.vb.setRange(xRange=(0.0, 400.0), yRange=(0.0, 320.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 400.0), yRange=(0.0, 320.0), padding=0.0)
         self.selection.set_roi_selection({3})
         self.press("down", Qt.KeyboardModifier.ControlModifier)
         self.assertEqual(self.centre(3), (60.0, 46.0))

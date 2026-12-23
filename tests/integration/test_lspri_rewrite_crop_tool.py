@@ -428,13 +428,13 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
             self.roi_toolbox, self.selection, self.active_tool, ReferenceFrameModule(), HighlightRangeModule(),
             mask_scope=MaskScopeModule(),
         )
-        self.tool = self.panel._crop_tool
+        self.tool = self.panel.canvas.crop_tool
         self.enterContext(mock.patch.object(QtWidgets.QMenu, "exec", _pick_first_enabled_action))
         self.panel.resize(900, 700)
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         _pump(0.1)
 
     def tearDown(self) -> None:
@@ -444,7 +444,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         undo_manager.clear()
 
     def _drag_event(self, x: float, y: float, *, start: bool = False, finish: bool = False) -> _Drag:
-        scene_pos = self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        scene_pos = self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
         return _Drag(scene_pos, start=start, finish=finish)
 
     def test_activating_crop_makes_the_tool_active(self) -> None:
@@ -469,7 +469,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.assertIsNotNone(roi_id)
         _pump()
         self.active_tool.set_active(ImageTool.CROP, True)
-        self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(40.0, 30.0)), Qt.MouseButton.LeftButton))
+        self.panel._on_scene_clicked(_Click(self.panel.canvas.plot.vb.mapViewToScene(QPointF(40.0, 30.0)), Qt.MouseButton.LeftButton))
         self.assertEqual(self.selection.selected_roi_ids(), set())
 
     def test_right_click_menu_apply_commits_the_crop(self) -> None:
@@ -479,7 +479,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
         # Both actions enabled (there is something pending) - the patched
         # QMenu.exec auto-picks the first enabled one: "Apply crop".
-        self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
+        self.panel._on_scene_clicked(_Click(self.panel.canvas.plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
         self.assertTrue(self.geometry.settings().crop.enabled)
         self.assertEqual((self.geometry.settings().crop.width, self.geometry.settings().crop.height), (40, 30))
         self.assertIsNone(self.active_tool.active())  # apply also exits Crop mode
@@ -500,7 +500,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
             return None
 
         with mock.patch.object(QtWidgets.QMenu, "exec", _capture):
-            self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
+            self.panel._on_scene_clicked(_Click(self.panel.canvas.plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
         self.assertEqual(len(seen_menus), 1)
         (cancel_action,) = seen_menus[0].actions()  # nothing new to commit: no "Apply crop" in it
         self.assertEqual(cancel_action.text(), "Cancel crop\tEsc")  # nothing pending: Esc leaves Crop too, so the key is shown (2026-12-21)
@@ -513,7 +513,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         crop" at index 0 is disabled) - standing in for the user picking
         it themselves."""
         self.active_tool.set_active(ImageTool.CROP, True)
-        self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
+        self.panel._on_scene_clicked(_Click(self.panel.canvas.plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
         self.assertIsNone(self.active_tool.active())
         self.assertFalse(self.geometry.settings().crop.enabled)  # nothing was ever applied
 
@@ -526,17 +526,17 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.CROP, True)
         self.tool.set_size(50, 50)  # an unapplied edit
         with mock.patch.object(QtWidgets.QMenu, "exec", lambda menu, *_a, **_k: menu.actions()[1]):  # "Cancel crop"
-            self.panel._on_scene_clicked(_Click(self.panel._plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
+            self.panel._on_scene_clicked(_Click(self.panel.canvas.plot.vb.mapViewToScene(QPointF(0.0, 0.0)), Qt.MouseButton.RightButton))
         self.assertIsNone(self.active_tool.active())
         self.assertEqual((self.geometry.settings().crop.width, self.geometry.settings().crop.height), (20, 20))
 
     def test_preview_is_uncropped_while_crop_is_active(self) -> None:
         self.geometry.set_crop(8, 6, 48, 40)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (40, 48))
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (40, 48))
         self.active_tool.set_active(ImageTool.CROP, True)
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (64, 80))  # whole frame
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (64, 80))  # whole frame
         self.assertEqual(self.tool.frame_size(), (80, 64))
 
     def test_size_controls_widget_shows_and_tracks_the_rect(self) -> None:
@@ -544,9 +544,9 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        self.assertTrue(self.panel._crop_controls.isVisible())
-        self.assertEqual(self.panel._crop_controls._width_spin.value(), 40)
-        self.assertEqual(self.panel._crop_controls._height_spin.value(), 30)
+        self.assertTrue(self.panel.canvas.crop_controls.isVisible())
+        self.assertEqual(self.panel.canvas.crop_controls._width_spin.value(), 40)
+        self.assertEqual(self.panel.canvas.crop_controls._height_spin.value(), 30)
 
     def test_size_controls_right_edge_aligns_with_the_rectangles_right_edge(self) -> None:
         """Maintainer's spec (2026-09-29): the apply button - the last,
@@ -556,16 +556,16 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        expected_scene = self.panel._plot.vb.mapViewToScene(QPointF(50.0, 40.0))
-        expected_view = self.panel._view.mapFromScene(expected_scene)
-        controls = self.panel._crop_controls
+        expected_scene = self.panel.canvas.plot.vb.mapViewToScene(QPointF(50.0, 40.0))
+        expected_view = self.panel.canvas.view.mapFromScene(expected_scene)
+        controls = self.panel.canvas.crop_controls
         self.assertEqual(controls.x() + controls.width(), expected_view.x())
 
     def test_size_fields_have_a_compact_fixed_width(self) -> None:
         """Maintainer's spec (2026-09-29): no more than 4-digit numbers'
         worth of width - QSpinBox's own default sizeHint is much wider,
         which was the big-gaps complaint."""
-        controls = self.panel._crop_controls
+        controls = self.panel.canvas.crop_controls
         self.assertLess(controls._width_spin.width(), 80)
         self.assertEqual(controls._width_spin.width(), controls._height_spin.width())
 
@@ -577,7 +577,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         parent's, so without an explicit override that stray resize cursor
         bled onto the whole floating widget - including the apply button,
         which gave no "this is clickable" hint at all when hovered."""
-        controls = self.panel._crop_controls
+        controls = self.panel.canvas.crop_controls
         self.assertEqual(controls.cursor().shape(), Qt.CursorShape.ArrowCursor)
         self.assertEqual(controls._apply_button.cursor().shape(), Qt.CursorShape.PointingHandCursor)
 
@@ -592,19 +592,19 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.geometry.set_crop(8, 6, 48, 40)  # comfortably larger than [1, 1]
         _pump()  # a real render, so frame_size is already known before activation
         self.active_tool.set_active(ImageTool.CROP, True)
-        self.assertEqual(self.panel._crop_controls._width_spin.value(), 48)
-        self.assertEqual(self.panel._crop_controls._height_spin.value(), 40)
+        self.assertEqual(self.panel.canvas.crop_controls._width_spin.value(), 48)
+        self.assertEqual(self.panel.canvas.crop_controls._height_spin.value(), 40)
 
     def test_size_controls_hidden_with_no_rectangle(self) -> None:
         self.active_tool.set_active(ImageTool.CROP, True)
-        self.assertFalse(self.panel._crop_controls.isVisible())
+        self.assertFalse(self.panel.canvas.crop_controls.isVisible())
 
     def test_editing_the_size_fields_resizes_the_rect(self) -> None:
         self.active_tool.set_active(ImageTool.CROP, True)
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        self.panel._crop_controls.size_edited.emit(20, 15)
+        self.panel.canvas.crop_controls.size_edited.emit(20, 15)
         self.assertEqual(self.tool.rect(), (10, 10, 20, 15))
 
     def test_apply_button_click_applies_the_crop(self) -> None:
@@ -612,7 +612,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        self.panel._crop_controls._apply_button.click()
+        self.panel.canvas.crop_controls._apply_button.click()
         self.assertTrue(self.geometry.settings().crop.enabled)
 
     def test_apply_exits_crop_mode_and_renders_the_cropped_image(self) -> None:
@@ -625,12 +625,12 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        self.panel._crop_controls._apply_button.click()
+        self.panel.canvas.crop_controls._apply_button.click()
         self.assertIsNone(self.active_tool.active())
         self.assertFalse(self.tool.is_active())
-        self.assertFalse(self.panel._crop_controls.isVisible())
+        self.assertFalse(self.panel.canvas.crop_controls.isVisible())
         _pump()
-        self.assertEqual(self.panel._image_item.image.shape, (30, 40))  # the cropped result, not the full 64x80 frame
+        self.assertEqual(self.panel.canvas.image_item.image.shape, (30, 40))  # the cropped result, not the full 64x80 frame
 
     def test_a_failed_apply_leaves_the_session_running(self) -> None:
         """Image Tools switched off blocks the commit (same rule Rotate
@@ -639,7 +639,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.CROP, True)
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
-        self.panel._crop_controls._apply_button.click()
+        self.panel.canvas.crop_controls._apply_button.click()
         self.assertFalse(self.geometry.settings().crop.enabled)
         self.assertIs(self.active_tool.active(), ImageTool.CROP)
         self.assertTrue(self.tool.is_active())
@@ -649,7 +649,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.panel._interaction.on_crop_drag(self._drag_event(10.0, 10.0, start=True))
         self.panel._interaction.on_crop_drag(self._drag_event(50.0, 40.0, finish=True))
         self.active_tool.set_active(ImageTool.CROP, False)
-        self.assertFalse(self.panel._crop_controls.isVisible())
+        self.assertFalse(self.panel.canvas.crop_controls.isVisible())
 
     def test_crop_and_rotate_remain_mutually_exclusive(self) -> None:
         self.active_tool.set_active(ImageTool.CROP, True)
@@ -669,7 +669,7 @@ class CropToolPanelIntegrationTest(unittest.TestCase):
         self.active_tool.set_active(ImageTool.CROP, True)
         self.tool.set_size(50, 50)
         event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
-        QtWidgets.QApplication.sendEvent(self.panel._view, event)
+        QtWidgets.QApplication.sendEvent(self.panel.canvas.view, event)
         self.assertEqual(self.tool.rect(), (10, 10, 20, 20))
         self.assertTrue(self.tool.is_active())
 

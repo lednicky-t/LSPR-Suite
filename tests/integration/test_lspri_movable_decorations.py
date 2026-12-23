@@ -109,12 +109,12 @@ class OnTheImageTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
-        self.vb = self.panel._plot.vb
+        self.vb = self.panel.canvas.plot.vb
         self.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.geometry.set_scale_bar_visible(True)
         _pump(0.2)
-        self.bar = self.panel._scale_bar_item
-        self.actions = self.panel._scale_bar_actions
+        self.bar = self.panel.canvas.scale_bar_item
+        self.actions = self.panel.tab_tools.scale_bar_actions
         self.store = _Store()
         self.actions.restore(self.store)
         self.assertTrue(self.bar.isVisible())
@@ -128,8 +128,8 @@ class OnTheImageTest(unittest.TestCase):
     # -- a real mouse, through the view and pyqtgraph's scene ----------------------------------------------------------------------
 
     def _send(self, kind: QEvent.Type, at: QPointF, button: Qt.MouseButton, buttons: Qt.MouseButton) -> None:
-        viewport = self.panel._view.viewport()
-        spot = QPointF(self.panel._view.mapFromScene(self.vb.mapToScene(at)))
+        viewport = self.panel.canvas.view.viewport()
+        spot = QPointF(self.panel.canvas.view.mapFromScene(self.vb.mapToScene(at)))
         time.sleep(0.02)  # pyqtgraph drops moves that come faster than its rate limit
         QApplication.sendEvent(viewport, QMouseEvent(kind, spot, QPointF(viewport.mapToGlobal(spot.toPoint())), button, buttons, Qt.KeyboardModifier.NoModifier))
 
@@ -156,8 +156,8 @@ class OnTheImageTest(unittest.TestCase):
         self.assertEqual(Anchor.from_payload(self.store[IMAGE_SCALE_BAR_PLACE.key]), self.bar.anchor(), "remembered")
 
     def test_a_drag_moves_the_legend_and_does_not_open_its_menu(self) -> None:
-        self.panel.signal_map.set_view(SignalMapView(3, {1: "#123456"}, {1: 0.5}, {1: 0.1}, {1: "ROI 1"}, "Shift", "nm", "viridis", 0.0, 1.0))
-        legend, clicks = self.panel.signal_map.legend, []
+        self.panel.canvas.signal_map.set_view(SignalMapView(3, {1: "#123456"}, {1: 0.5}, {1: 0.1}, {1: "ROI 1"}, "Shift", "nm", "viridis", 0.0, 1.0))
+        legend, clicks = self.panel.canvas.signal_map.legend, []
         legend.scheme_clicked.connect(clicks.append)
         before = QRectF(legend.boundingRect())
         self.drag(before.center(), QPointF(-300.0, 100.0))

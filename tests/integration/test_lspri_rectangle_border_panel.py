@@ -104,7 +104,7 @@ class RectangleBorderPanelTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(_write_dataset(Path(self._tmp.name)))
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         self.toolbox.set_detection_settings(replace(self.toolbox.detection_settings(), border_gap_px=GAP, border_thickness_px=THICKNESS))
@@ -114,10 +114,10 @@ class RectangleBorderPanelTest(unittest.TestCase):
         _pump(0.2)
         undo_manager.clear()
         self.gestures = self.panel._interaction._roi_gestures
-        self.assertTrue(self.panel._roi_overlay.reference.visible, "the reference rings are shown by default")
+        self.assertTrue(self.panel.canvas.roi_overlay.reference.visible, "the reference rings are shown by default")
 
     def tearDown(self) -> None:
-        self.panel._roi_overlay.reference.visible = True
+        self.panel.canvas.roi_overlay.reference.visible = True
         for thread in threading.enumerate():  # the OME-Zarr tab reads one plane on a thread and reports back to the panel
             if thread.name == "export-shape-probe":
                 thread.join(10.0)
@@ -157,13 +157,13 @@ class RectangleBorderPanelTest(unittest.TestCase):
         return claimed
 
     def scene(self, point: tuple[float, float]) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(*point))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(*point))
 
     def hover(self, point: tuple[float, float]) -> None:
         self.panel._interaction.on_scene_moved(self.scene(point))
 
     def cursor_shape(self) -> Qt.CursorShape:
-        return self.panel._view.viewport().cursor().shape()
+        return self.panel.canvas.view.viewport().cursor().shape()
 
     # -- the border drag --------------------------------------------------------------------------
 
@@ -242,9 +242,9 @@ class RectangleBorderPanelTest(unittest.TestCase):
 
     def test_hidden_reference_rings_cannot_be_grabbed(self) -> None:
         self.selection.set_roi_selection({self.rect_a})
-        self.panel._roi_overlay.reference.visible = False
+        self.panel.canvas.roi_overlay.reference.visible = False
         self.assertNotIn(getattr(self.gestures.hit(*self.above_top_edge(self.rect_a, GAP)), "zone", None), (ZONE_BORDER_INNER, ZONE_BORDER_OUTER))
-        self.panel._roi_overlay.reference.visible = True
+        self.panel.canvas.roi_overlay.reference.visible = True
         self.assertEqual(self.gestures.hit(*self.above_top_edge(self.rect_a, GAP)).zone, ZONE_BORDER_INNER)
 
     def test_a_press_nearer_to_the_rectangles_own_edge_than_to_a_thin_gap_still_resizes_the_rectangle(self) -> None:
@@ -393,13 +393,13 @@ class RectangleBorderPanelTest(unittest.TestCase):
     def test_the_handles_are_worked_out_once_per_change_not_once_per_bounding_rect_call(self) -> None:
         self.selection.set_roi_selection({self.rect_a, self.rect_b})
         self.panel._draw_roi_overlay()
-        item = self.panel._roi_overlay.rect_handles
+        item = self.panel.canvas.roi_overlay.rect_handles
         item.boundingRect()  # worked out for the current rectangles and zoom
         with mock.patch.object(handles_module, "rectangle_handle_arrays", wraps=handles_module.rectangle_handle_arrays) as arrays:
             for _ in range(25):
                 item.boundingRect()
-            self.panel._view.viewport().repaint()
-            self.panel._view.viewport().repaint()
+            self.panel.canvas.view.viewport().repaint()
+            self.panel.canvas.view.viewport().repaint()
             self.assertEqual(arrays.call_count, 0, "nothing changed: the kept handles are used")
             self.selection.set_roi_selection({self.rect_a})
             self.panel._draw_roi_overlay()
@@ -412,22 +412,22 @@ class RectangleBorderPanelTest(unittest.TestCase):
         self.selection.set_roi_selection({self.rect_a})
         self.panel._draw_roi_overlay()
         _pump(0.2)
-        image = self.panel._view.viewport().grab().toImage()
+        image = self.panel.canvas.view.viewport().grab().toImage()
         roi = self.toolbox.roi_by_id(self.rect_a)
         points = rectangle_handle_points(roi.shape, self.view_centre(self.rect_a), np.eye(2), KNOB_PX * float(self.gestures._view_pixel_size()))
         for name in ("ne", "sw", "n", "e", "knob"):
-            at = self.panel._view.mapFromScene(self.scene(points[name]))
+            at = self.panel.canvas.view.mapFromScene(self.scene(points[name]))
             colour = image.pixelColor(at.x(), at.y())
             self.assertEqual((colour.red(), colour.green(), colour.blue()), (248, 250, 252), name)
-        far = self.panel._view.mapFromScene(self.scene((70.0, 60.0)))
+        far = self.panel.canvas.view.mapFromScene(self.scene((70.0, 60.0)))
         far_colour = image.pixelColor(far.x(), far.y())
         self.assertNotEqual((far_colour.red(), far_colour.green(), far_colour.blue()), (248, 250, 252))
 
     def test_no_handles_for_no_selected_rectangle(self) -> None:
         self.selection.set_roi_selection({self.circle})
         self.panel._draw_roi_overlay()
-        self.assertEqual(self.panel._roi_overlay.rect_handles.count(), 0)
-        self.assertTrue(self.panel._roi_overlay.rect_handles.boundingRect().isNull())
+        self.assertEqual(self.panel.canvas.roi_overlay.rect_handles.count(), 0)
+        self.assertTrue(self.panel.canvas.roi_overlay.rect_handles.boundingRect().isNull())
 
 if __name__ == "__main__":
     unittest.main()

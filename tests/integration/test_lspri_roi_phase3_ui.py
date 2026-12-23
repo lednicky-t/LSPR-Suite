@@ -113,7 +113,7 @@ class Phase3UiTest(unittest.TestCase):
         self.panel.show()
         self.dataset.load_dataset(self.dataset_model)
         _pump()
-        self.panel._plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
+        self.panel.canvas.plot.vb.setRange(xRange=(0.0, 80.0), yRange=(0.0, 64.0), padding=0.0)
         self.panel.ribbon.tool_ribbon.set_category("ROIs")
         _pump(0.1)
         for x, y in ((20.0, 20.0), (40.0, 30.0), (60.0, 45.0)):
@@ -130,7 +130,7 @@ class Phase3UiTest(unittest.TestCase):
         undo_manager.clear()
 
     def scene(self, x: float, y: float) -> QPointF:
-        return self.panel._plot.vb.mapViewToScene(QPointF(x, y))
+        return self.panel.canvas.plot.vb.mapViewToScene(QPointF(x, y))
 
     def right_click(self, x: float, y: float, choice: RoiMenuChoice | None):
         with mock.patch(_MENU, return_value=choice) as menu:
@@ -447,9 +447,9 @@ class Phase3UiTest(unittest.TestCase):
     def test_link_lines_a_reference_label_and_the_reference_colour(self) -> None:
         self.roi_toolbox.set_roi_role([3], "reference")
         self.roi_toolbox.link_references([1, 2], [3])
-        self.panel._roi_overlay.labels_visible = True
+        self.panel.canvas.roi_overlay.labels_visible = True
         self.panel._draw_roi_overlay()
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         xs, _ys = overlay.link_curve.getData()
         self.assertEqual(int(np.isfinite(xs).sum()), 4)  # two lines of two ends
         self.assertEqual(sorted(entry.text for entry in overlay.label_item.labels()), ["1", "2", "R3"])
@@ -462,7 +462,7 @@ class Phase3UiTest(unittest.TestCase):
         self.roi_toolbox.set_roi_role([3], "reference")
         self.roi_toolbox.link_references([1], [3])
         self.panel._draw_roi_overlay()
-        overlay = self.panel._roi_overlay
+        overlay = self.panel.canvas.roi_overlay
         self.assertTrue(self.panel.ribbon.roi_tab.links_button.isChecked())
         self.assertGreater(int(np.isfinite(overlay.link_curve.getData()[0]).sum()), 0)
         self.panel.ribbon.roi_tab.links_button.click()
@@ -477,7 +477,7 @@ class Phase3UiTest(unittest.TestCase):
         self.roi_toolbox.link_references([1], [3])
         self.roi_toolbox.unlink_references([1])
         self.panel._draw_roi_overlay()
-        data = self.panel._roi_overlay.link_curve.getData()[0]
+        data = self.panel.canvas.roi_overlay.link_curve.getData()[0]
         self.assertTrue(data is None or int(np.isfinite(data).sum()) == 0)
 
     # (The Shape picker and the click-to-add Add ROI tool were deleted 2026-11-24; Add ROI > Circle / Rectangle is the right-click menu's.)
