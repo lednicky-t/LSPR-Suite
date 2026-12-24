@@ -1,5 +1,6 @@
-"""`analysis.scan_file_line.ScanFileLine` (2026-11-28): the Workflow panel's line about scan.h5 is read on a thread and shown on the GUI thread.
-The read is faked and held back with a `threading.Event` (no sleeping, no timing); `scan_store.describe_file` itself is tested in `test_lspri_analysis_scan_row.py`."""
+"""`analysis.scan_file_line.ScanFileLine`: the Analysis tab's line about scan.h5 and the Sensorgram header's facts are read on a thread (one read for
+both) and shown on the GUI thread. The read is faked and held back with a `threading.Event` (no sleeping, no timing); `scan_store.read_file_facts` itself
+is tested in `test_lspri_analysis_scan_store.py` and `test_lspri_analysis_scan_row.py`."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 from lspr_imaging_app.analysis.scan_file_line import NO_SCAN_TEXT, READING_TEXT, ScanFileLine  # noqa: E402
+from lspr_imaging_app.analysis.scan_store import ScanFileFacts  # noqa: E402
 
 
 def _wait_for(predicate, seconds: float = 5.0) -> bool:
@@ -43,12 +45,13 @@ class ScanFileLineTests(unittest.TestCase):
         self.addCleanup(self.release.set)
         self.read_on: list[str] = []
 
-        def describe(path: Path) -> str | None:
+        def describe(path: Path) -> ScanFileFacts | None:
             self.read_on.append(threading.current_thread().name)
             self.release.wait(10.0)
-            return f"{path.parent.name}: 3 of 3 cubes saved" if path.name == "scan.h5" else None
+            return ScanFileFacts(path, 1_000_000, 3, 3, 2, 26, "1.2") if path.name == "scan.h5" else None
 
-        self.line = ScanFileLine(self.shown.append, lambda: self.current, describe=describe)
+        self.facts: list[tuple] = []
+        self.line = ScanFileLine(self.shown.append, lambda: self.current, describe=describe, on_facts=lambda p, f: self.facts.append((p, f)))
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.current = Path(self.folder.name) / "a" / "scan.h5"
@@ -68,8 +71,30 @@ class ScanFileLineTests(unittest.TestCase):
         self.assertEqual(self.shown, [READING_TEXT])  # the GUI thread did not wait for the read
         self.release.set()
         self.assertTrue(_wait_for(lambda: len(self.shown) == 2))
-        self.assertEqual(self.shown[-1], "a: 3 of 3 cubes saved")
+        self.assertEqual(self.shown[-1], "scan.h5: 3 of 3 cubes saved (2 ROIs, 26 wavelengths, 1 MB)")
         self.assertEqual(self.read_on, ["scan-file-line"])
+        self.assertEqual(self.facts[-1][1].cubes_saved, 3)  # the same read went to the header
+
+    def test_facts_only_leaves_the_status_alone(self) -> None:
+        self.line.show(self._file(), status=False)
+        self.release.set()
+        self.assertTrue(_wait_for(lambda: bool(self.facts)))
+        self.assertEqual(self.shown, [])  # the scan's own message stays
+        self.assertEqual(self.facts[-1][0], self.current)
+
+    def test_a_status_asked_for_is_still_given_when_a_facts_only_request_overtakes_it(self) -> None:
+        path = self._file()
+        self.line.show(path)
+        self.line.show(path, status=False)
+        self.release.set()
+        self.assertTrue(_wait_for(lambda: len(self.shown) == 2))
+        self.assertIn("3 of 3 cubes saved", self.shown[-1])  # not left at "Reading the scan file..."
+        self.assertEqual(len(self.facts), 1)  # the overtaken read is dropped
+
+    def test_no_file_gives_no_facts_at_once(self) -> None:
+        self.line.show(Path(self.folder.name) / "nothing" / "scan.h5", status=False)
+        self.assertEqual(self.facts, [(Path(self.folder.name) / "nothing" / "scan.h5", None)])
+        self.assertEqual(self.shown, [])
 
     def test_a_path_without_a_file_says_no_scan_at_once_and_reads_nothing(self) -> None:
         self.line.show(Path(self.folder.name) / "nothing" / "scan.h5")
@@ -99,7 +124,7 @@ class ScanFileLineTests(unittest.TestCase):
         self.assertEqual(self.shown, [READING_TEXT, NO_SCAN_TEXT])
 
     def test_a_failing_read_ends_as_no_scan_instead_of_hanging(self) -> None:
-        def broken(_path: Path) -> str | None:
+        def broken(_path: Path) -> ScanFileFacts | None:
             raise OSError("disk went away")
 
         line = ScanFileLine(self.shown.append, lambda: self.current, describe=broken)

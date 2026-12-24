@@ -217,6 +217,38 @@ class ScanTaskTests(unittest.TestCase):
         kwargs.setdefault("processes", 1)
         self._run(store_path=path, **kwargs)
 
+    def test_an_older_file_is_converted_by_the_next_run_with_its_progress_shown(self) -> None:
+        path = self._store_path()
+        with mock.patch.multiple(scan_store, STORED_FLOAT=np.dtype(np.float64), _COMPRESSION={}, _FILE_SPACE={}, SCHEMA_VERSION="1.1", SCHEMA_MINOR=1):
+            self._run(store_path=path, processes=1)  # a whole scan, written in the 1.1 layout
+        self.assertEqual(scan_store.read_file_facts(path).schema_version, "1.1")
+        self.finished.clear()
+        self.progress.clear()
+        self._run(store_path=path, processes=1)  # nothing is out of date: only the conversion
+        self.assertEqual(self.finished[0][1], "completed")
+        self.assertEqual(scan_store.read_file_facts(path).schema_version, "1.2")
+        converting = [args[2] for args in self.progress if scan_store.CONVERTING_TEXT in args[3]]  # the status bar says what is going on
+        self.assertTrue(converting)
+        self.assertTrue(all(0.0 <= f <= 1.0 for f in converting))
+        stored = scan_store.read_scan(path)
+        self.assertTrue(np.array_equal(stored.values["mean"], as_stored(self._expected().values["mean"]), equal_nan=True))
+
+    def test_a_stop_during_the_conversion_ends_the_run_as_stopped_with_the_old_file_kept(self) -> None:
+        path = self._store_path()
+        with mock.patch.multiple(scan_store, STORED_FLOAT=np.dtype(np.float64), _COMPRESSION={}, _FILE_SPACE={}, SCHEMA_VERSION="1.1", SCHEMA_MINOR=1):
+            self._run(store_path=path, processes=1)
+        before = path.read_bytes()
+        self.finished.clear()
+        def stop_when_converting(_task_id, _label, _fraction, message) -> None:  # Stop pressed as soon as the conversion shows
+            if scan_store.CONVERTING_TEXT in message:
+                self.task.cancel()
+
+        self.task.task_progress.connect(stop_when_converting)
+        self._run(store_path=path, processes=1)
+        self.assertEqual(self.finished[0][1], "cancelled")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse(list(path.parent.glob("*.tmp")))
+
     def test_the_scan_is_saved_and_reads_back_equal(self) -> None:
         path = self._store_path()
         with self.assertLogs(TASK_LOGGER, level="INFO") as logs:

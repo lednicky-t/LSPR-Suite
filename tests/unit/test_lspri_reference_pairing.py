@@ -200,6 +200,83 @@ class PoolingTests(unittest.TestCase):
         np.testing.assert_array_equal(paired.std[:, 0, :, REFERENCE], paired.std[:, 1, :, REFERENCE])
 
 
+def _pool_one_sample(stored: StoredScan, rows: list[int]) -> dict[str, np.ndarray]:
+    """The pooling computed sample by sample, as the app did before 2026-12-24 (within-region plus between-region sum of squares): the
+    reference the summed form is held to."""
+    n = np.stack([stored.n_valid[:, r, :, SAMPLE] for r in rows]).astype(np.float64)
+    mean = np.stack([stored.values["mean"][:, r, :, SAMPLE] for r in rows])
+    s = np.stack([stored.std[:, r, :, SAMPLE] for r in rows])
+    has = (n > 0) & np.isfinite(mean)
+    weight = np.where(has, n, 0.0)
+    total = weight.sum(axis=0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pooled_mean = np.where(total > 0, (weight * np.where(has, mean, 0.0)).sum(axis=0) / total, np.nan)
+        within = np.where(has & (n > 1) & np.isfinite(s), (n - 1.0) * s * s, 0.0).sum(axis=0)
+        between = (weight * (np.where(has, mean, 0.0) - np.where(total > 0, pooled_mean, 0.0)) ** 2).sum(axis=0)
+        pooled_std = np.where(total > 1, np.sqrt((within + between) / (total - 1.0)), np.nan)
+    return {
+        "mean": pooled_mean, "std": pooled_std, "n_valid": total,
+        "n_nominal": sum(stored.n_nominal[:, r, :, SAMPLE].astype(np.float64) for r in rows),
+        "n_masked": sum(stored.n_masked[:, r, :, SAMPLE].astype(np.float64) for r in rows),
+        "complete": np.logical_and.reduce([stored.cell_hash[:, r] != 0 for r in rows]),
+    }
+
+
+class ManySamplesSummedTests(unittest.TestCase):
+    """Every pooled sample is made from per-reference sums in one sparse product, a block of cubes at a time (2026-12-24: sample by sample
+    took 140-530 s on 1,996 samples with 4-16 references each). Same quantity: equal to the sample-by-sample form within rounding, with the
+    same empty cells, counts and completeness."""
+
+    def test_samples_with_2_to_16_references_over_several_cube_blocks_equal_the_sample_by_sample_pooling(self) -> None:
+        from unittest import mock
+
+        from lspr_imaging_app.analysis import reference_pairing
+
+        rng = np.random.default_rng(11)
+        n_cube, n_ref, n_sample = 23, 40, 70
+        ref_ids = tuple(range(1000, 1000 + n_ref))
+        sample_ids = tuple(range(1, n_sample + 1))
+        roi_ids = sample_ids + ref_ids
+        shape = (n_cube, len(roi_ids), N_WL, 2)
+        n = rng.integers(0, 300, shape).astype(np.uint32)
+        n[rng.random(shape) < 0.05] = 0  # empty regions
+        n[rng.random(shape) < 0.05] = 1  # one-pixel regions
+        mean = rng.normal(1000.0, 80.0, shape)
+        mean[rng.random(shape) < 0.03] = np.nan
+        cell_hash = rng.integers(1, 2**60, (n_cube, len(roi_ids))).astype(np.uint64)
+        cell_hash[rng.random(cell_hash.shape) < 0.02] = 0  # cubes where a ROI was never scanned
+        stored = StoredScan(
+            path=Path("memory.h5"), attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=roi_ids, wavelength_nm=WL,
+            acquired_at_unix_ms=np.zeros((n_cube, N_WL), dtype=np.int64), values={"mean": mean, "median": mean + 1.0},
+            std=rng.normal(30.0, 3.0, shape), n_valid=n, n_nominal=n + 5, n_masked=rng.integers(0, 4, shape).astype(np.uint32),
+            cell_hash=cell_hash, recipe_id=np.ones((n_cube, len(roi_ids)), dtype=np.int32), layout_id=np.ones(n_cube, dtype=np.int32),
+        )
+        links = {s: tuple(int(i) for i in rng.choice(ref_ids, size=int(rng.integers(2, 17)), replace=False)) for s in sample_ids}
+        rois = [_roi(s, links=links[s]) for s in sample_ids] + [_roi(r, role="reference") for r in ref_ids]
+        with mock.patch.object(reference_pairing, "_POOL_BLOCK_CELLS", 500):  # several blocks of cubes, the last one shorter
+            paired = pair_scan(stored, rois).stored
+        row = {roi_id: i for i, roi_id in enumerate(roi_ids)}
+        for position, sample in enumerate(sample_ids):
+            want = _pool_one_sample(stored, [row[i] for i in links[sample]])
+            np.testing.assert_allclose(paired.values["mean"][:, position, :, REFERENCE], want["mean"], rtol=1e-13, atol=0)  # NaN at the same places
+            np.testing.assert_allclose(paired.std[:, position, :, REFERENCE], want["std"], rtol=1e-9, atol=0)
+            self.assertTrue(np.isnan(paired.values["median"][:, position, :, REFERENCE]).all())
+            for name in ("n_valid", "n_nominal", "n_masked"):
+                np.testing.assert_array_equal(getattr(paired, name)[:, position, :, REFERENCE], want[name])
+            np.testing.assert_array_equal(paired.cell_hash[:, position] != 0, want["complete"] & (cell_hash[:, row[sample]] != 0))
+            np.testing.assert_array_equal(paired.values["mean"][:, position, :, SAMPLE], mean[:, row[sample], :, SAMPLE])
+
+    def test_identical_regions_give_no_spread_between_them_and_never_a_negative_variance(self) -> None:
+        stored = _stored((1, 2, 3))
+        for side in (1, 2):  # two references with exactly the same numbers, one pixel each: pooled SD of 2 equal pixels = 0
+            stored.values["mean"][:, side, :, SAMPLE] = 1234.567891
+            stored.std[:, side, :, SAMPLE] = np.nan
+            stored.n_valid[:, side, :, SAMPLE] = 1
+        paired = pair_scan(stored, [_roi(1, links=(2, 3)), _roi(2, role="reference"), _roi(3, role="reference")]).stored
+        self.assertTrue((paired.std[:, 0, :, REFERENCE] >= 0).all())
+        self.assertLess(float(paired.std[:, 0, :, REFERENCE].max()), 1e-4)
+
+
 class ProofFromPixelsTests(unittest.TestCase):
     """The plan's proof test, end to end through the real reduction: a sample linked to a *separate* reference ROI that has exactly the pixels of its
     own ring gives the numbers of the built-in ring (and two halves of that ring, pooled, give the same to rounding)."""

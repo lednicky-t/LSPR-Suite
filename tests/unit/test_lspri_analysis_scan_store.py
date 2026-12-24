@@ -409,6 +409,62 @@ class FileLayoutTests(_TempDirCase):
                 again.write_cube(plan, arrays.cube(len(plan.jobs) - 1), hashes[-1])
                 self.assertTrue(np.all(scan_store.read_scan(self.path).cell_hash == hashes))
 
+    def test_the_conversion_reports_rising_progress_to_the_end(self) -> None:
+        plan = _App().plan()
+        self._old_file(plan, {})
+        seen: list[tuple[float, str]] = []
+        scan_store.ScanStore(self.path).prepare(plan, dataset_label="old", progress=lambda f, m: seen.append((f, m)))
+        fractions = [f for f, _m in seen]
+        self.assertEqual(fractions[0], 0.0)
+        self.assertAlmostEqual(fractions[-1], 1.0)
+        self.assertEqual(fractions, sorted(fractions))
+        self.assertTrue(all(m == scan_store.CONVERTING_TEXT for _f, m in seen))
+        self.assertTrue(self._current_layout())
+
+    def test_a_cancel_during_the_conversion_keeps_the_original_and_removes_the_copy(self) -> None:
+        from lspr_imaging_app.progress import Cancelled
+
+        plan = _App().plan()
+        self._old_file(plan, {})
+        before = self.path.read_bytes()
+        calls = []
+
+        def cancelled() -> bool:
+            calls.append(1)
+            return len(calls) > 3  # part-way through the copy
+
+        with self.assertRaises(Cancelled):
+            scan_store.ScanStore(self.path).prepare(plan, dataset_label="old", cancelled=cancelled)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertFalse(list(self.path.parent.glob("*.tmp")))
+
+    def test_a_file_in_the_current_layout_reports_no_progress(self) -> None:
+        plan = _App().plan()
+        store = scan_store.ScanStore(self.path)
+        store.prepare(plan)
+        seen = []
+        store.prepare(plan, progress=lambda f, m: seen.append(f), cancelled=lambda: True)  # nothing to convert: Cancel is not even asked
+        self.assertEqual(seen, [])
+
+    def test_the_file_facts_say_size_cubes_saved_axes_and_format(self) -> None:
+        self.assertIsNone(scan_store.read_file_facts(self.path))
+        plan = _App().plan()
+        _store, _arrays, _hashes = self._old_file(plan, {})  # every cube but the last is saved
+        old = scan_store.read_file_facts(self.path)
+        self.assertEqual((old.cubes_saved, old.cubes, old.rois, old.wavelengths, old.schema_version), (3, 4, 3, 3, "1.1"))
+        self.assertEqual(old.size_bytes, self.path.stat().st_size)
+        self.assertTrue(old.needs_conversion())
+        self.assertEqual(old.line(), scan_store.describe_file(self.path))
+        scan_store.ScanStore(self.path).prepare(plan)
+        new = scan_store.read_file_facts(self.path)
+        self.assertEqual((new.schema_version, new.needs_conversion(), new.cubes_saved), ("1.2", False, 3))
+        bad = self.path.with_name("bad.h5")
+        bad.write_bytes(b"not hdf5")
+        broken = scan_store.read_file_facts(bad)
+        self.assertTrue(broken.error)
+        self.assertFalse(broken.needs_conversion())
+        self.assertIn("cannot be read", broken.line())
+
     def test_a_converted_file_is_not_converted_again(self) -> None:
         plan = _App().plan()
         self._old_file(plan, {})
