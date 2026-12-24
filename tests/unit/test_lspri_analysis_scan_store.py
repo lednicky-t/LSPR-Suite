@@ -296,82 +296,130 @@ class ReuseAndReplace(_TempDirCase):
         self.assertEqual(scan_store.read_scan(self.path).cube_indices, (0, 1, 2, 3))
 
 
-class UncompressedFileTests(_TempDirCase):
-    """2026-10-28: the big arrays are stored plain (no growth when ROI rows are rewritten, a faster writer); a gzip file from before is converted once."""
+class FileLayoutTests(_TempDirCase):
+    """Schema 1.2 (2026-12-24, `docs/scan_file_compression_2026-12-23.md`): float32 mean / std, the per-cube arrays shuffled + gzip 1, free space
+    persisted so rewritten chunks do not make the file grow; a file of an older layout (plain float64 of 1.1, gzip of before 2026-10-28) is
+    converted once."""
 
-    def _gzip_file(self, plan):
-        """A scan file as the app wrote them before: the four-dimensional arrays and the acquisition times gzip-compressed, shuffled."""
-        original = h5py.Group.create_dataset
+    OLD_LAYOUTS = {
+        "plain float64 (1.1)": {},
+        "gzip 4 float64 (before 2026-10-28)": {"compression": "gzip", "compression_opts": 4, "shuffle": True},
+    }
 
-        def create(group, name, *args, **kwargs):
-            if len(kwargs.get("shape", ())) == 4 or name == "acquired_at_unix_ms":
-                kwargs.update(compression="gzip", compression_opts=4, shuffle=len(kwargs.get("shape", ())) == 4)
-            return original(group, name, *args, **kwargs)
-
+    def _old_file(self, plan, compression):
+        """A scan file as an earlier version wrote it: float64, ``compression`` on the per-cube arrays, no persisted free space, schema 1.1."""
         store = scan_store.ScanStore(self.path)
-        with mock.patch.object(h5py.Group, "create_dataset", create):
+        with mock.patch.multiple(scan_store, STORED_FLOAT=np.dtype(np.float64), _COMPRESSION=compression, _FILE_SPACE={},
+                                 SCHEMA_VERSION="1.1", SCHEMA_MINOR=1):
             store.prepare(plan, dataset_label="old")
         arrays = _filled(plan, base=7.0)
+        arrays.values["mean"][:] += np.random.default_rng(3).random(arrays.values["mean"].shape)  # numbers float32 cannot hold exactly
         hashes = cell_hashes(plan)
         for p in range(len(plan.jobs) - 1):  # the last cube stays "never computed"
             store.write_cube(plan, arrays.cube(p), hashes[p])
         return store, arrays, hashes
 
-    def _all_datasets_plain(self) -> bool:
+    def _current_layout(self) -> bool:
         with h5py.File(self.path, "r") as f:
-            return all(f[path].compression is None for path in scan_store._array_paths(f))
+            return scan_store._in_current_layout(f)
 
-    def test_a_new_file_is_not_compressed(self) -> None:
+    def test_a_new_file_is_float32_shuffled_gzip_1_with_persisted_free_space(self) -> None:
         scan_store.ScanStore(self.path).prepare(_App().plan(), dataset_label="run1")
-        self.assertTrue(self._all_datasets_plain())
+        with h5py.File(self.path, "r") as f:
+            self.assertEqual(f.attrs["schema_version"], "1.2")
+            for path in scan_store._array_paths(f):
+                self.assertEqual((f[path].compression, f[path].compression_opts, f[path].shuffle), ("gzip", 1, True), path)
+            self.assertEqual(f["processed/scan/value/mean"].dtype, np.float32)
+            self.assertEqual(f["processed/scan/std"].dtype, np.float32)
+            self.assertEqual(f["processed/scan/n_valid"].dtype, np.uint32)
+            self.assertTrue(f.id.get_create_plist().get_file_space_strategy()[1])  # persisted free space
+        self.assertTrue(self._current_layout())
 
-    def test_rewriting_one_roi_of_every_cube_again_and_again_does_not_change_the_file_size(self) -> None:
+    def test_floats_are_stored_as_float32_and_read_back_as_float64(self) -> None:
+        plan = _App().plan()
+        store = scan_store.ScanStore(self.path)
+        store.prepare(plan)
+        arrays = _filled(plan)
+        rng = np.random.default_rng(1)
+        arrays.values["mean"][:] = rng.normal(1000.0, 50.0, arrays.values["mean"].shape)
+        arrays.std[:] = rng.normal(30.0, 1.0, arrays.std.shape)
+        arrays.values["mean"][0, 0, 0, 1] = np.nan  # no value stays no value
+        hashes = cell_hashes(plan)
+        for p in range(len(plan.jobs)):
+            store.write_cube(plan, arrays.cube(p), hashes[p])
+        back = scan_store.read_scan(self.path)
+        self.assertEqual(back.values["mean"].dtype, np.float64)
+        self.assertEqual(back.std.dtype, np.float64)
+        self.assertTrue(np.array_equal(back.values["mean"], arrays.values["mean"].astype(np.float32).astype(np.float64), equal_nan=True))
+        self.assertTrue(np.array_equal(back.std, arrays.std.astype(np.float32).astype(np.float64)))
+        self.assertTrue(np.isnan(back.values["mean"][0, 0, 0, 1]))
+        finite = np.isfinite(arrays.values["mean"])
+        rel = np.abs(back.values["mean"][finite] - arrays.values["mean"][finite]) / np.abs(arrays.values["mean"][finite])
+        self.assertLessEqual(rel.max(), 2.0**-24)  # float32 rounding: half a unit in the last place
+
+    def test_rewriting_one_roi_of_every_cube_again_and_again_does_not_keep_growing_the_file(self) -> None:
+        """A rewritten compressed chunk changes size and may move; with the free-space list persisted HDF5 uses the old space again in the next
+        opening. Without it every refresh added the size of the rewritten chunks (the reason compression was taken out on 2026-10-28)."""
         plan = _App(cubes=6).plan()
         store = scan_store.ScanStore(self.path)
         store.prepare(plan, dataset_label="run1")
         arrays, hashes = _filled(plan), cell_hashes(plan)
+        rng = np.random.default_rng(4)
+        arrays.values["mean"][:] = rng.random(arrays.values["mean"].shape)
+        arrays.std[:] = rng.random(arrays.std.shape)
         for p in range(len(plan.jobs)):
             store.write_cube(plan, arrays.cube(p), hashes[p])
-        size = self.path.stat().st_size
-        rng = np.random.default_rng(4)
-        for _ in range(5):
+        sizes = [self.path.stat().st_size]
+        for _ in range(6):
             arrays.values["mean"][:, 1] = rng.random(arrays.values["mean"][:, 1].shape)  # numbers that do not compress alike
             arrays.std[:, 1] = rng.random(arrays.std[:, 1].shape)
             for p in range(len(plan.jobs)):
                 store.write_cells(plan, arrays.cube(p), (1,), hashes[p])
-            self.assertEqual(self.path.stat().st_size, size)
+            sizes.append(self.path.stat().st_size)
+        with h5py.File(self.path, "r") as f:  # what one refresh rewrites: the mean and std chunks of every cube
+            rewritten = sum(f[path].id.get_chunk_info(i).size for path in scan_store._float_paths(f) for i in range(f[path].id.get_num_chunks()))
+        self.assertLess(sizes[-1] - sizes[0], 2 * rewritten, sizes)  # a one-time slack, not one more `rewritten` per refresh
+        self.assertLessEqual(sizes[-1], max(sizes[1:3]) + rewritten // 2, sizes)  # and it stops growing
 
-    def test_a_gzip_file_is_converted_once_with_every_number_and_hash_kept(self) -> None:
-        plan = _App().plan()
-        store, arrays, hashes = self._gzip_file(plan)
-        self.assertFalse(self._all_datasets_plain())
-        before = scan_store.read_scan(self.path)
-        again = scan_store.ScanStore(self.path)
-        stored = again.prepare(plan, dataset_label="old")
-        self.assertTrue(self._all_datasets_plain())
-        self.assertFalse(list(self.path.parent.glob("*.tmp")))
-        self.assertTrue(np.array_equal(stored, hashes.astype(np.uint64) * (np.arange(len(plan.jobs)) < len(plan.jobs) - 1)[:, None]))
-        after = scan_store.read_scan(self.path)
-        for name in ("std", "n_valid", "n_nominal", "n_masked", "cell_hash", "recipe_id", "layout_id", "acquired_at_unix_ms"):
-            self.assertTrue(np.array_equal(getattr(before, name), getattr(after, name), equal_nan=True), name)
-        self.assertTrue(np.array_equal(before.values["mean"], after.values["mean"], equal_nan=True))
-        self.assertEqual((before.recipes, before.layouts, before.cube_indices, before.roi_ids), (after.recipes, after.layouts, after.cube_indices, after.roi_ids))
-        self.assertEqual(before.attrs, after.attrs)
-        # the file is still a working file: the next cube can be written and read back
-        again.write_cube(plan, arrays.cube(len(plan.jobs) - 1), hashes[-1])
-        self.assertTrue(np.all(scan_store.read_scan(self.path).cell_hash == hashes))
+    def test_a_file_of_an_older_layout_is_converted_once_with_floats_rounded_and_everything_else_kept(self) -> None:
+        for label, compression in self.OLD_LAYOUTS.items():
+            with self.subTest(label):
+                if self.path.exists():
+                    self.path.unlink()
+                plan = _App().plan()
+                _store, arrays, hashes = self._old_file(plan, compression)
+                self.assertFalse(self._current_layout())
+                before = scan_store.read_scan(self.path)
+                again = scan_store.ScanStore(self.path)
+                stored = again.prepare(plan, dataset_label="old")
+                self.assertTrue(self._current_layout())
+                self.assertFalse(list(self.path.parent.glob("*.tmp")))
+                self.assertTrue(np.array_equal(stored, hashes.astype(np.uint64) * (np.arange(len(plan.jobs)) < len(plan.jobs) - 1)[:, None]))
+                after = scan_store.read_scan(self.path)
+                for name in ("n_valid", "n_nominal", "n_masked", "cell_hash", "recipe_id", "layout_id", "acquired_at_unix_ms"):
+                    self.assertTrue(np.array_equal(getattr(before, name), getattr(after, name)), name)
+                self.assertFalse(np.array_equal(before.values["mean"], after.values["mean"], equal_nan=True))  # the test's numbers do need rounding
+                for old, new in ((before.values["mean"], after.values["mean"]), (before.std, after.std)):
+                    self.assertTrue(np.array_equal(old.astype(np.float32).astype(np.float64), new, equal_nan=True))
+                self.assertEqual((before.recipes, before.layouts, before.cube_indices, before.roi_ids), (after.recipes, after.layouts, after.cube_indices, after.roi_ids))
+                self.assertEqual((after.attrs["schema_version"], after.attrs["schema_minor"], after.attrs["converted_from_schema_version"]), ("1.2", 2, "1.1"))
+                layout = {"schema_version", "schema_minor", "converted_from_schema_version", "converted_at_utc"}
+                self.assertEqual({k: v for k, v in before.attrs.items() if k not in layout}, {k: v for k, v in after.attrs.items() if k not in layout})
+                # the file is still a working file: the next cube can be written and read back
+                again.write_cube(plan, arrays.cube(len(plan.jobs) - 1), hashes[-1])
+                self.assertTrue(np.all(scan_store.read_scan(self.path).cell_hash == hashes))
 
     def test_a_converted_file_is_not_converted_again(self) -> None:
         plan = _App().plan()
-        self._gzip_file(plan)
+        self._old_file(plan, {})
         scan_store.ScanStore(self.path).prepare(plan, dataset_label="old")
-        with mock.patch.object(scan_store.ScanStore, "_convert_to_uncompressed") as convert:
+        with mock.patch.object(scan_store.ScanStore, "_convert_to_current_layout") as convert:
             scan_store.ScanStore(self.path).prepare(plan, dataset_label="old")
         convert.assert_not_called()
 
     def test_a_conversion_that_finds_a_difference_keeps_the_original_file(self) -> None:
         plan = _App().plan()
-        self._gzip_file(plan)
+        self._old_file(plan, {})
         before = self.path.read_bytes()
         with mock.patch.object(scan_store, "_same_scan_content", return_value=False):
             scan_store.ScanStore(self.path).prepare(plan, dataset_label="old")
@@ -380,7 +428,7 @@ class UncompressedFileTests(_TempDirCase):
 
     def test_a_conversion_that_cannot_swap_the_file_in_keeps_the_original_and_the_run_goes_on(self) -> None:
         plan = _App().plan()
-        self._gzip_file(plan)
+        self._old_file(plan, {})
         before = self.path.read_bytes()
         with mock.patch.object(scan_store.os, "replace", side_effect=PermissionError("held by a reader")):
             stored = scan_store.ScanStore(self.path).prepare(plan, dataset_label="old")

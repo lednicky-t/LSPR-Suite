@@ -552,9 +552,12 @@ class WriteBatchAndWriterTests(unittest.TestCase):
                     out[row, list(idx)] = new[pos][list(idx)]
             return out
 
-        self.assertTrue(np.array_equal(after.values["mean"], expect(before.values["mean"], fresh.values["mean"]), equal_nan=True))
+        def stored(values):  # what the file keeps of a float array (`scan_store.STORED_FLOAT`), read back as float64
+            return values.astype(scan_store.STORED_FLOAT).astype(np.float64) if values.dtype.kind == "f" else values
+
+        self.assertTrue(np.array_equal(after.values["mean"], expect(before.values["mean"], stored(fresh.values["mean"])), equal_nan=True))
         for name in ("std", "n_valid", "n_nominal", "n_masked"):
-            self.assertTrue(np.array_equal(getattr(after, name), expect(getattr(before, name), getattr(fresh, name)), equal_nan=True), name)
+            self.assertTrue(np.array_equal(getattr(after, name), expect(getattr(before, name), stored(getattr(fresh, name))), equal_nan=True), name)
         expected_hash = before.cell_hash.copy()
         expected_hash[3] = new_hash[3]
         expected_hash[0, 1] = new_hash[0][1]
@@ -649,26 +652,31 @@ class WriteBatchAndWriterTests(unittest.TestCase):
         self.assertGreater(writer.busy_seconds, 0.0)
         self._same_file(direct, threaded)
 
-    def test_bytes_to_add_counts_exactly_the_chunks_not_on_disk_yet(self) -> None:
-        """The pre-scan room check (`scan_disk_space`): a new file grows by one chunk per cube in every per-cube array; a written cube takes no new
-        room when written again. Counted by hand from the layout of `_write_skeleton`, not by the function under test."""
+    def test_bytes_to_add_bounds_the_growth_compressed_chunks_always_plain_ones_until_on_disk(self) -> None:
+        """The pre-scan room check (`scan_disk_space`): every compressed per-cube chunk a run writes counts at zlib's largest output for it, on disk
+        or not (a rewritten compressed chunk can move); a plain chunk (the state tables) counts only until it is on disk. Counted by hand from the
+        layout of `_write_skeleton`, not by the function under test; the real growth stays within the count."""
+        from lspr_imaging_app.analysis.scan_disk_space import _deflate_bound
+
         store = self._store("a")
         n_roi, n_wl = len(self.plan.roi_ids), len(self.plan.wavelength_axis_nm)
-        per_cube = (
-            n_roi * n_wl * 2 * (8 * len(self.plan.settings.methods) + 8 + 4 * 3)  # value/<method>, std (float64); n_valid, n_nominal, n_masked (uint32)
-            + n_wl * 8  # axes/acquired_at_unix_ms (int64)
-            + n_roi * (8 + 4)  # state/cell_hash (uint64), state/recipe_id (int32)
+        cell = n_roi * n_wl * 2
+        compressed = (
+            _deflate_bound(cell * 4) * (len(self.plan.settings.methods) + 1)  # value/<method>, std (float32)
+            + _deflate_bound(cell * 4) * 3  # n_valid, n_nominal, n_masked (uint32)
+            + _deflate_bound(n_wl * 8)  # axes/acquired_at_unix_ms (int64)
         )
-        self.assertEqual(store.bytes_to_add(self.plan), 5 * per_cube)
+        plain = n_roi * (8 + 4)  # state/cell_hash (uint64), state/recipe_id (int32)
+        self.assertEqual(store.bytes_to_add(self.plan), 5 * (compressed + plain))
         before = store.path.stat().st_size
         store.write_cube(self.plan, self.arrays.cube(0), self.hashes[0])
-        self.assertGreaterEqual(store.path.stat().st_size - before, per_cube)  # the file really grew by at least that
-        self.assertEqual(store.bytes_to_add(self.plan), 4 * per_cube)
-        self.assertEqual(store.bytes_to_add(subset_plan(self.plan, [0])), 0)  # cube 0 is on disk: rewriting it takes no room
-        self.assertEqual(store.bytes_to_add(subset_plan(self.plan, [0, 3])), per_cube)
+        self.assertLessEqual(store.path.stat().st_size - before, compressed + plain)  # the count is an upper bound
+        self.assertEqual(store.bytes_to_add(self.plan), 5 * compressed + 4 * plain)
+        self.assertEqual(store.bytes_to_add(subset_plan(self.plan, [0])), compressed)  # cube 0 is on disk: only its compressed chunks may move
+        self.assertEqual(store.bytes_to_add(subset_plan(self.plan, [0, 3])), 2 * compressed + plain)
         size = store.path.stat().st_size
         store.write_cube(self.plan, self.arrays.cube(0), self.hashes[0] ^ np.uint64(1))
-        self.assertEqual(store.path.stat().st_size, size)  # rewritten in place, as the count assumes
+        self.assertLessEqual(store.path.stat().st_size - size, compressed)
 
     def test_cubes_that_arrive_while_a_batch_is_being_written_go_together_in_the_next_batch(self) -> None:
         store = self._store("a")

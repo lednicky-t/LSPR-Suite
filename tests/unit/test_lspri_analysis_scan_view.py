@@ -96,7 +96,8 @@ class SpectraTests(_Case):
         self.assertEqual([s.roi_id for s in spectra], [1, 2, 3])
         s = spectra[1]
         wl = np.asarray(stored.wavelength_nm)
-        expected = np.exp(-((wl - 510.0) / 15.0) ** 2) * 0.3
+        sample = (1000.0 * 10 ** (-np.exp(-((wl - 510.0) / 15.0) ** 2) * 0.3)).astype(scan_store.STORED_FLOAT).astype(np.float64)  # as the file keeps it
+        expected = -np.log10(sample / 1000.0)
         np.testing.assert_allclose(s.values, expected, rtol=1e-9, atol=1e-12)
         np.testing.assert_allclose(s.wavelengths_nm, wl)
         self.assertTrue(np.all(s.errors > 0) and np.all(np.isfinite(s.errors)))

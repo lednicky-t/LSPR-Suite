@@ -53,9 +53,10 @@ class _Fixture(base.ScanTaskTests):
         stored, full = self.stored(), self._expected()
         rows = list(rows)
         for method in stored.values:
-            self.assertTrue(np.array_equal(stored.values[method][:, rows], full.values[method][:, rows], equal_nan=True), method)
-        for name in ("std", "n_valid", "n_nominal", "n_masked"):
-            self.assertTrue(np.array_equal(getattr(stored, name)[:, rows], getattr(full, name)[:, rows], equal_nan=True), name)
+            self.assertTrue(np.array_equal(stored.values[method][:, rows], base.as_stored(full.values[method][:, rows]), equal_nan=True), method)
+        self.assertTrue(np.array_equal(stored.std[:, rows], base.as_stored(full.std[:, rows]), equal_nan=True), "std")
+        for name in ("n_valid", "n_nominal", "n_masked"):
+            self.assertTrue(np.array_equal(getattr(stored, name)[:, rows], getattr(full, name)[:, rows]), name)
 
 
 # the base class's own tests run in its own file, not again here

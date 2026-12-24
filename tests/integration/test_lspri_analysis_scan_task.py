@@ -54,6 +54,11 @@ IDENTITY = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
 TASK_LOGGER = "lspr_imaging_app.analysis.scan_task"
 
 
+def as_stored(values: np.ndarray) -> np.ndarray:
+    """A float64 result as the scan file keeps it (`scan_store.STORED_FLOAT`) and `read_scan` gives it back: the file side of a bit-for-bit comparison."""
+    return values.astype(scan_store.STORED_FLOAT).astype(np.float64)
+
+
 def _rois(ids=tuple(range(1, 9)), shift=0.0):
     return [AreaRoi(i, 18.0 + 25.0 * (k % 4) + shift, 18.0 + 24.0 * (k // 4), Circle(10.0), border=Border.from_ring_diameters(10.0, 14.0, 20.0)) for k, i in enumerate(ids)]
 
@@ -221,8 +226,8 @@ class ScanTaskTests(unittest.TestCase):
         stored = scan_store.read_scan(path)
         self.assertIsNone(self.results[0][1])  # a run that saves keeps no whole-run arrays: the file is the result
         expected = self._expected()
-        self.assertTrue(np.array_equal(stored.values["mean"], expected.values["mean"], equal_nan=True))
-        self.assertTrue(np.array_equal(stored.std, expected.std, equal_nan=True))
+        self.assertTrue(np.array_equal(stored.values["mean"], as_stored(expected.values["mean"]), equal_nan=True))
+        self.assertTrue(np.array_equal(stored.std, as_stored(expected.std), equal_nan=True))
         self.assertTrue(np.array_equal(stored.n_nominal, expected.n_nominal))
         self.assertTrue(np.array_equal(stored.n_masked, expected.n_masked))
         self.assertTrue(stored.computed().all())
@@ -261,12 +266,13 @@ class ScanTaskTests(unittest.TestCase):
     # -- a moved ROI: only its own cells (2026-10-27) ------------------------------------------------------------------------
 
     def _assert_file_equals_a_full_scan(self, path: Path) -> None:
-        """The file holds, bit for bit, what a scan of every ROI of the current session gives (the golden reference for a partial refresh)."""
+        """The file holds, bit for bit, what a scan of every ROI of the current session gives (the golden reference for a partial refresh), its
+        floats as the file stores them (`as_stored`)."""
         expected = self._expected()
         stored = scan_store.read_scan(path)
         self.assertTrue(stored.computed().all())
-        self.assertTrue(np.array_equal(stored.values["mean"], expected.values["mean"], equal_nan=True))
-        self.assertTrue(np.array_equal(stored.std, expected.std, equal_nan=True))
+        self.assertTrue(np.array_equal(stored.values["mean"], as_stored(expected.values["mean"]), equal_nan=True))
+        self.assertTrue(np.array_equal(stored.std, as_stored(expected.std), equal_nan=True))
         for name in ("n_valid", "n_nominal", "n_masked"):
             self.assertTrue(np.array_equal(getattr(stored, name), getattr(expected, name)), name)
 

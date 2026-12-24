@@ -543,9 +543,12 @@ class ScanTaskChunkReadTests(unittest.TestCase):
         expected = sorted(scan_cubes(plan.jobs, replace(plan.settings, partial_reads=False), processes=1), key=lambda r: r.cube_pos)
         stored = scan_store.read_scan(path)
         self.assertTrue(stored.computed().all())
+        def as_stored(values):  # what the file keeps of a float64 result (`scan_store.STORED_FLOAT`), read back as float64
+            return values.astype(scan_store.STORED_FLOAT).astype(np.float64)
+
         for pos, result in enumerate(expected):
-            self.assertTrue(np.array_equal(stored.values["mean"][pos], result.values["mean"], equal_nan=True))
-            self.assertTrue(np.array_equal(stored.std[pos], result.std, equal_nan=True))
+            self.assertTrue(np.array_equal(stored.values["mean"][pos], as_stored(result.values["mean"]), equal_nan=True))
+            self.assertTrue(np.array_equal(stored.std[pos], as_stored(result.std), equal_nan=True))
             self.assertTrue(np.array_equal(stored.n_valid[pos], result.n_valid))
 
 

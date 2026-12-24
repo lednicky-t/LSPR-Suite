@@ -1,7 +1,7 @@
 """`analysis/scan_disk_space.py`: the room check before a scan and the "drive is full" explanation after a failed write (2026-12-23: a scan
 failed after 30 minutes with HDF5's "Can't decrement id ref count (unable to extend file properly)" on a full drive and left scan.h5 unreadable).
 
-The exact growth count (`unwritten_chunk_bytes` via `ScanStore.bytes_to_add`) is tested on a real scan file in
+The growth bound (`growth_bound_bytes` via `ScanStore.bytes_to_add`) is tested on a real scan file in
 `tests/unit/test_lspri_scan_local_staleness.py`; the task wiring in `tests/integration/test_lspri_analysis_scan_task.py`. No Qt.
 """
 
@@ -47,7 +47,7 @@ class RoomBeforeTheRunTests(unittest.TestCase):
         with self._free(11 * GB):
             message = room_shortfall(self.path, int(10.9 * GB))
         self.assertIsNotNone(message)
-        for part in ("E:\\", "adds 10.9 GB", "11.0 GB is free", "Nothing was scanned"):
+        for part in ("E:\\", "adds up to 10.9 GB", "11.0 GB is free", "Nothing was scanned"):
             self.assertIn(part, message)
 
     def test_a_run_that_adds_nothing_is_never_refused(self) -> None:
