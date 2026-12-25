@@ -55,7 +55,7 @@ layers =
     image_tools
     plan
     threaded_task | newest_request | diagnostics | gil_tuning | gc_freeze | version | plane_reader | opengl_surface
-    progress | applog | atomic_files | process_identity | format_versions | shard_crc | raw_frame |frame_naming | export_stats | frame_roles_state | undo | thread_priority | parent_watch | shortcuts | change_events | wavelength_color | colour_schemes | image_features | domain | processing
+    progress | applog | atomic_files | process_identity | format_versions | shard_crc | raw_frame |frame_naming | export_stats | frame_roles_state | undo | thread_priority | parent_watch | shortcuts | change_events | wavelength_color | colour_schemes | image_features | domain | processing | pixel_grid
 # No known exceptions (2026-11-02: the last upward imports were fixed). A new one fails the build: move what you need down or pass it in;
 # do not add an `ignore_imports` line without the maintainer's agreement (see apps/LSPRi/eva/docs/import_layering_2026-11-02.md).
 
@@ -85,6 +85,9 @@ source_modules =
     lspr_imaging_app.domain
     lspr_imaging_app.plan
     lspr_imaging_app.plane_reader
+    lspr_imaging_app.pixel_grid
+    lspr_imaging_app.storage.session_grid
+    lspr_imaging_app.storage.session_mapping
     lspr_imaging_app.shard_crc
     lspr_imaging_app.raw_frame
     lspr_imaging_app.frame_naming

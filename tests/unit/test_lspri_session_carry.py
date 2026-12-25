@@ -90,6 +90,17 @@ class TransformTests(unittest.TestCase):
         self.assertEqual(transform.processed_shape, (270, 370))
         self.assertTrue(transform.lossless)
 
+    def test_the_session_grid_leaves_the_padding_out(self) -> None:
+        from lspr_imaging_app.pixel_grid import PixelGrid
+
+        transform = _rotated()  # the frame pads 7 / 4 px before the image and 7 / 6 px after it
+        self.assertEqual(transform.grid, PixelGrid(7, 4, 370, 270, 384, 280))
+        self.assertEqual(transform.grid_origin, (0, 0))
+        self.assertEqual(transform.grid_shape, (270, 370))
+        shifted = _shift_only()  # pads 5 px on the left, trims 3 px at the top
+        self.assertEqual(shifted.grid_origin, (0, 3))
+        self.assertEqual(shifted.grid_shape, (290, 400))
+
     def test_no_frame_means_the_processed_image_unshifted(self) -> None:
         transform = carry.ExportTransform(_rotated().geometry, RAW_SHAPE)
         self.assertEqual(transform.origin, (0, 0))
@@ -102,7 +113,7 @@ class TransformTests(unittest.TestCase):
     def test_tools_off_only_shifts(self) -> None:
         transform = _shift_only()
         self.assertFalse(transform.moves_pixels)
-        np.testing.assert_allclose(transform.raw_to_stored(), [[1, 0, 5], [0, 1, -3]])
+        np.testing.assert_allclose(transform.raw_to_grid(), [[1, 0, 0], [0, 1, -3]])
 
     def test_a_feature_is_where_the_map_says_it_is(self) -> None:
         # The image path and the point map must agree, or every carried position would be off by a rotation's worth.
@@ -110,8 +121,8 @@ class TransformTests(unittest.TestCase):
         for raw_x, raw_y in ((120.0, 90.0), (250.0, 200.0), (60.0, 150.0)):
             image = apply_spatial_preprocessing(_spot(RAW_SHAPE, raw_x, raw_y), transform.geometry)
             processed_peak = _peak_xy(image)
-            expected = transform.raw_to_stored() @ np.array([raw_x, raw_y, 1.0])
-            stored = (processed_peak[0] - transform.origin[0], processed_peak[1] - transform.origin[1])
+            expected = transform.raw_to_grid() @ np.array([raw_x, raw_y, 1.0])
+            stored = (processed_peak[0] - transform.grid_origin[0], processed_peak[1] - transform.grid_origin[1])
             self.assertAlmostEqual(stored[0], expected[0], delta=1.0)
             self.assertAlmostEqual(stored[1], expected[1], delta=1.0)
 
@@ -123,9 +134,9 @@ class MaskTests(unittest.TestCase):
         raw[100:104, 150:154] = True  # a 4 x 4 block, centre (151.5, 101.5)
         (change,), report = carry.carry_masks((MaskChange((3, 500.0), "individual", raw),), transform)
         warped = change.mask
-        self.assertEqual(warped.shape, transform.stored_shape)
+        self.assertEqual(warped.shape, transform.grid_shape)
         ys, xs = np.nonzero(warped)
-        expected = transform.raw_to_stored() @ np.array([151.5, 101.5, 1.0])
+        expected = transform.raw_to_grid() @ np.array([151.5, 101.5, 1.0])
         self.assertAlmostEqual(float(xs.mean()), expected[0], delta=1.0)
         self.assertAlmostEqual(float(ys.mean()), expected[1], delta=1.0)
         self.assertEqual(report.masks_carried, 1)
@@ -138,11 +149,8 @@ class MaskTests(unittest.TestCase):
         raw = rng.random(RAW_SHAPE) > 0.9
         (change,), _ = carry.carry_masks((MaskChange((0, 500.0), "persistent", raw),), transform)
         processed = apply_spatial_mask(raw, transform.geometry)
-        ox, oy = transform.origin  # (-7, -4): the stored grid starts 7 / 4 px before the processed image
-        stored = change.mask
-        np.testing.assert_array_equal(stored[-oy : -oy + processed.shape[0], -ox : -ox + processed.shape[1]], processed)
-        self.assertFalse(stored[:-oy].any())  # the padding is empty
-        self.assertFalse(stored[:, :-ox].any())
+        # the frame only pads, so the session grid is the processed image itself: the padding is not part of it
+        np.testing.assert_array_equal(change.mask, processed)
 
     def test_frame_scope_and_order_are_kept(self) -> None:
         transform = _shift_only()
@@ -152,7 +160,7 @@ class MaskTests(unittest.TestCase):
         carried, _ = carry.carry_masks(changes, transform)
         self.assertEqual([(c.frame, c.scope) for c in carried], [((2, 600.0), "individual"), ((0, 500.0), "persistent")])
         ys, xs = np.nonzero(carried[0].mask)
-        self.assertEqual((xs.min(), ys.min()), (10 + 5, 10 - 3))  # shifted by the frame origin (-5, 3)
+        self.assertEqual((xs.min(), ys.min()), (10, 10 - 3))  # shifted by the grid origin (0, 3): the padding column is left out
 
     def test_a_mask_of_another_size_is_left_out_and_counted(self) -> None:
         transform = _shift_only()
@@ -188,7 +196,7 @@ class ChromaticTests(unittest.TestCase):
             np.testing.assert_allclose(direct, via_old, atol=1e-12)
 
     def test_models_landmarks_and_bounds_move_together(self) -> None:
-        transform = _shift_only()  # origin (-5, 3)
+        transform = _shift_only()  # grid origin (0, 3)
         model = ChromaticTransformModel(
             spectral_cube_index=2, wavelength_nm=620.0, affine_matrix=[[1.0, 0.0, 0.5], [0.0, 1.0, -0.25]],
             global_shift_x_px=0.5, global_shift_y_px=-0.25, rmse_px=0.04,
@@ -207,9 +215,9 @@ class ChromaticTests(unittest.TestCase):
         self.assertEqual(carried.affine_matrix, [[1.0, 0.0, 0.5], [0.0, 1.0, -0.25]])
         self.assertEqual((carried.global_shift_x_px, carried.global_shift_y_px), (0.5, -0.25))
         self.assertEqual(carried.rmse_px, 0.04)  # the fit quality is not touched
-        self.assertEqual((result.chromatic_landmarks[0].x_px, result.chromatic_landmarks[0].y_px), (45.0, 47.0))
+        self.assertEqual((result.chromatic_landmarks[0].x_px, result.chromatic_landmarks[0].y_px), (40.0, 47.0))
         bounds = result.chromatic_settings.chromatic_grid_bounds
-        self.assertEqual((bounds.x, bounds.y, bounds.width, bounds.height), (25, 27, 100, 80))
+        self.assertEqual((bounds.x, bounds.y, bounds.width, bounds.height), (20, 27, 100, 80))
         self.assertEqual(result.chromatic_settings.chromatic_correction_enabled, True)
 
     def test_a_scaling_affine_gets_a_new_translation(self) -> None:
@@ -236,8 +244,8 @@ class RoiTests(unittest.TestCase):
             per_wavelength={(0, 620.0): (101.0, 71.5)}, timeline=timeline,
         )
 
-    def test_rois_move_by_the_frame_origin_and_keep_their_identity(self) -> None:
-        transform = _shift_only()  # origin (-5, 3)
+    def test_rois_move_by_the_grid_origin_and_keep_their_identity(self) -> None:
+        transform = _shift_only()  # grid origin (0, 3)
         state = _state(
             rois=(self._roi(),),
             groups=(AreaRoiGroup("g1", "first", area_roi_ids=[1]),),
@@ -246,14 +254,14 @@ class RoiTests(unittest.TestCase):
         )
         result = carry.carry_session(carry.snapshot_state(state), transform)
         roi = result.state.rois[0]
-        self.assertEqual((roi.center_x, roi.center_y), (105.0, 67.0))
-        self.assertEqual(roi.per_wavelength, {(0, 620.0): (106.0, 68.5)})
-        self.assertEqual((roi.shape.mask.x0, roi.shape.mask.y0), (95, 57))
+        self.assertEqual((roi.center_x, roi.center_y), (100.0, 67.0))
+        self.assertEqual(roi.per_wavelength, {(0, 620.0): (101.0, 68.5)})
+        self.assertEqual((roi.shape.mask.x0, roi.shape.mask.y0), (90, 57))
         change = roi.timeline.persistent[0].geometry
-        self.assertEqual((change.center_x, change.center_y), (100.0, 62.0))
+        self.assertEqual((change.center_x, change.center_y), (95.0, 62.0))
         self.assertEqual((roi.array_id, roi.area_roi_id), ("a", 1))  # nothing but position changes
         array = result.state.arrays[0]
-        self.assertEqual((array.anchor_x_px, array.anchor_y_px, array.rotation_deg), (105.0, 67.0, 1.4))
+        self.assertEqual((array.anchor_x_px, array.anchor_y_px, array.rotation_deg), (100.0, 67.0, 1.4))
         self.assertEqual(result.state.groups[0].area_roi_ids, [1])
         self.assertEqual(result.state.selected_roi_ids, (1,))
         self.assertEqual(result.report.rois, 1)
@@ -317,7 +325,7 @@ class PointerTests(unittest.TestCase):
         pointer = self._pointer(1, 200.0, 150.0)
         state, report = carry.carry_mask_pointers(MaskPointersState(records=(pointer,)), transform)
         moved = state.records[0].event
-        expected = transform.raw_to_stored() @ np.array([200.0, 150.0, 1.0])
+        expected = transform.raw_to_grid() @ np.array([200.0, 150.0, 1.0])
         self.assertAlmostEqual(moved.centroid_xy[0], expected[0], places=6)
         self.assertAlmostEqual(moved.centroid_xy[1], expected[1], places=6)
         ys, xs = np.nonzero(moved.contour.mask)
@@ -329,8 +337,8 @@ class PointerTests(unittest.TestCase):
         self.assertEqual((state.records[0].id, moved.frame, moved.kind), (1, (1, 620.0), KIND_PARTICLE))
         self.assertEqual(report.pointers_carried, 1)
 
-    def test_a_pure_shift_moves_the_contour_by_the_origin_exactly(self) -> None:
-        transform = _shift_only()  # origin (-5, 3)
+    def test_a_pure_shift_moves_the_contour_by_the_grid_origin_exactly(self) -> None:
+        transform = _shift_only()  # grid origin (0, 3)
         pointer = self._pointer(1, 100.0, 80.0)
         state, _ = carry.carry_mask_pointers(MaskPointersState(records=(pointer,)), transform)
         moved = state.records[0].event.contour
@@ -340,7 +348,7 @@ class PointerTests(unittest.TestCase):
             ys, xs = np.nonzero(contour.mask)
             return {(int(x) + contour.x0, int(y) + contour.y0) for x, y in zip(xs, ys)}
 
-        self.assertEqual(absolute(moved), {(x + 5, y - 3) for x, y in absolute(original)})
+        self.assertEqual(absolute(moved), {(x, y - 3) for x, y in absolute(original)})
 
     def test_a_pointer_outside_the_new_grid_is_dropped_and_counted(self) -> None:
         transform = carry.ExportTransform(GeometrySettings(image_tools_enabled=False), RAW_SHAPE, frame=(200, 0, 100, 100))
@@ -354,7 +362,7 @@ class PointerTests(unittest.TestCase):
         transform = _shift_only()
         pointer = self._pointer(1, 100.0, 80.0, kind=KIND_GLOBAL, contour=False)
         state, _ = carry.carry_mask_pointers(MaskPointersState(records=(pointer,)), transform)
-        self.assertEqual(state.records[0].event.bbox_xyxy, (100 - 5 + 5, 80 - 4 - 3, 100 + 5 + 5, 80 + 4 - 3))
+        self.assertEqual(state.records[0].event.bbox_xyxy, (100 - 5, 80 - 4 - 3, 100 + 5, 80 + 4 - 3))
         self.assertIsNone(state.records[0].event.contour)
 
     def test_the_scan_info_is_kept(self) -> None:
@@ -376,7 +384,7 @@ class PositionCorrectionCarryTests(unittest.TestCase):
                             dataset_cubes=tuple(int(c) for c in cubes), shape=transform.processed_shape, reference_cube=0, q_px=0.05)
         return table, {"enabled": True, "table": table.to_json()}
 
-    def test_a_point_lands_on_the_same_feature_in_the_stored_grid(self) -> None:
+    def test_a_point_lands_on_the_same_feature_in_the_session_grid(self) -> None:
         from lspr_imaging_app.image_tools.corrections.position_table import PositionTable
         transform = _rotated()
         table, block = self._block(transform)
@@ -384,8 +392,8 @@ class PositionCorrectionCarryTests(unittest.TestCase):
         self.assertEqual(cubes, 4)
         self.assertIs(carried["enabled"], True)
         moved = PositionTable.from_json(carried["table"])
-        self.assertEqual(moved.shape, transform.stored_shape)
-        o = np.array(transform.origin, dtype=np.float64)
+        self.assertEqual(moved.shape, transform.grid_shape)
+        o = np.array(transform.grid_origin, dtype=np.float64)
         for cube in range(4):
             for x, y in ((0.0, 0.0), (369.0, 269.0), (120.5, 33.0)):
                 expected = table.matrix(cube) @ np.array([x, y, 1.0]) - o
@@ -393,7 +401,7 @@ class PositionCorrectionCarryTests(unittest.TestCase):
                 np.testing.assert_allclose(got, expected, atol=1e-9)
 
     def test_carry_session_moves_it_and_reports_it(self) -> None:
-        transform = _rotated()
+        transform = carry.ExportTransform(_rotated().geometry, RAW_SHAPE, frame=(5, 4, 300, 200))  # trims: the grid starts at (5, 4)
         _table, block = self._block(transform)
         result = carry.carry_session(SessionState(position_correction=block), transform)
         self.assertNotEqual(result.state.position_correction["table"], block["table"])

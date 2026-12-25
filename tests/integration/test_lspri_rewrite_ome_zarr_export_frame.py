@@ -89,10 +89,12 @@ class ExportFrameTests(unittest.TestCase):
         plane_reader._ome_zarr_fast_read_metadata.cache_clear()
         meta = plane_reader._ome_zarr_fast_read_metadata(str(destination))
         self.assertIsNotNone(meta, "the fast reader must accept rectangular chunks")
+        y0, x0, height, width = meta["origin_y"], meta["origin_x"], meta["image_height"], meta["image_width"]
         for wi, plane in enumerate(planes):
             fast = plane_reader._fast_read_zarr_plane(meta, 0, wi)
             self.assertIsNotNone(fast)
-            np.testing.assert_array_equal(fast.astype(plane.dtype), plane)
+            # the readers hand out the measured window (`pixel_grid.py`); the padding stays in storage
+            np.testing.assert_array_equal(fast.astype(plane.dtype), plane[y0 : y0 + height, x0 : x0 + width])
         return planes
 
     def lspr_attrs(self, destination: Path) -> dict:
@@ -112,6 +114,8 @@ class ExportFrameTests(unittest.TestCase):
         frame = attrs["export_frame"]
         self.assertTrue(frame["lossless"])
         self.assertEqual(frame["valid_region"], {"x": 5, "y": 3, "width": W, "height": H})
+        plane_reader.ome_zarr_pixel_grid.cache_clear()
+        self.assertEqual(plane_reader.ome_zarr_pixel_grid(str(destination)).shape, (H, W))  # the app sees the image, not the padding
         import zarr
 
         self.assertEqual(find_translation(dict(zarr.open_group(str(destination), mode="r").attrs)), [0.0, 0.0, -3.0, -5.0])

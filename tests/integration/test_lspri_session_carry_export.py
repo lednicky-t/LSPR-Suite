@@ -40,6 +40,7 @@ try:
     from lspr_imaging_app.image_tools.geometry.transform import apply_spatial_preprocessing
     from lspr_imaging_app.image_tools.mask.mask_pointers_state import MaskPointer, MaskPointersState
     from lspr_imaging_app.image_tools.mask.model import MaskChange
+    from lspr_imaging_app.plane_reader import ome_zarr_pixel_grid
     from lspr_imaging_app.image_tools.mask.transient_detection import KIND_PARTICLE, ContourMask, TransientEvent
     from lspr_imaging_app.domain.roi_model import AreaRoi
     from lspr_imaging_app.domain.roi_shapes import Circle
@@ -160,7 +161,11 @@ class SessionCarryExportTests(unittest.TestCase):
         dataset = load_ome_zarr_dataset(destination)
         record = next(r for r in dataset.records if r.key.wavelength_nm == 500.0)
         exported = load_image_array(str(record.path)).astype(np.float64)
-        self.assertEqual(exported.shape, (FRAME[3], FRAME[2]))
+        # the reader hands out the measured window (`pixel_grid.py`): the frame's padding stays in storage
+        self.assertEqual(exported.shape, source_plane.shape)
+        grid = ome_zarr_pixel_grid(str(destination))
+        self.assertEqual(carried.pixel_grid, grid)
+        grid_x, grid_y = FRAME[0] + grid.x, FRAME[1] + grid.y  # where the session grid's (0, 0) sits in the source's processed image
 
         def disk_mean(plane: np.ndarray, x: float, y: float, radius: float = 9.0) -> float:
             yy, xx = np.mgrid[0 : plane.shape[0], 0 : plane.shape[1]]
@@ -171,8 +176,8 @@ class SessionCarryExportTests(unittest.TestCase):
         carried_mean = disk_mean(exported, carried_roi.center_x, carried_roi.center_y)
         # measured 2026-10-22: 0.5 counts here; a one-pixel shift of the ROI gives 11, no shift at all 176
         self.assertAlmostEqual(carried_mean, source_mean, delta=3.0)
-        self.assertAlmostEqual(carried_roi.center_x, self.source_roi_xy[0] - FRAME[0], places=9)
-        self.assertAlmostEqual(carried_roi.center_y, self.source_roi_xy[1] - FRAME[1], places=9)
+        self.assertAlmostEqual(carried_roi.center_x, self.source_roi_xy[0] - grid_x, places=9)
+        self.assertAlmostEqual(carried_roi.center_y, self.source_roi_xy[1] - grid_y, places=9)
 
     def test_the_session_is_where_the_app_looks_for_it_and_loads_back(self) -> None:
         _carrier, destination, results = self._carry()
@@ -187,7 +192,7 @@ class SessionCarryExportTests(unittest.TestCase):
         self.assertFalse(carried.geometry.crop.enabled)
         self.assertEqual(carried.geometry.microns_per_pixel_x, 0.2)  # calibration stays
         self.assertEqual(carried.mask_changes[0].frame, (0, 500.0))
-        self.assertEqual(carried.mask_changes[0].mask.shape, (FRAME[3], FRAME[2]))
+        self.assertEqual(carried.mask_changes[0].mask.shape, ome_zarr_pixel_grid(str(destination)).shape)
         self.assertTrue(carried.mask_changes[0].mask.any())
         self.assertEqual(len(carried.mask_pointers.records), 1)
         self.assertEqual(carried.selected_roi_ids, (1,))
@@ -256,7 +261,7 @@ class SessionCarryExportTests(unittest.TestCase):
         results = _wait_for(carrier, destination)
         carried = load_session(session_index.session_dir_for(destination, results[0].session_id))
         assert carried is not None
-        self.assertAlmostEqual(carried.rois[0].center_x, self.source_roi_xy[0] - FRAME[0], places=9)
+        self.assertAlmostEqual(carried.rois[0].center_x, self.source_roi_xy[0] - (FRAME[0] + carried.pixel_grid.x), places=9)
 
 
 if __name__ == "__main__":

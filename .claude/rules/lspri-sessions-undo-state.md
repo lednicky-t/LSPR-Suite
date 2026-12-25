@@ -28,6 +28,7 @@ A **dataset** (raw images + metadata) is never written. A **session** is one rep
   - Editing is paused while a session loads (`on_loading` -> `panels/session_prompts.SessionPrompts`); a new menu that changes session state while a load runs joins its gated menus.
   - Autosave off always carries a reason (`set_root(enabled=False, reason=...)`), shown as the lasting "Session not saved" mark; the window's close asks when edits are unsaved.
   - New metadata for the loaded dataset is `DatasetModule.metadata_changed`, **not** `dataset_loaded` (which means a new dataset: session restore, scan stop). A subscriber that shows or uses metadata connects to both.
+- **Pixel grid** (2026-12-25, `docs/measured_area_reader_crop_2026-12-25.md`): the readers hand out a dataset's `pixel_grid.PixelGrid` (an export's measured window, without padding); a session records the grid its positions are counted in (schema 1.26) and is moved once on load when it differs (`storage/session_grid.move_session`, copy kept). Code that writes a session stamps the grid. A new `SessionState` field goes into `session_grid.MOVED_FIELDS` (and is moved) or `UNMOVED_FIELDS`; a test fails otherwise.
 - New sessions start blank; the exceptions are the export's Session carry (`storage/session_carry.py`, `docs/session_carry_export_2026-10-22.md`) and File > Import > Session Package (`storage/session_package.py`, `docs/packages_2026-12-15.md`, approved 2026-12-15).
 
 ## Undo / redo

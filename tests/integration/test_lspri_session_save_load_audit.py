@@ -43,6 +43,7 @@ try:
     from lspr_imaging_app.image_tools import BackgroundModule, ChromaticModule, GeometryModule, MaskModule
     from lspr_imaging_app.image_tools.mask.model import MaskChange
     from lspr_imaging_app.panels.session_prompts import NOT_GATED_DOCKS, SessionPrompts
+    from lspr_imaging_app.pixel_grid import PixelGrid
     from lspr_imaging_app.process_identity import process_started_s
     from lspr_imaging_app.roi import RoiToolbox
     from lspr_imaging_app.selection import SelectionModule
@@ -585,6 +586,7 @@ class EveryFieldRoundTripsTest(unittest.TestCase):
             "plot_line_order": {"lbl": ["a", "b"]},
             "plot_axes": {"lbl": {"grid_alpha": 0.3}},
             "position_correction": {"enabled": True, "table": None},
+            "pixel_grid": PixelGrid(3, 2, 20, 10, 30, 15),  # schema 1.26
         }
         missing = {f.name for f in fields(SessionState)} - self.LOAD_ONLY - values.keys()
         self.assertEqual(missing, set(), "give the new SessionState field a non-default value here, and save + load it")
