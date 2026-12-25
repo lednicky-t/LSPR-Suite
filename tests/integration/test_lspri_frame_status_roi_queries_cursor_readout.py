@@ -196,12 +196,19 @@ class CursorReadoutTests(unittest.TestCase):
         self.assertTrue(found[2].startswith("(2, 1) = 6"))
         self.assertEqual(self.values, [6.0])
 
-    def test_off_the_image_or_without_an_image_there_is_nothing_to_show(self) -> None:
-        self.assertIsNone(self.readout.value_at(0.5, 0.5))  # no image yet
-        self.item.setImage(np.zeros((3, 4), dtype=np.float32))
-        self.assertIsNone(self.readout.value_at(9.0, 0.5))
-        self.assertIsNone(self.readout.value_at(-0.2, 0.5))
+    def test_without_an_image_there_is_nothing_to_show(self) -> None:
+        self.assertIsNone(self.readout.value_at(0.5, 0.5))
         self.assertEqual(self.values, [])
+
+    def test_off_the_image_the_nearest_edge_pixel_is_read(self) -> None:
+        """The crosshair follows the pointer along the frame's edge when the pointer is outside the frame."""
+        self.item.setImage(np.arange(12, dtype=np.float32).reshape(3, 4))
+        self.assertEqual(self.readout.value_at(9.0, 1.2)[:2], (3.5, 1.5))  # right of the frame: last column, same row
+        self.assertEqual(self.readout.value_at(-0.2, 0.5)[:2], (0.5, 0.5))  # just left of it: first column
+        found = self.readout.value_at(-50.0, -50.0)  # beyond a corner: the corner pixel
+        self.assertEqual(found[:2], (0.5, 0.5))
+        self.assertTrue(found[2].startswith("(0, 0) = 0"))
+        self.assertEqual(self.readout.value_at(2.5, 99.0)[:2], (2.5, 2.5))  # below: last row, same column
 
     def test_a_pixel_without_a_value_reports_none(self) -> None:
         image = np.zeros((2, 2), dtype=np.float32)

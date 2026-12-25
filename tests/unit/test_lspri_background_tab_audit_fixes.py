@@ -216,3 +216,73 @@ class TestTab(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWorkingFieldIndicator(unittest.TestCase):
+    """The λ indicator (`background_tab.py`): in use only with the chromatic correction active (on and fitted) and "Exclude mask" on; it
+    follows both, and its tooltip says which case it is. Not a button: nothing to click."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        from PyQt6.QtCore import QObject, pyqtSignal
+
+        from lspr_imaging_app.image_tools import BackgroundModule
+        from lspr_imaging_app.panels.image.background_tab import BackgroundTab
+        from lspr_imaging_app.undo import undo_manager
+
+        class _Chromatic(QObject):  # what the tab reads of ChromaticModule
+            chromatic_model_changed = pyqtSignal(object)
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.enabled, self.has_fitted_models = False, True
+
+            def settings(self):
+                return type("S", (), {"chromatic_correction_enabled": self.enabled})()
+
+        self.undo = undo_manager
+        self.undo.clear()
+        self.chromatic = _Chromatic()
+        self.module = BackgroundModule()
+        self.module.restore_settings(BackgroundSettings(flatten_background_enabled=True, flatten_background_exclude_mask=True))
+        self.tab = BackgroundTab(self.module, chromatic=self.chromatic)
+
+    def tearDown(self) -> None:
+        self.tab.deleteLater()
+        self.undo.clear()
+
+    def _switch_correction(self, enabled: bool) -> None:
+        self.chromatic.enabled = enabled
+        self.chromatic.chromatic_model_changed.emit(None)
+
+    def test_follows_the_correction(self) -> None:
+        self.assertFalse(self.tab.working_field_in_use())
+        self.assertIn("chromatic correction is off", self.tab.working_field_indicator().toolTip())
+        self._switch_correction(True)
+        self.assertTrue(self.tab.working_field_in_use())
+        self.assertIn("in use", self.tab.working_field_indicator().toolTip())
+        self._switch_correction(False)
+        self.assertFalse(self.tab.working_field_in_use())
+
+    def test_a_correction_with_nothing_fitted_does_not_count(self) -> None:
+        self.chromatic.has_fitted_models = False
+        self._switch_correction(True)
+        self.assertFalse(self.tab.working_field_in_use())
+
+    def test_follows_exclude_mask(self) -> None:
+        self._switch_correction(True)
+        self.tab._ignore_mask_button.click()
+        self.assertFalse(self.module.settings().flatten_background_exclude_mask)
+        self.assertFalse(self.tab.working_field_in_use())
+        self.assertIn("\"Exclude mask\" is off", self.tab.working_field_indicator().toolTip())
+
+    def test_the_recipe_records_it_only_with_exclude_mask_on(self) -> None:
+        on = BackgroundSettings(flatten_background_enabled=True, flatten_background_exclude_mask=True)
+        self.assertIn("working_field_version", background_recipe(on))
+        self.assertNotIn("working_field_version", background_recipe(replace(on, flatten_background_exclude_mask=False)))

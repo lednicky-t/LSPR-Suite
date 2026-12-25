@@ -586,6 +586,25 @@ class RewriteImagePanelTest(unittest.TestCase):
         finite = item.image[np.isfinite(item.image)]
         self.assertEqual(self.panel._last_data_range, (float(finite.min()), float(finite.max())))
 
+    def test_the_background_view_leaves_no_data_pixels_empty_and_keeps_the_checker(self) -> None:
+        """A frame with no-data pixels (here rotation corners; an export padded to the ROI grid has a border): the estimate is NaN there, so the
+        background view is not larger than the frame; the checker stays on, and is still on after going back to the image."""
+        self._load()
+        self.geometry.set_image_tools_enabled(True)
+        self.geometry.set_rotation(3.0)
+        _pump()
+        no_data = ~np.isfinite(np.asarray(self.panel.canvas.image_item.image))
+        self.assertTrue(no_data.any())
+        self.assertTrue(self.panel.canvas.no_data_item.isVisible())
+        self.panel.ribbon.background_tab._show_button.click()
+        _pump()
+        estimate = np.asarray(self.panel.canvas.image_item.image)
+        np.testing.assert_array_equal(~np.isfinite(estimate), no_data)
+        self.assertTrue(self.panel.canvas.no_data_item.isVisible())
+        self.panel.ribbon.background_tab._show_button.click()
+        _pump()
+        self.assertTrue(self.panel.canvas.no_data_item.isVisible())
+
     def test_an_upright_frame_is_drawn_by_pyqtgraph_and_its_range_comes_from_the_render_thread(self) -> None:
         self._load()
         item = self.panel.canvas.image_item
@@ -760,12 +779,14 @@ class RewriteImagePanelTest(unittest.TestCase):
         expected = float(self.panel.canvas.image_item.image[30, 38])
         self.assertIn(f"{expected:.0f}", text)  # whole numbers, see no_data.format_pixel_value
 
-    def test_cursor_overlay_off_image_returns_none(self) -> None:
+    def test_cursor_overlay_off_image_stays_on_the_nearest_edge_pixel(self) -> None:
         self._load()
         overlay = self.panel.tab_tools.cursor_overlay
         overlay.toggle()
-        self.assertIsNone(overlay._value_at(-5.0, -5.0))
-        self.assertIsNone(overlay._value_at(9999.0, 9999.0))
+        height, width = self.panel.canvas.image_item.image.shape[:2]
+        self.assertEqual(overlay._value_at(-5.0, -5.0)[:2], (0.5, 0.5))
+        self.assertEqual(overlay._value_at(9999.0, 9999.0)[:2], (width - 0.5, height - 0.5))
+        self.assertEqual(overlay._value_at(9999.0, 30.2)[:2], (width - 0.5, 30.5))
 
     # -- Cube/Wavelength slider (ported 2026-09-30, docs/image_area_slider_
     # redesign.md) --------------------------------------------------------

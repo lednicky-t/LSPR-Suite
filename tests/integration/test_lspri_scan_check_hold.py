@@ -1,8 +1,11 @@
-"""The out-of-date check of the scan file waits while nothing shows its answer (2026-11-23).
+"""The out-of-date check of the scan file waits while nothing shows its answer (2026-11-23), and runs alongside the building of a new file's view.
 
 Two separate reasons hold it: the user's Live / Paused choice (`set_paused`) and "the Spectra and Sensorgram docks are both hidden"
 (`set_displays_hidden`). They must not overwrite each other: the user's choice is what it was when the displays come back. Reason: the check's
 snapshot of the app's inputs runs on the GUI thread and froze the window for seconds after every mask edit while both panels were hidden.
+
+After a load the check starts from the file's header at once (it needs only the cell hashes) instead of after the view (~45 s each on the LbL
+session); its answer is held until the view is shown, and asked again when the view's cell hashes are not the header's.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 
@@ -21,11 +25,14 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app import app_rewrite
+    from lspr_imaging_app.analysis.display_scan import DisplayScan
     from lspr_imaging_app.analysis.scan_results import ScanResultsModule
+    from lspr_imaging_app.analysis.scan_store import ScanHeader
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
 
+import numpy as np  # noqa: E402
 from PyQt6.QtCore import QObject, pyqtSignal  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -92,6 +99,73 @@ class CheckHoldTests(unittest.TestCase):
         module._start_check()  # e.g. the check right after the file was paired
         self.assertFalse(module.is_checking())
         self.assertTrue(module.check_is_waiting())
+
+
+def _header(hashes) -> ScanHeader:
+    cell_hash = np.asarray(hashes, dtype=np.uint64).reshape(-1, 1)
+    n = cell_hash.shape[0]
+    return ScanHeader(
+        path=Path("scan.h5"), attrs={}, cube_indices=tuple(range(n)), roi_ids=(1,), wavelength_nm=(500.0,), methods=("mean",), cell_hash=cell_hash,
+        recipe_id=np.zeros((n, 1), dtype=np.int32), layout_id=np.zeros(n, dtype=np.int32),
+    )
+
+
+def _view(header: ScanHeader) -> DisplayScan:
+    n = len(header.cube_indices)
+    return DisplayScan(
+        file=header, cube_indices=header.cube_indices, roi_ids=(1,), wavelength_nm=header.wavelength_nm, method="mean",
+        mean=np.ones((n, 1, 1, 2)), has_pixels=np.ones((n, 1, 1), dtype=bool), sample_pixels=np.ones((n, 1, 1), dtype=np.uint32),
+        mask_touched=np.zeros((n, 1, 1), dtype=bool), cell_hash=header.cell_hash, content_key="k", details=None,
+    )
+
+
+class CheckAlongsideTheViewTests(unittest.TestCase):
+    STALE = (frozenset({1}), "", None)
+
+    def setUp(self) -> None:
+        self.module = _module()
+        self.header = _header([5, 6])
+
+    def load(self) -> None:
+        """A new file's header arrives; its view is being built."""
+        with mock.patch.object(self.module, "_pair"), mock.patch.object(self.module, "_start_check") as start:
+            self.module._on_loaded(self.module._generation, self.header, None)
+        self.assertEqual(start.call_count, 1, "the check did not start with the header")
+        self.assertTrue(self.module._publish_after_pairing)
+
+    def test_the_answer_waits_for_the_view_and_is_shown_with_it(self) -> None:
+        self.load()
+        self.module._on_checked(self.module._generation, self.STALE, None)
+        self.assertIsNone(self.module.stale_cubes(), "out-of-date marks shown before the numbers they describe")
+        changes: list[int] = []
+        self.module.staleness_changed.connect(lambda: changes.append(1))
+        self.module._on_paired(self.module._pair_generation, _view(_header([5, 6])), None)
+        self.assertEqual(self.module.stale_cubes(), frozenset({1}))
+        self.assertEqual(len(changes), 1)
+
+    def test_a_view_that_arrives_first_waits_for_the_answer(self) -> None:
+        self.load()
+        self.module._on_paired(self.module._pair_generation, _view(_header([5, 6])), None)
+        self.assertIsNone(self.module.stale_cubes())
+        self.module._on_checked(self.module._generation, self.STALE, None)
+        self.assertEqual(self.module.stale_cubes(), frozenset({1}))
+
+    def test_other_cell_hashes_in_the_view_throw_the_answer_away_and_check_again(self) -> None:
+        self.load()
+        self.module._on_checked(self.module._generation, self.STALE, None)
+        with mock.patch.object(self.module, "_start_check") as start:
+            self.module._on_paired(self.module._pair_generation, _view(_header([5, 7])), None)  # a scan wrote cube 1 between the two reads
+            _app.processEvents()
+        self.assertIsNone(self.module.stale_cubes())
+        self.assertEqual(start.call_count, 1)
+        np.testing.assert_array_equal(self.module._file.cell_hash.ravel(), [5, 7])  # the next check compares the view's hashes
+
+    def test_a_reload_drops_an_answer_kept_for_the_old_file(self) -> None:
+        self.load()
+        self.module._on_checked(self.module._generation, self.STALE, None)
+        with mock.patch.object(Path, "exists", return_value=True), mock.patch.object(self.module, "_start_thread"):  # (no file is read)
+            self.module.reload()
+        self.assertIsNone(self.module._pending_check)
 
 
 class _FakeDock(QObject):

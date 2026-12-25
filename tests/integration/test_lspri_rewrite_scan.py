@@ -24,6 +24,7 @@ try:
     from lspr_imaging_app.analysis.scan import CubeJob, FrameJob, ScanSettings, scan_cubes
     from lspr_imaging_app.image_tools.background.model import BackgroundSettings
     from lspr_imaging_app.image_tools.geometry.model import GeometrySettings
+    from lspr_imaging_app.image_tools.corrections.field_of_view import WorkingField
     from lspr_imaging_app.image_tools.preprocess import apply_preprocessing
     from lspr_imaging_app.progress import Cancelled
     from lspr_imaging_app.domain.roi_model import AreaRoi, AreaRoiDetectionSettings
@@ -87,8 +88,10 @@ class ScanRunnerTests(unittest.TestCase):
         frame = job.frames[k]
         raw = tifffile.imread(frame.path)
         s = self.settings
+        # The frame's working field among the cube's frames (`corrections/field_of_view.py`): the frames' matrices differ and "Exclude mask" is on.
+        working_field = WorkingField.of(frame.affine, [f.affine for f in job.frames])
         processed = apply_preprocessing(raw, s.geometry, s.background, rois=list(self.rs.rois), mask_settings=s.detection,
-                                        external_mask=frame.ignore)
+                                        external_mask=frame.ignore, working_field=working_field)
         return reduce_frame(self.rs, processed, frame.ignore, frame.affine, s.methods, exclusion_mode=s.exclusion_mode)
 
     def _check(self, results):

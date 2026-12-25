@@ -93,6 +93,7 @@ source_modules =
     lspr_imaging_app.analysis.bulk_sensitivity
     lspr_imaging_app.analysis.check_report
     lspr_imaging_app.analysis.display_scan
+    lspr_imaging_app.image_tools.corrections.field_of_view
     lspr_imaging_app.analysis.export_tables
     lspr_imaging_app.analysis.fit_window
     lspr_imaging_app.analysis.frame_reduce
@@ -111,6 +112,7 @@ source_modules =
     lspr_imaging_app.analysis.scan
     lspr_imaging_app.analysis.scan_arrays
     lspr_imaging_app.analysis.scan_carry
+    lspr_imaging_app.analysis.scan_chunks
     lspr_imaging_app.analysis.scan_fingerprint
     lspr_imaging_app.analysis.scan_jobs
     lspr_imaging_app.analysis.scan_mask_marks
