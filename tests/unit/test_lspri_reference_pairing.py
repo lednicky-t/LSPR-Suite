@@ -24,6 +24,7 @@ try:
     from lspr_imaging_app.analysis import frame_reduce as fr
     from lspr_imaging_app.analysis.query import formula_spectrum
     from lspr_imaging_app.analysis.reference_pairing import REFERENCE, SAMPLE, pair_scan
+    from lspr_imaging_app.analysis.display_scan import display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_view import SpectraRequest, SpectrumFitJob, prepare_spectra
     from lspr_imaging_app.analysis.settings import MetricSettings
@@ -339,7 +340,7 @@ class ReadersSeeThePairedScanTests(unittest.TestCase):
     def test_the_spectrum_of_a_linked_sample_is_made_from_its_references_numbers(self) -> None:
         stored = _stored((1, 2))
         stored.n_valid[:] = 100
-        paired = pair_scan(stored, [_roi(1, links=(2,)), _roi(2, role="reference")]).stored
+        paired = display_scan_of(stored, [_roi(1, links=(2,)), _roi(2, role="reference")])  # the pairing as the display gets it
         request = SpectraRequest(roi_ids=(1,), cube=1, formula_key="absorbance", metric=MetricSettings())
         job = prepare_spectra(paired, request)[0]
         self.assertIsInstance(job, SpectrumFitJob)

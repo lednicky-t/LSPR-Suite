@@ -32,7 +32,6 @@ try:
     from lspr_imaging_app import app_rewrite
     from lspr_imaging_app.analysis import passband_store as ps
     from lspr_imaging_app.analysis import spectral_passband as sp
-    from lspr_imaging_app.analysis.reference_pairing import PairedScan
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.file_menu import _sweep_file_kind
     from lspr_imaging_app.panels.spectra.correction_group import fit_effect, info_html
@@ -247,10 +246,10 @@ class SpectralCorrectionAppTests(unittest.TestCase):
         self._open()
         stored = make_stored()
         results = self.m.scan_results
-        results._paired = PairedScan(stored, {})  # a scan as the pairing leaves it (no file is read in this test)
+        results._paired = stored  # the display's view as the pairing leaves it (no file is read in this test)
         changes: list[int] = []
         results.results_changed.connect(lambda: changes.append(1))
-        self.assertIs(results.stored(), stored, "no table, no mode: the display's scan is the paired scan itself")
+        self.assertIs(results.stored(), stored, "no table, no mode: the display's scan is the paired view itself")
         self._import()
         self.assertEqual(changes, [], "an import alone changes nothing the display shows")
         self.assertIs(results.stored(), stored)
@@ -259,7 +258,7 @@ class SpectralCorrectionAppTests(unittest.TestCase):
         self.assertIsNot(shown, stored)
         self.assertEqual((shown.spectral.mode, shown.spectral.n_covered), ("centroid", 26))
         self.assertIs(results.stored(), shown, "the same object until something changes: caches key on its identity")
-        np.testing.assert_array_equal(shown.values["mean"], stored.values["mean"])  # the numbers are shared, never copied or changed
+        np.testing.assert_array_equal(shown.mean, stored.mean)  # the numbers are shared, never copied or changed
         self.assertEqual(shown.wavelength_nm, stored.wavelength_nm)  # the nominal axis stays: hashes and plan matching read it
         self.assertEqual(len(changes), 1)
         self.spectral.set_mode("profile")
@@ -444,7 +443,7 @@ class SpectralCorrectionAppTests(unittest.TestCase):
         self._open()
         stored = make_stored()
         results = self.m.scan_results
-        results._paired = PairedScan(stored, {})
+        results._paired = stored
         self._import()
         changes: list[int] = []
         results.results_changed.connect(lambda: changes.append(1))

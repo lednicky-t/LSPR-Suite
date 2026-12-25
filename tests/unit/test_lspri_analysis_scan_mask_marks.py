@@ -16,6 +16,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.analysis.scan_mask_marks import mask_marks
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -26,19 +27,19 @@ import numpy as np  # noqa: E402
 N_CUBE, ROI_IDS, WL = 5, (10, 11, 12), (500.0, 510.0, 520.0)
 
 
-def _stored(masked: dict[tuple[int, int, int, int], int]) -> StoredScan:
+def _stored(masked: dict[tuple[int, int, int, int], int]) -> DisplayScan:
     """A scan of 5 cubes x 3 ROIs x 3 wavelengths x 2 sides where only the given [cube, roi row, wavelength, side] cells lost pixels."""
     shape = (N_CUBE, len(ROI_IDS), len(WL), 2)
     n_masked = np.zeros(shape, dtype=np.uint32)
     for cell, count in masked.items():
         n_masked[cell] = count
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=Path("memory.h5"), attrs={}, cube_indices=tuple(range(N_CUBE)), roi_ids=ROI_IDS, wavelength_nm=WL,
         acquired_at_unix_ms=np.zeros((N_CUBE, len(WL)), dtype=np.int64), values={"mean": np.ones(shape)}, std=np.ones(shape),
         n_valid=np.full(shape, 100, dtype=np.uint32), n_nominal=np.full(shape, 110, dtype=np.uint32), n_masked=n_masked,
         cell_hash=np.ones((N_CUBE, len(ROI_IDS)), dtype=np.uint64), recipe_id=np.ones((N_CUBE, len(ROI_IDS)), dtype=np.int32),
         layout_id=np.ones(N_CUBE, dtype=np.int32),
-    )
+    ))
 
 
 class MaskMarksTests(unittest.TestCase):

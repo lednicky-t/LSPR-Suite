@@ -92,6 +92,7 @@ source_modules =
     lspr_imaging_app.dataset.export_destination
     lspr_imaging_app.analysis.bulk_sensitivity
     lspr_imaging_app.analysis.check_report
+    lspr_imaging_app.analysis.display_scan
     lspr_imaging_app.analysis.export_tables
     lspr_imaging_app.analysis.fit_window
     lspr_imaging_app.analysis.frame_reduce

@@ -18,6 +18,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.analysis import scan_store
+    from lspr_imaging_app.analysis.display_scan import build_display_scan
     from lspr_imaging_app.analysis.query import formula_spectrum, metric_value
     from lspr_imaging_app.analysis.scan_arrays import new_arrays
     from lspr_imaging_app.analysis.scan_fingerprint import cell_hashes
@@ -83,7 +84,7 @@ class _Case(unittest.TestCase):
         self._tmp.cleanup()
 
     def stored(self):
-        return scan_store.read_scan(self.path)
+        return build_display_scan(scan_store.read_scan_header(self.path), ())  # the app's way: read block by block, error bars per cube from the file
 
     def request(self, roi_ids=(1, 2, 3), cube=1, **metric) -> SpectraRequest:
         return SpectraRequest(tuple(roi_ids), cube, "absorbance", MetricSettings(**metric))

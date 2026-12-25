@@ -21,6 +21,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.analysis import trace_disk_cache as cache
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_trace import scan_fingerprint, trace_input
     from lspr_imaging_app.analysis.settings import LEGACY_METRIC_DEFAULTS
@@ -66,44 +67,60 @@ class FakePool:
         return {r: t for (r, _), t in zip(jobs, traces)}, False
 
 
-def make_scan(seed: int = 0, n_cube: int = 6, n_roi: int = 3, n_wl: int = 5) -> StoredScan:
+def make_stored(seed: int = 0, n_cube: int = 6, n_roi: int = 3, n_wl: int = 5) -> StoredScan:
+    """A scan as the file holds it; its cell hashes, like a real scan's, differ when its inputs (here: the seed) differ."""
     rng = np.random.default_rng(seed)
     shape = (n_cube, n_roi, n_wl, 2)
     return StoredScan(
-        path=Path("scan.h5"), attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(10, 10 + n_roi)),
+        path=Path("scan.h5"), attrs={"schema_version": "1.2"}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(10, 10 + n_roi)),
         wavelength_nm=tuple(float(w) for w in np.linspace(500.0, 600.0, n_wl)), acquired_at_unix_ms=np.zeros(n_cube, dtype=np.int64),
         values={"mean": rng.normal(1000.0, 5.0, shape)}, std=np.zeros(shape), n_valid=np.full(shape, 9, dtype=np.int32),
-        n_nominal=np.full(shape, 9, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32), cell_hash=np.ones((n_cube, n_roi), dtype=np.uint64),
+        n_nominal=np.full(shape, 9, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32),
+        cell_hash=rng.integers(1, 2**62, (n_cube, n_roi)).astype(np.uint64),
         recipe_id=np.zeros((n_cube, n_roi), dtype=np.int32), layout_id=np.zeros((n_cube, n_roi), dtype=np.int32),
     )
 
 
+def make_scan(seed: int = 0, **shape) -> DisplayScan:
+    return display_scan_of(make_stored(seed, **shape))
+
+
 class ScanFingerprintTests(unittest.TestCase):
+    """The fingerprint names what a trace's numbers are made from (the file's cell hashes, axes and schema, and the pairing: `display_scan.content_key`),
+    not the numbers themselves: same hash => same numbers is the scan's own rule, so no 1.5 GB of arrays is hashed (maintainer 2026-12-25)."""
+
     def test_equal_scans_have_equal_fingerprints_and_it_is_kept_on_the_object(self) -> None:
         a, b = make_scan(1), make_scan(1)
         self.assertEqual(scan_fingerprint(a), scan_fingerprint(b))
         self.assertIs(scan_fingerprint(a), scan_fingerprint(a))  # the same string object: not hashed again
         self.assertNotEqual(scan_fingerprint(a), scan_fingerprint(make_scan(2)))
 
-    def test_every_array_a_trace_is_read_from_changes_it(self) -> None:
+    def test_everything_the_numbers_are_made_from_changes_it(self) -> None:
+        from lspr_imaging_app.domain.roi_model import AreaRoi
+
         base = scan_fingerprint(make_scan(3))
-        for change in ("mean", "n_valid", "cell_hash", "roi_ids", "cube_indices"):
-            scan = make_scan(3)
-            if change == "mean":
-                scan.values["mean"][2, 1, 3, 0] += 1e-9  # the smallest edit still counts
-            elif change == "n_valid":
-                scan.n_valid[0, 0, 0, 0] -= 1
-            elif change == "cell_hash":
-                scan.cell_hash[1, 1] = 0  # a cube never scanned
+        for change in ("cell_hash", "roi_ids", "cube_indices", "schema_version", "pairing"):
+            stored, rois = make_stored(3), ()
+            if change == "cell_hash":
+                stored.cell_hash[1, 1] = 0  # a cube never scanned
             elif change == "roi_ids":
-                scan.roi_ids = (10, 11, 99)
+                stored.roi_ids = (10, 11, 99)
+            elif change == "cube_indices":
+                stored.cube_indices = (0, 1, 2, 3, 4, 7)
+            elif change == "schema_version":
+                stored.attrs = {"schema_version": "1.1"}  # e.g. float64 numbers, before the conversion rounded them to float32
             else:
-                scan.cube_indices = (0, 1, 2, 3, 4, 7)
+                rois = (AreaRoi(area_roi_id=10, center_x=1.0, center_y=1.0, reference_roi_ids=(11,)),)  # ROI 10 now measured against ROI 11
             with self.subTest(change):
-                self.assertNotEqual(base, scan_fingerprint(scan))
+                self.assertNotEqual(base, scan_fingerprint(display_scan_of(stored, rois)))
+
+    def test_the_numbers_alone_do_not_change_it(self) -> None:
+        stored = make_stored(3)
+        stored.values["mean"][2, 1, 3, 0] += 1.0  # cannot happen in a real file without a new cell hash
+        self.assertEqual(scan_fingerprint(make_scan(3)), scan_fingerprint(display_scan_of(stored)))
 
     def test_a_spectral_correction_changes_it(self) -> None:
-        class Corrected(StoredScan):  # the shifted wavelength axis of a spectral correction
+        class Corrected(DisplayScan):  # the shifted wavelength axis of a spectral correction
             def abscissa_nm(self):
                 return super().abscissa_nm() + 0.5
 

@@ -123,7 +123,9 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         self.assertTrue(_pump(lambda: self.m.scan_results.stale_cubes() is not None))  # the first check has run
 
     def _raw(self):
-        return self.m.scan_results._stored  # the file as it is, which the display's view is made from
+        from lspr_imaging_app.analysis.scan_store import read_scan
+
+        return read_scan(self.m.scan_results._file.path)  # the file as it is, which the display's view is made from
 
     def _settle_pairing(self) -> None:
         """Wait until the display's view has been made again (the pairing runs on a thread when a reference ROI exists)."""
@@ -137,8 +139,8 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         paired, raw = self.m.scan_results.stored(), self._raw()
         self.assertEqual(raw.roi_ids, (1, 2, 3))
         self.assertEqual(paired.roi_ids, (1, 2))
-        np.testing.assert_array_equal(paired.values["mean"][:, 0, :, REFERENCE], raw.values["mean"][:, 0, :, REFERENCE])  # no link: the ring
-        self.assertTrue(np.isfinite(paired.values["mean"][:, :, :, REFERENCE]).any())
+        np.testing.assert_array_equal(paired.mean[:, 0, :, REFERENCE], raw.values["mean"][:, 0, :, REFERENCE])  # no link: the ring
+        self.assertTrue(np.isfinite(paired.mean[:, :, :, REFERENCE]).any())
         self.assertTrue(np.isfinite(raw.values["mean"][:, 2, :, SAMPLE]).all())  # the reference ROI's own region was scanned
         self.assertTrue(np.isnan(raw.values["mean"][:, 2, :, REFERENCE]).all())  # and it has no ring
 
@@ -150,14 +152,16 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         self.m.roi_toolbox.link_references([1], [3])
         self._settle_pairing()
         paired = self.m.scan_results.stored()
-        np.testing.assert_array_equal(paired.values["mean"][:, 0, :, REFERENCE], raw.values["mean"][:, 2, :, SAMPLE])
-        np.testing.assert_array_equal(paired.n_valid[:, 0, :, REFERENCE], raw.n_valid[:, 2, :, SAMPLE])
-        np.testing.assert_array_equal(paired.values["mean"][:, 1, :, REFERENCE], raw.values["mean"][:, 1, :, REFERENCE])  # ROI 2 has no link: its ring
-        self.assertFalse(np.array_equal(paired.values["mean"][:, 0, :, REFERENCE], ring))  # it really is another reference now
+        np.testing.assert_array_equal(paired.mean[:, 0, :, REFERENCE], raw.values["mean"][:, 2, :, SAMPLE])
+        for row in range(raw.n_valid.shape[0]):  # the pixel counts are read per cube, for the error bars
+            np.testing.assert_array_equal(paired.cube_detail(row).n_valid[0, :, REFERENCE], raw.n_valid[row, 2, :, SAMPLE])
+        np.testing.assert_array_equal(paired.mean[:, 1, :, REFERENCE], raw.values["mean"][:, 1, :, REFERENCE])  # ROI 2 has no link: its ring
+        self.assertFalse(np.array_equal(paired.mean[:, 0, :, REFERENCE], ring))  # it really is another reference now
         self.m.roi_toolbox.unlink_references([1])
         self._settle_pairing()
-        np.testing.assert_array_equal(self.m.scan_results.stored().values["mean"][:, 0, :, REFERENCE], ring)
-        for a, b in zip(before, (raw.values["mean"], raw.std, raw.n_valid, raw.cell_hash)):  # the raw numbers were never touched
+        np.testing.assert_array_equal(self.m.scan_results.stored().mean[:, 0, :, REFERENCE], ring)
+        after = self._raw()
+        for a, b in zip(before, (after.values["mean"], after.std, after.n_valid, after.cell_hash)):  # the raw numbers in the file were never touched
             np.testing.assert_array_equal(a, b)
 
     def test_linking_makes_nothing_stale_and_starts_no_scan(self) -> None:
@@ -178,7 +182,7 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         self._settle_pairing()
         undo_manager.undo()
         self._settle_pairing()
-        np.testing.assert_array_equal(self.m.scan_results.stored().values["mean"][:, 0, :, REFERENCE], ring)
+        np.testing.assert_array_equal(self.m.scan_results.stored().mean[:, 0, :, REFERENCE], ring)
 
     def test_a_role_change_after_the_scan_does_make_cells_stale(self) -> None:
         self._open_and_scan()
@@ -197,17 +201,18 @@ class ReferenceRoiWiringTests(unittest.TestCase):
         self.assertEqual(len(results.stale_cubes((1,))), 3)  # ROI 1 is measured against it
         self.assertEqual(results.stale_cubes((2,)), frozenset())  # ROI 2 is not
 
-    def test_a_scan_with_no_reference_roi_is_handed_over_as_it_is(self) -> None:
+    def test_a_scan_with_no_reference_roi_is_shown_as_it_is(self) -> None:
         self._open_and_scan(reference=())
-        self.assertIs(self.m.scan_results.stored(), self._raw())  # nothing copied for a session that never used the feature
-        self.assertEqual(self.m.scan_results.stored().roi_ids, (1, 2, 3))
+        shown, raw = self.m.scan_results.stored(), self._raw()
+        self.assertEqual(shown.roi_ids, (1, 2, 3))
+        np.testing.assert_array_equal(shown.mean, raw.values["mean"])  # every ROI keeps its own ring
 
     def test_a_link_made_while_a_new_file_is_being_paired_does_not_lose_its_staleness_check(self) -> None:
         self._open_and_scan()
         results = self.m.scan_results
         known_before = self.staleness
         generation = results._generation
-        results._on_loaded(generation, results._stored, None)  # a file arrives: its pairing starts (a thread: a reference ROI exists)
+        results._on_loaded(generation, results._file, None)  # a file arrives: its pairing starts (a thread: a reference ROI exists)
         results.request_pairing()  # ... and a link changes at once: the first pairing is replaced
         self.assertTrue(_pump(lambda: self.staleness > known_before and results.stale_cubes() is not None), "the new file never got its staleness check")
         self.assertIsNotNone(results.stored())

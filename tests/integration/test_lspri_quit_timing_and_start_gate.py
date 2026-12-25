@@ -75,7 +75,7 @@ class QuitClockTests(unittest.TestCase):
 
 def _module(app) -> ScanResultsModule:
     module = ScanResultsModule(lambda: app.source(), scan_running=lambda: False)
-    module._stored = object()
+    module._file = object()
     module._path = Path("scan.h5")
     return module
 

@@ -16,6 +16,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.step_diagnostics import OK, WARN, run_diagnostics
     from lspr_imaging_app.analysis.step_stats import assign_cubes
@@ -41,7 +42,7 @@ def band(centre: float) -> np.ndarray:
     return 0.3 * np.exp(-0.5 * ((WL - centre) / 45.0) ** 2)
 
 
-def build() -> tuple[StoredScan, dict[int, np.ndarray], object]:
+def build() -> tuple[DisplayScan, dict[int, np.ndarray], object]:
     rng = np.random.default_rng(5)
     mean = np.empty((N_CUBE, N_ROI, WL.size, 2))
     truth = np.empty((N_ROI, N_CUBE))
@@ -60,12 +61,12 @@ def build() -> tuple[StoredScan, dict[int, np.ndarray], object]:
     n_valid = np.full(shape, 100, dtype=np.uint32)
     n_valid[3, 4, 2, 0] = 90  # ROI 5 loses pixels in one baseline cube
     times = (np.arange(N_CUBE) * CUBE_MS)[:, None] + np.arange(WL.size)[None, :] * 100
-    stored = StoredScan(
+    stored = display_scan_of(StoredScan(
         path=Path("memory.h5"), attrs={}, cube_indices=tuple(range(N_CUBE)), roi_ids=tuple(range(1, N_ROI + 1)), wavelength_nm=tuple(WL.tolist()),
         acquired_at_unix_ms=times.astype(np.int64), values={"mean": mean}, std=np.full(shape, 5.0), n_valid=n_valid, n_nominal=np.full(shape, 100, dtype=np.uint32),
         n_masked=np.zeros(shape, dtype=np.uint32), cell_hash=np.ones((N_CUBE, N_ROI), dtype=np.uint64), recipe_id=np.zeros((N_CUBE, N_ROI), dtype=np.int32),
         layout_id=np.zeros(N_CUBE, dtype=np.int32),
-    )
+    ))
     steps = []
     for k in range(N_STEP):
         start, end = k * PER_STEP * CUBE_MS, (k + 1) * PER_STEP * CUBE_MS

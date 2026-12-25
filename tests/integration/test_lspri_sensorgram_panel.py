@@ -740,7 +740,7 @@ class SensorgramPanelTests(unittest.TestCase):
 
     def test_points_a_mask_touched_get_a_triangle_for_persistent_and_a_circle_for_individual(self) -> None:
         self._open_and_scan(before_scan=self._put_masks_over_roi_1)
-        self.assertGreater(int(self.m.scan_results.stored().n_masked.sum()), 0)
+        self.assertGreater(int(self.m.scan_results.stored().mask_touched.sum()), 0)
         self.m.selection.set_roi_selection({1, 2})
         self._wait_drawn(2)
         marks = self.panel._mask_marks(self.m.scan_results.stored(), self._series())
@@ -758,10 +758,13 @@ class SensorgramPanelTests(unittest.TestCase):
             self.m.mask.set_mask_change((2, 510.0), "persistent", mask)
 
         self._open_and_scan(before_scan=ring_only)
+        from lspr_imaging_app.analysis.scan_store import read_scan
+
         stored = self.m.scan_results.stored()
-        row = stored.roi_ids.index(2)
-        self.assertEqual(int(stored.n_masked[:, row, :, 0].sum()), 0)  # the sample disk lost nothing
-        self.assertGreater(int(stored.n_masked[:, row, :, 1].sum()), 0)  # the ring did
+        raw = read_scan(self.m.scan_results._file.path)  # the file's own counts: the display's view keeps only 'touched or not'
+        row = raw.roi_ids.index(2)
+        self.assertEqual(int(raw.n_masked[:, row, :, 0].sum()), 0)  # the sample disk lost nothing
+        self.assertGreater(int(raw.n_masked[:, row, :, 1].sum()), 0)  # the ring did
         self.m.selection.set_roi_selection({2})
         self._wait_drawn(1)
         persistent, individual = self.panel._mask_marks(stored, self._series())["roi:2"]
@@ -800,7 +803,7 @@ class SensorgramPanelTests(unittest.TestCase):
         self._open_and_scan()
         self.m.selection.set_roi_selection({1, 2})
         self._wait_drawn(2)
-        self.assertEqual(int(self.m.scan_results.stored().n_masked.sum()), 0)
+        self.assertFalse(self.m.scan_results.stored().mask_touched.any())
         self.assertFalse(self._mask_mark_items())
 
     def test_the_ribbon_rolls_up_and_the_choice_is_remembered(self) -> None:

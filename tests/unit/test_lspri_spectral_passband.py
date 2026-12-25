@@ -32,6 +32,7 @@ try:
     from lspr_imaging_app.analysis import spectral_passband as sp
     from lspr_imaging_app.analysis.order_quality import loo_rms_all_orders
     from lspr_imaging_app.analysis.query import fit_polynomial, formula_spectrum
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_trace import trace_input, trace_key
     from lspr_imaging_app.analysis.scan_view import SpectraRequest, compute_spectra
@@ -257,7 +258,7 @@ def true_peak_position() -> float:
     return float(grid[np.argmax(underlying(grid))])
 
 
-def make_stored(n_cube: int = 5, wavelengths=None) -> StoredScan:
+def make_stored(n_cube: int = 5, wavelengths=None) -> DisplayScan:
     """A scan whose samples are the passband averages (of 10^-A, the exact physics) of ``underlying``, with the true bands of the synthetic sweep."""
     wl = np.arange(470.0, 721.0, 10.0) if wavelengths is None else np.asarray(wavelengths, dtype=np.float64)
     idx = np.searchsorted(SETS, wl)
@@ -267,11 +268,11 @@ def make_stored(n_cube: int = 5, wavelengths=None) -> StoredScan:
     mean[:, 0, :, 1] = 1000.0
     mean[:, 0, :, 0] = 1000.0 * sample[None, :]
     shape = mean.shape
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=None, attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=(1,), wavelength_nm=tuple(wl), acquired_at_unix_ms=np.zeros(n_cube), values={"mean": mean},
         std=np.full(shape, 1.0), n_valid=np.full(shape, 100, dtype=np.int32), n_nominal=np.full(shape, 100, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32),
         cell_hash=np.ones((n_cube, 1), dtype=np.uint64), recipe_id=np.zeros((n_cube, 1), dtype=np.int32), layout_id=np.zeros((n_cube, 1), dtype=np.int32),
-    )
+    ))
 
 
 POLY3 = MetricSettings(fit_method="polynomial", poly_order=3, metric_key="maximum", metric_range="off")
@@ -335,7 +336,7 @@ class FitTests(unittest.TestCase):
 
     def test_the_window_picks_the_same_bands_as_the_points(self) -> None:
         axis = sp.correction_axis(self.pb, np.asarray(self.stored.wavelength_nm), "profile")
-        y = np.asarray(self.stored.values["mean"][0, 0, :, 0])
+        y = np.asarray(self.stored.mean[0, 0, :, 0])
         values = -np.log10(y / 1000.0)
         full = fit_polynomial(axis.x_nm, values, 3, wl_min=520.0, wl_max=660.0, moments=axis.moments)
         inside = (axis.x_nm >= 520.0) & (axis.x_nm <= 660.0)
@@ -357,12 +358,12 @@ class FitTests(unittest.TestCase):
         none_fit = replace(POLY3, fit_method="none", metric_key="maximum")  # read off the measured points: there is no curve to take the broadening out of
         self.assertEqual(self.peak_for(self.corrected("centroid"), none_fit), self.peak_for(self.corrected("profile"), none_fit))
 
-    def peak_for(self, stored: StoredScan, metric: MetricSettings) -> float:
+    def peak_for(self, stored: DisplayScan, metric: MetricSettings) -> float:
         return float(compute_spectra(stored, SpectraRequest((1,), 0, "absorbance", metric))[0].metric_wavelength_nm)
 
     def test_the_order_check_judges_the_same_model_the_fit_uses(self) -> None:
         axis = sp.correction_axis(self.pb, np.asarray(self.stored.wavelength_nm), "profile")
-        values = np.log10(1000.0 / self.stored.values["mean"][:, 0, :, 0]).T  # [points, cubes]
+        values = np.log10(1000.0 / self.stored.mean[:, 0, :, 0]).T  # [points, cubes]
         plain = loo_rms_all_orders(axis.x_nm, values)
         banded = loo_rms_all_orders(axis.x_nm, values, moments=axis.moments)
         self.assertEqual(plain.shape, banded.shape)
@@ -501,7 +502,7 @@ def heavy_band_weights(k: int, core_scale: float = 0.45, wing_share: float = 0.1
     return w / w.sum()
 
 
-def make_stored_ratio(tau_fn, n_cube: int = 5, n_roi: int = 2, noise: float = 0.002, seed: int = 4) -> StoredScan:
+def make_stored_ratio(tau_fn, n_cube: int = 5, n_roi: int = 2, noise: float = 0.002, seed: int = 4) -> DisplayScan:
     """A scan whose samples are the band averages of ``tau_fn(lambda)`` (the ratio Is / Ir is exactly linear in it) through the true Gaussian bands of the synthetic sweep."""
     wl = np.arange(470.0, 721.0, 10.0)
     idx = np.searchsorted(SETS, wl)
@@ -512,11 +513,11 @@ def make_stored_ratio(tau_fn, n_cube: int = 5, n_roi: int = 2, noise: float = 0.
     mean[..., 1] = 1000.0
     mean[..., 0] = 1000.0 * sample[None, None, :] * (1.0 + noise * rng.standard_normal((n_cube, n_roi, wl.size)))
     shape = mean.shape
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=None, attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(1, n_roi + 1)), wavelength_nm=tuple(wl), acquired_at_unix_ms=np.zeros(n_cube), values={"mean": mean},
         std=np.full(shape, 1.0), n_valid=np.full(shape, 100, dtype=np.int32), n_nominal=np.full(shape, 100, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32),
         cell_hash=np.ones((n_cube, n_roi), dtype=np.uint64), recipe_id=np.zeros((n_cube, n_roi), dtype=np.int32), layout_id=np.zeros((n_cube, n_roi), dtype=np.int32),
-    )
+    ))
 
 
 GAUSS_TAU = lambda lam: 0.35 + 0.5 * np.exp(-((lam - 600.0) ** 2) / (2.0 * 46.0**2))  # a peak as wide as the Bulk data's (FWHM 108 nm), on a floor  # noqa: E731

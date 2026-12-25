@@ -427,7 +427,8 @@ class SettingsAndKeysTests(unittest.TestCase):
 class SpectraAndSensorgramAgreeTests(unittest.TestCase):
     """The Spectra panel (`scan_view.compute_spectra`, one cube) and the Sensorgram (`scan_trace.metric_trace`, every cube) must give the same number."""
 
-    def stored(self, n_cube: int = 16, n_roi: int = 2):
+    def stored(self, n_cube: int = 16, n_roi: int = 2, wavelengths: int | None = None):
+        from lspr_imaging_app.analysis.display_scan import display_scan_of
         from lspr_imaging_app.analysis.scan_store import StoredScan
 
         rng = np.random.default_rng(11)
@@ -437,13 +438,15 @@ class SpectraAndSensorgramAgreeTests(unittest.TestCase):
             a = band(WL[None, :], 580.0 + shifts[:, None] * (1 + 0.2 * r)) * (1 + 0.1 * r) + rng.normal(0.0, 0.002, (n_cube, WL.size))
             mean[:, r, :, 1] = 1000.0
             mean[:, r, :, 0] = 1000.0 * 10.0 ** (-a)
-        shape = (n_cube, n_roi, WL.size, 2)
-        return StoredScan(
-            path=None, attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(1, n_roi + 1)), wavelength_nm=tuple(WL),
+        k = WL.size if wavelengths is None else wavelengths  # the first k wavelengths only
+        mean = mean[:, :, :k]
+        shape = (n_cube, n_roi, k, 2)
+        return display_scan_of(StoredScan(
+            path=None, attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(1, n_roi + 1)), wavelength_nm=tuple(WL[:k]),
             acquired_at_unix_ms=np.zeros(n_cube), values={"mean": mean}, std=np.full(shape, 5.0), n_valid=np.full(shape, 100, dtype=np.int32),
             n_nominal=np.full(shape, 110, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32), cell_hash=np.ones((n_cube, n_roi), dtype=np.uint64),
             recipe_id=np.zeros((n_cube, n_roi), dtype=np.int32), layout_id=np.zeros((n_cube, n_roi), dtype=np.int32),
-        )
+        ))
 
     def test_the_two_panels_read_the_same_position(self) -> None:
         stored = self.stored()
@@ -458,11 +461,7 @@ class SpectraAndSensorgramAgreeTests(unittest.TestCase):
                 self.assertLess(abs(s.shift_nm - (s.metric_wavelength_nm - float(trace[:5].mean()))), 0.06)
 
     def test_a_scan_with_too_few_wavelengths_says_so(self) -> None:
-        stored = self.stored()
-        few = replace(
-            stored, wavelength_nm=stored.wavelength_nm[:3], values={"mean": stored.values["mean"][:, :, :3, :]}, std=stored.std[:, :, :3, :],
-            n_valid=stored.n_valid[:, :, :3, :], n_nominal=stored.n_nominal[:, :, :3, :], n_masked=stored.n_masked[:, :, :3, :],
-        )
+        few = self.stored(wavelengths=3)
         spectra = compute_spectra(few, SpectraRequest((1,), 3, "absorbance", TEMPLATE_METRIC))
         self.assertIn("at least 4 scanned wavelengths", spectra[0].note)
         self.assertIsNone(spectra[0].fit_values)

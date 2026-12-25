@@ -31,6 +31,7 @@ try:
     from lspr_imaging_app.analysis import scan_fingerprint
     from lspr_imaging_app.analysis.query import formula_spectrum
     from lspr_imaging_app.analysis.reference_pairing import REFERENCE, SAMPLE, pair_scan
+    from lspr_imaging_app.analysis.display_scan import display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_view import SpectraRequest, SpectrumFitJob, prepare_spectra
     from lspr_imaging_app.analysis.settings import MetricSettings
@@ -194,7 +195,7 @@ class WholeChainTest(unittest.TestCase):
         sample_values, reference_values = (1000.0, 1100.0, 1250.0, 1180.0), (900.0, 905.0, 910.0, 915.0)
         reductions = [_both_paths(rois, _frame(s, r))[1] for s, r in zip(sample_values, reference_values)]
         stored = _stored(rois, reductions)
-        paired = pair_scan(stored, rois).stored
+        paired = display_scan_of(stored, rois)  # the pairing as the app does it
         request = SpectraRequest(roi_ids=(1,), cube=0, formula_key="absorbance", metric=MetricSettings())
         (job,) = prepare_spectra(paired, request)
         self.assertIsInstance(job, SpectrumFitJob, "it used to be an empty spectrum: 'No wavelength has a value for this ROI'")
@@ -215,7 +216,7 @@ class WholeChainTest(unittest.TestCase):
     def test_a_rimless_sample_with_no_link_has_a_value_but_no_spectrum_and_says_why(self) -> None:
         rois = _rimless_pair(links=())[:1]
         stored = _stored(rois, [_both_paths(rois, _frame(1200.0, 900.0))[1] for _ in WL])
-        paired = pair_scan(stored, rois).stored
+        paired = display_scan_of(stored, rois)
         request = SpectraRequest(roi_ids=(1,), cube=0, formula_key="absorbance", metric=MetricSettings())
         (spectrum,) = prepare_spectra(paired, request, reference_notes={1: "No reference: the ROI has no ring and no linked reference ROI."})
         self.assertNotIsInstance(spectrum, SpectrumFitJob)  # nothing to divide by

@@ -34,7 +34,7 @@ _app = QApplication.instance() or QApplication([])
 
 def _module() -> ScanResultsModule:
     module = ScanResultsModule(lambda: None, scan_running=lambda: False)
-    module._stored = object()  # a scan file is loaded: a request for a check is not ignored
+    module._file = object()  # a scan file is loaded: a request for a check is not ignored
     module._path = Path("scan.h5")
     return module
 

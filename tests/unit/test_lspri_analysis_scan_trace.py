@@ -19,6 +19,7 @@ if str(APP_SRC) not in sys.path:
 
 try:
     from lspr_imaging_app.analysis.query import formula_spectrum, metric_value
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_trace import (
         DISPLAY_AVERAGE_ALL,
@@ -54,7 +55,7 @@ def _centre(roi_id: int, cube: int) -> float:
     return 530.0 + 5.0 * roi_id + 0.8 * cube  # nm: every ROI drifts 0.8 nm per cube, at its own start
 
 
-def make_scan(unscanned=(), no_pixels=()) -> StoredScan:
+def make_scan(unscanned=(), no_pixels=()) -> DisplayScan:
     shape = (N_CUBE, len(ROI_IDS), len(WL), 2)
     mean = np.zeros(shape)
     for cube in range(N_CUBE):
@@ -69,12 +70,12 @@ def make_scan(unscanned=(), no_pixels=()) -> StoredScan:
     for cube in no_pixels:
         mean[cube, :, :, :] = np.nan
         n_valid[cube] = 0
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=Path("memory.h5"), attrs={}, cube_indices=tuple(range(N_CUBE)), roi_ids=ROI_IDS, wavelength_nm=tuple(WL.tolist()),
         acquired_at_unix_ms=np.zeros((N_CUBE, len(WL)), dtype=np.int64), values={"mean": mean}, std=np.full(shape, 5.0), n_valid=n_valid,
         n_nominal=np.full(shape, 110, dtype=np.uint32), n_masked=np.zeros(shape, dtype=np.uint32), cell_hash=cell_hash, recipe_id=np.ones((N_CUBE, len(ROI_IDS)), dtype=np.int32),
         layout_id=np.ones(N_CUBE, dtype=np.int32),
-    )
+    ))
 
 
 GAUSS = MetricSettings(fit_method="gaussian", metric_key="maximum")
@@ -97,7 +98,7 @@ class MetricTraceTests(unittest.TestCase):
         for metric in (GAUSS, MetricSettings(fit_method="polynomial", poly_order=4, metric_key="centroid"), MetricSettings(fit_method="none")):
             trace = metric_trace(stored, 3, "absorbance", metric)
             r = stored.roi_ids.index(3)
-            sample, reference = stored.values["mean"][5, r, :, 0], stored.values["mean"][5, r, :, 1]
+            sample, reference = stored.mean[5, r, :, 0], stored.mean[5, r, :, 1]
             x, _ = metric_value(
                 formula_spectrum(WL, sample, reference, "absorbance"), metric.fit_method, metric.metric_key,
                 poly_order=metric.poly_order, wl_min=metric.fit_wl_min, wl_max=metric.fit_wl_max
@@ -113,7 +114,7 @@ class MetricTraceTests(unittest.TestCase):
 
     def test_a_cube_with_too_few_points_for_a_fit_is_a_gap(self) -> None:
         stored = make_scan()
-        stored.values["mean"][4, 0, 1:, 0] = np.nan  # ROI 1 has one usable wavelength at cube 4
+        stored.mean[4, 0, 1:, 0] = np.nan  # ROI 1 has one usable wavelength at cube 4
         trace = metric_trace(stored, 1, "absorbance", GAUSS)
         self.assertTrue(np.isnan(trace[4]))
         self.assertTrue(np.isfinite(trace[5]))
@@ -189,7 +190,7 @@ class SeriesTests(unittest.TestCase):
         # Pooling before the fit is the bug the layers document records; here the two differ because the ROIs drift from different starts.
         mean_of_traces = build_series(request(metric=GAUSS), self.traces, DISPLAY_AVERAGE_ALL, "mean", "sd")[0].y
         r_ids = [self.stored.roi_ids.index(r) for r in ROI_IDS]
-        pooled = self.stored.values["mean"][:, r_ids, :, :].mean(axis=1)
+        pooled = self.stored.mean[:, r_ids, :, :].mean(axis=1)
         pooled_trace = []
         for cube in range(N_CUBE):
             x, _ = metric_value(formula_spectrum(WL, pooled[cube, :, 0], pooled[cube, :, 1], "absorbance"), "gaussian", "maximum")

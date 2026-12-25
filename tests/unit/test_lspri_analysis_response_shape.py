@@ -18,6 +18,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.analysis.query import FormulaSpectrum, fit_spectrum
     from lspr_imaging_app.analysis.response_shape import ResponseError, calibrate, pool_rows, readout
+    from lspr_imaging_app.analysis.display_scan import DisplayScan, display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_trace import compute_traces, response_traces, trace_key
     from lspr_imaging_app.analysis.settings import MetricSettings
@@ -134,7 +135,7 @@ class GroupTests(unittest.TestCase):
             calibrate(range(6), WL, data, base, np.zeros(N_BASE + N_SIGNAL, bool))
 
 
-def make_scan(n_roi: int = 6) -> StoredScan:
+def make_scan(n_roi: int = 6) -> DisplayScan:
     shifts = np.r_[np.zeros(N_BASE), np.full(N_SIGNAL, 0.5)]
     absorbance = values_for(shifts, noise=2e-4, n_roi=n_roi)
     n_cube = absorbance.shape[0]
@@ -142,13 +143,13 @@ def make_scan(n_roi: int = 6) -> StoredScan:
     mean[..., 1] = 1000.0
     mean[..., 0] = 1000.0 * 10 ** (-absorbance)
     shape = mean.shape
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=Path("memory.h5"), attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(1, n_roi + 1)), wavelength_nm=tuple(WL.tolist()),
         acquired_at_unix_ms=np.zeros((n_cube, WL.size), dtype=np.int64), values={"mean": mean}, std=np.full(shape, 5.0),
         n_valid=np.full(shape, 100, dtype=np.uint32), n_nominal=np.full(shape, 100, dtype=np.uint32), n_masked=np.zeros(shape, dtype=np.uint32),
         cell_hash=np.ones((n_cube, n_roi), dtype=np.uint64), layout_id=np.zeros(n_cube, dtype=np.int32),
         recipe_id=np.zeros((n_cube, n_roi), dtype=np.int32), layouts={}, recipes={},
-    )
+    ))
 
 
 RESPONSE = replace(MetricSettings(), fit_method="response", response_base_first=0, response_base_last=N_BASE - 1,

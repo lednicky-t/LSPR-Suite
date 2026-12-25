@@ -157,7 +157,7 @@ class SpectraPanelTests(unittest.TestCase):
         self.assertEqual([s.roi_id for s in spectra], [1, 2])
         stored = self.m.scan_results.stored()
         row = stored.roi_ids.index(1)
-        expected = np.log10(stored.values["mean"][1, row, :, 1] / stored.values["mean"][1, row, :, 0])
+        expected = np.log10(stored.mean[1, row, :, 1] / stored.mean[1, row, :, 0])
         np.testing.assert_allclose(spectra[0].values, expected, rtol=1e-9)  # the formula of the stored pair, nothing else
         self.assertIn("Cube 1: 2 ROIs", self.panel._status.text())
         self.assertNotIn("OUT OF DATE", self.panel._status.text())

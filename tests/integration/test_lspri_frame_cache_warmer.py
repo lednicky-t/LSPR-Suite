@@ -109,7 +109,7 @@ class CheckWaitsForTheFillTests(unittest.TestCase):
                 return _counting(ScanSource(**{**app.source().__dict__, "frame_cache": cache}), calls)
 
             module = ScanResultsModule(factory, scan_running=lambda: False)
-            module._stored = object()
+            module._file = object()
             module._path = Path("scan.h5")
             module.set_frame_warmer(FrameCacheWarmer(cache, factory, parent=module))
             started: list[tuple] = []

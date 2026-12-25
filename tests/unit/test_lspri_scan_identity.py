@@ -23,6 +23,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.analysis.reference_pairing import RENUMBERED_NOTE, RENUMBERED_REFERENCE_NOTE, pair_scan
     from lspr_imaging_app.analysis.scan_identity import ids_with_changed_identity
+    from lspr_imaging_app.analysis.display_scan import display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan, layout_entry
     from lspr_imaging_app.analysis.scan_view import SpectraRequest, prepare_spectra
     from lspr_imaging_app.analysis.settings import MetricSettings
@@ -124,9 +125,9 @@ class LeftOutUntilUpdateTests(unittest.TestCase):
     def test_the_spectra_reader_says_why_the_roi_is_empty(self) -> None:
         scanned, now = _after_deleting_2()
         stored = _stored(scanned)
-        paired = pair_scan(stored, now, ids_with_changed_identity(stored, now))
+        paired = display_scan_of(stored, now, ids_with_changed_identity(stored, now))
         request = SpectraRequest(roi_ids=(2,), cube=1, formula_key="absorbance", metric=MetricSettings())
-        (spectrum,) = prepare_spectra(paired.stored, request, reference_notes=paired.problems)
+        (spectrum,) = prepare_spectra(paired, request, reference_notes=paired.problems)
         self.assertEqual(spectrum.values.size, 0)
         self.assertEqual(spectrum.note, RENUMBERED_NOTE)
 

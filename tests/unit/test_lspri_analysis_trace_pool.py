@@ -399,6 +399,7 @@ class FallbackTests(unittest.TestCase):
 
 def _stored_scan(n_cube: int = 10, n_roi: int = 4):
     """A small scan with a band that shifts over the cubes (as in the template-shift tests)."""
+    from lspr_imaging_app.analysis.display_scan import display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from tests.unit.test_lspri_analysis_template_shift import WL, band
 
@@ -410,12 +411,12 @@ def _stored_scan(n_cube: int = 10, n_roi: int = 4):
         mean[:, r, :, 1] = 1000.0
         mean[:, r, :, 0] = 1000.0 * 10.0 ** (-a)
     shape = (n_cube, n_roi, WL.size, 2)
-    return StoredScan(
+    return display_scan_of(StoredScan(
         path=None, attrs={}, cube_indices=tuple(range(n_cube)), roi_ids=tuple(range(1, n_roi + 1)), wavelength_nm=tuple(WL),
         acquired_at_unix_ms=np.zeros(n_cube), values={"mean": mean}, std=np.full(shape, 5.0), n_valid=np.full(shape, 100, dtype=np.int32),
         n_nominal=np.full(shape, 110, dtype=np.int32), n_masked=np.zeros(shape, dtype=np.int32), cell_hash=np.ones((n_cube, n_roi), dtype=np.uint64),
         recipe_id=np.zeros((n_cube, n_roi), dtype=np.int32), layout_id=np.zeros((n_cube, n_roi), dtype=np.int32),
-    )
+    ))
 
 
 def _assert_same_spectra(case: unittest.TestCase, got, want, *, tolerance: float = 0.0) -> None:
