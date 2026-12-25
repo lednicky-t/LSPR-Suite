@@ -279,9 +279,9 @@ class WindowSetCacheTests(unittest.TestCase):
     the 2,655-cube run, 2026-11-25). The hashes must stay exactly what the per-frame version gave: a changed hash makes every stored cell read as out of date."""
 
     # blake2b-8 of the uint64 [cube, roi] array (little endian) made by the per-frame version, for the world below
-    # Re-pinned 2026-12-18 for SCAN_ALGORITHM_VERSION 1 -> 2 (a sample with no ring pixels keeps its value). Checked: with the version set
-    # back to 1 the old digest "fa7d99a9ed62a4a5" comes out again, so the version is the only thing that moved.
-    EXPECTED_DIGEST = "5e7dd17cf9f20f35"
+    # Re-pinned for each SCAN_ALGORITHM_VERSION; checked each time that the version set back gives the old digest, so the version is the only
+    # thing that moved (1: "fa7d99a9ed62a4a5", 2: "5e7dd17cf9f20f35").
+    EXPECTED_DIGEST = "bb569d82b5c878e0"
 
     def _world(self) -> _SharedMaskWorld:
         rng = np.random.default_rng(4242)

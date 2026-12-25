@@ -71,6 +71,10 @@ class WarpBooleanMaskTests(unittest.TestCase):
             for index, affine in enumerate(_affines()):
                 with self.subTest(seed=seed, affine=index):
                     np.testing.assert_array_equal(warp_boolean_mask_affine(mask, affine), _original_float_warp(mask, affine))
+                    np.testing.assert_array_equal(
+                        warp_boolean_mask_affine(mask, affine, extend_edges=True),
+                        warp_boolean_mask_affine(mask.astype(np.float32), affine, extend_edges=True),
+                    )
 
     def test_non_bool_masks_keep_the_float_route(self) -> None:
         soft = np.zeros((20, 20), dtype=np.float32)
@@ -93,7 +97,7 @@ class ResolveCacheTests(unittest.TestCase):
     def test_equals_rotate_then_warp_for_every_wavelength(self) -> None:
         for index, affine in enumerate(_affines()):
             with self.subTest(affine=index):
-                expected = warp_boolean_mask_affine(preprocess.apply_spatial_mask(self.authored, self.geometry), affine)
+                expected = warp_boolean_mask_affine(preprocess.apply_spatial_mask(self.authored, self.geometry), affine, extend_edges=True)
                 np.testing.assert_array_equal(preprocess.resolve_external_mask(self.authored, self.geometry, affine), expected)
 
     def test_without_a_warp_it_is_just_the_rotated_mask(self) -> None:

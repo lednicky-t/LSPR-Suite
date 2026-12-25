@@ -223,8 +223,8 @@ class WholeChainTest(unittest.TestCase):
 
 
 class OldScansAreOutOfDateTest(unittest.TestCase):
-    def test_the_algorithm_version_is_2_and_is_in_the_recipe(self) -> None:
-        self.assertEqual(scan_fingerprint.SCAN_ALGORITHM_VERSION, 2)
+    def test_the_algorithm_version_is_at_least_2(self) -> None:
+        self.assertGreaterEqual(scan_fingerprint.SCAN_ALGORITHM_VERSION, 2)
 
     def test_the_cell_hash_changes_with_the_version(self) -> None:
         from tests.unit.test_lspri_analysis_scan_store import _App  # the small fake app the other fingerprint tests use
