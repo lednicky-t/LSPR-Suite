@@ -25,6 +25,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_core.perf import PerfPreferences, PerfRuntime, SystemProfile, set_runtime
     from lspr_imaging_app.analysis import trace_pool
+    from lspr_imaging_app.analysis.lbl_fit import END_ALL, LblFitOptions, fit_many
     from lspr_imaging_app.analysis.settings import MetricSettings
     from lspr_imaging_app.analysis.trace_fit import TraceInput, trace_from_input, traces_from_inputs
     from tests.unit.test_lspri_analysis_trace_fit import make_input
@@ -143,6 +144,39 @@ class TracePoolTests(unittest.TestCase):
             self.pool.run([(1, broken)], "absorbance", MetricSettings())
         done, _ = self.pool.run(jobs(2), "absorbance", MetricSettings())  # and the process is still usable
         self.assertEqual(len(done), 2)
+
+    # -- run_batches: one function over batches (the LbL fit) --
+
+    @staticmethod
+    def _lbl_batches() -> list[tuple]:
+        options = LblFitOptions(end_rule=END_ALL)
+        k = np.arange(20.0) - 2
+        series = [(roi_id, 700 + np.where(k >= 0, roi_id * (1 - np.exp(-k / 4.0)), 0.0), np.full(20, 0.01)) for roi_id in range(1, 7)]
+        return [(series[:3], options), (series[3:], options)]
+
+    def test_batches_in_the_process_equal_this_thread_in_order(self) -> None:
+        batches = self._lbl_batches()
+        progress: list[tuple[int, int]] = []
+        results, was_cancelled = self.pool.run_batches(fit_many, batches, progress=lambda d, t: progress.append((d, t)))
+        self.assertFalse(was_cancelled)
+        self.assertEqual(results, [fit_many(*b) for b in batches])
+        self.assertEqual(progress, [(1, 2), (2, 2)])
+
+    def test_batches_cancelled_and_errors_reach_the_caller(self) -> None:
+        results, was_cancelled = self.pool.run_batches(fit_many, self._lbl_batches(), cancelled=lambda: True)
+        self.assertTrue(was_cancelled)
+        self.assertEqual(results, [])
+        with self.assertRaises(ValueError):
+            self.pool.run_batches(fit_many, [([(1, [1.0, 2.0], [1.0])], LblFitOptions())])  # means and sems of different lengths
+        self.assertEqual(self.pool.run_batches(fit_many, []), ([], False))
+
+    def test_batches_fall_back_to_this_thread_with_a_warning(self) -> None:
+        pool = trace_pool.TracePool()
+        self.addCleanup(pool.shutdown)
+        with mock.patch.object(pool, "_get", side_effect=BrokenExecutor("no process")), self.assertLogs(trace_pool.logger, logging.WARNING) as logs:
+            results, _ = pool.run_batches(fit_many, self._lbl_batches(), event="lbl_fit.run")
+        self.assertEqual(results, [fit_many(*b) for b in self._lbl_batches()])
+        self.assertIn("lbl_fit.run_fallback", "\n".join(logs.output))
 
 
 GIB = 1024**3

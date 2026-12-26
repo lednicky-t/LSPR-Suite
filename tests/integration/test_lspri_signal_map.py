@@ -137,6 +137,38 @@ class SignalMapTest(StepTableBase):
         self.assertTrue(all(c == NO_VALUE_HEX for c in self.map.view().colors.values()))
         self.assertIn("no S_bulk column", self.map.status())
 
+    def test_s0_is_the_tables_own_column_and_says_what_it_needs(self) -> None:
+        """Show: S0 (LbL) reads the table's S0 cell; without the column, or without an LbL series, the map says what to do. (Two steps carry no real fit: the cells
+        then have no value, and the map is grey with the reason.)"""
+        from lspr_imaging_app.analysis.lbl_fit import LblFitOptions
+        from lspr_imaging_app.analysis.signal_map import SHOW_LBL
+        from lspr_imaging_app.analysis.step_table import OP_LBL
+        from lspr_imaging_app.selection.lbl_fit_module import LblFitModule
+
+        fits = LblFitModule(self.table, self.m.experiment_plan, self.m.roi_toolbox, self.store)
+        fits.set_options(LblFitOptions(start_cycle=1, min_points=4))
+        self.table.set_lbl_fits(fits)
+        self.assertIn(SHOW_LBL, TABLE_SHOW_OP)
+        self.map.set_show(SHOW_LBL)
+        self.map.set_enabled(True)
+        self.assertIn("no S0 column", self.map.status())
+        self.table.set_lbl_shown(True)
+        self._settle()
+        self.assertIn("needs an LbL series", self.map.status())
+        self.m.experiment_plan.set_lbl(0, 1)
+        ended: list[str] = []
+        fits.finished.connect(lambda outcome, _message: ended.append(outcome))
+        self.assertTrue(self.map.calculate())
+        self._settle()
+        self.assertTrue(_pump(lambda: bool(ended)), "the LbL fit never ran")
+        self._settle()
+        view = self.map.view()
+        self.assertEqual((view.title, view.unit), ("S0 (LbL)", "nm/bilayer"))
+        ref = self.table.compare_ref(OP_LBL)
+        for roi in (1, 2):
+            self.assertFalse(self.table.roi_cell(roi, ref).lbl.ok)  # too few cycles: no S0, so no colour
+        self.assertTrue(all(c == NO_VALUE_HEX for c in view.colors.values()))
+
     def test_the_export_writes_one_row_per_roi(self) -> None:
         from lspr_imaging_app.analysis.signal_map import signal_map_table
         from lspr_imaging_app.storage.plot_export import write_plot_export

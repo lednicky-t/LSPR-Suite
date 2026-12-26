@@ -201,7 +201,7 @@ class RotationTests(unittest.TestCase):
 
 class SessionFileTests(unittest.TestCase):
     def test_the_grid_round_trips_through_the_session_file(self) -> None:
-        self.assertEqual(SESSION_SCHEMA_VERSION, "1.26")
+        self.assertEqual(SESSION_SCHEMA_VERSION, "1.27")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             save_session(root, SessionState(pixel_grid=WINDOW), NAMING)

@@ -405,5 +405,35 @@ class TraceStoreTest(unittest.TestCase):
         self.store.shutdown()
 
 
+class LblCellTest(unittest.TestCase):
+    """The S0 column's cells (2026-12-25): a flagged fit ends with the flag mark, the tool tip names the flags and the numbers; a group says how many ROIs it averages."""
+
+    def _column(self):
+        return StepColumn(("cmp", 1), 0, compare_title(0, "lbl_s0"), "tip", (), None, "compare", "nm/bilayer", 2, "S0", True, "S0 (LbL)", "lbl_s0", 0)
+
+    def test_flag_mark_and_tooltip(self) -> None:
+        from lspr_imaging_app.analysis.lbl_fit import FLAG_NOT_LEVELLED, LblFit
+
+        fit = LblFit(1.25, 0.04, 6.0, 0.5, 4.8, 0.6, 700.0, 3.1, 2, 17, 16, flags=(FLAG_NOT_LEVELLED,))
+        cell = CellValue(16, fit.s0, float("nan"), current=True, sem=fit.s0_u, lbl=fit)
+        self.assertEqual(sc.format_cell(cell, sc.DISPLAY_MEAN_SEM, 2), f"1.25 {sc.PLUS_MINUS} 0.04 {sc.FLAG_MARK}")
+        self.assertEqual(sc.format_cell(cell, sc.DISPLAY_BOTH, 2), f"1.25 {sc.FLAG_MARK}")  # a ROI has no SD: the fit's uncertainty is its SEM
+        tip = sc.cell_tooltip("ROI 4", self._column(), cell, is_group=False)
+        for text in ("S0 1.250", "tau 4.80", "cycles 2 to 17 (16 points)", "reduced χ² 3.10", FLAG_NOT_LEVELLED):
+            self.assertIn(text, tip)
+        unflagged = CellValue(16, 1.25, float("nan"), current=True, sem=0.04, lbl=LblFit(1.25, 0.04, 6.0, 0.5, 4.8, 0.6, 700.0, 3.1, 2, 17, 16))
+        self.assertNotIn(sc.FLAG_MARK, sc.format_cell(unflagged, sc.DISPLAY_MEAN_SEM, 2))
+
+    def test_group_cell_says_how_many_rois(self) -> None:
+        from lspr_imaging_app.selection.lbl_fit_module import GroupS0
+
+        group = GroupS0(1.3, 0.2, 0.1, 4, 5, False)
+        cell = CellValue(4, 1.3, 0.2, current=False, sem=0.1, lbl=group)
+        tip = sc.cell_tooltip("Group A", self._column(), cell, is_group=True)
+        self.assertIn("the mean over 4 of its 5 ROIs' own fits", tip)
+        self.assertIn("Not every ROI", tip)
+        self.assertIn("No value", sc.cell_tooltip("ROI 1", self._column(), None, is_group=False))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -587,6 +587,7 @@ class EveryFieldRoundTripsTest(unittest.TestCase):
             "plot_axes": {"lbl": {"grid_alpha": 0.3}},
             "position_correction": {"enabled": True, "table": None},
             "pixel_grid": PixelGrid(3, 2, 20, 10, 30, 15),  # schema 1.26
+            "lbl_fit": {"options": {"start_cycle": 4, "a_max": None}},  # schema 1.27 (the module checks the fields: test_lspri_lbl_fit_module.py)
         }
         missing = {f.name for f in fields(SessionState)} - self.LOAD_ONLY - values.keys()
         self.assertEqual(missing, set(), "give the new SessionState field a non-default value here, and save + load it")

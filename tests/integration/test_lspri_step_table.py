@@ -404,6 +404,49 @@ class StepTableModuleTest(StepTableBase):
         self.table.set_bulk_shown(False)
         self.assertFalse(any(c.op == st.OP_BULK for c in self.table.columns()))
 
+    # -- the LbL S0 column (2026-12-25) ------------------------------------------------------------------------------------------------
+
+    def test_the_s0_column_runs_the_lbl_fit_while_shown_and_says_why_a_row_has_no_value(self) -> None:
+        """Wiring only (two steps cannot carry a real fit; the fit itself: `test_lspri_lbl_fit.py`, the module: `test_lspri_lbl_fit_module.py`): one S0 column at most, the
+        fit module runs while it is shown, a ROI's cell carries its fit (here: too few cycles, with the reason), the header's tip summarises, the export records the options."""
+        from lspr_imaging_app.analysis.lbl_fit import LblFitOptions
+        from lspr_imaging_app.panels.roi_table.step_columns import cell_tooltip, format_cell
+        from lspr_imaging_app.selection.lbl_fit_module import LblFitModule
+
+        fits = LblFitModule(self.table, self.m.experiment_plan, self.m.roi_toolbox, self.store)
+        fits.set_options(LblFitOptions(start_cycle=1, min_points=4))
+        self.table.set_lbl_fits(fits)
+        self.assertFalse(fits.is_active())
+        self.assertFalse(self.table.has_lbl_series())
+        self.m.experiment_plan.set_lbl(0, 1)  # cycles 0 and 1 = the two steps
+        self.assertTrue(self.table.has_lbl_series())
+        self.table.set_lbl_shown(True)
+        self.table.set_lbl_shown(True)  # one at most
+        self.assertEqual(sum(c.op == st.OP_LBL for c in self.table.columns()), 1)
+        self.assertTrue(fits.is_active())
+        column = next(c for c in self.table.columns() if c.op == st.OP_LBL)
+        ended: list[str] = []
+        fits.finished.connect(lambda outcome, _message: ended.append(outcome))
+        self._calculate(rois=(1, 2))
+        self.assertTrue(_pump(lambda: bool(ended)), "the LbL fit never ran")
+        self.assertEqual(ended[-1], "completed")
+        cell = self.table.roi_cell(1, column.ref)
+        self.assertIsNotNone(cell)
+        self.assertFalse(cell.lbl.ok)
+        self.assertIn("the fit needs 4", cell.lbl.reason)
+        self.assertEqual(format_cell(cell, DISPLAY_BOTH, 2), "")
+        self.assertIn("No fit: 2 cycles in the window", cell_tooltip("ROI 1", column, cell, is_group=False))
+        self.assertIn("0 of 2 ROIs fitted, 2 without a fit", self.table.column_tooltip(column))
+        self.assertIsNone(self.table.group_cell("g", [1, 2], column.ref))  # no member has an S0
+        record = self.table.export_info()["lbl_fit"]
+        self.assertEqual(record["options"]["start_cycle"], 1)
+        self.assertEqual([s["cycle"] for s in record["lbl_steps"]], [0, 1])
+        self.table.restore_compare([(0, st.OP_LBL), (0, st.OP_LBL)])
+        self.assertEqual(sum(c.op == st.OP_LBL for c in self.table.columns()), 1)
+        self.table.set_lbl_shown(False)
+        self.assertFalse(fits.is_active())
+        self.assertNotIn("lbl_fit", self.table.export_info())
+
     def test_a_group_has_a_comparison_value_too(self) -> None:
         self._set_pair()
         self.table.add_compare()
