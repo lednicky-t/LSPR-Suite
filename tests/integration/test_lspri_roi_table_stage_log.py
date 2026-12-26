@@ -77,7 +77,8 @@ class RebuildRecordTest(_PanelCase):
         self.assertFalse(record.lspr_fields["reset"])
 
     def test_step_columns_are_counted_and_the_decimals_stage_is_there(self) -> None:
-        with mock.patch.object(table_model, "table_decimals", wraps=table_model.table_decimals) as worked_out:
+        original = table_model.RoiTreeModel._table_decimals  # (the one place the common decimals are worked out, in every display mode)
+        with mock.patch.object(table_model.RoiTreeModel, "_table_decimals", autospec=True, side_effect=original) as worked_out:
             self.model.set_step_columns([StepColumn((1, i), i + 1, f"step {i + 1}", "", (), "#58a6ff") for i in range(3)], _Cells())
             with self.assertLogs(PANEL, level="DEBUG") as logs:
                 self.refresh()

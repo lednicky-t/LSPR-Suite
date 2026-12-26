@@ -26,6 +26,7 @@ try:
     from lspr_imaging_app.analysis.step_table import RowNumbers
     from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine, BulkPlotWindow, PlotStep, lines_from_series
     from lspr_imaging_app.panels.sensorgram.plot_look import LINES_GROUPS
+    from lspr_imaging_app.panels.sensorgram.view_settings import LEGEND_SHOW
     from lspr_imaging_app.panels.ui_state import UiStateStore
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -97,9 +98,13 @@ class BulkPlotWindowTest(unittest.TestCase):
         w.set_steps(_steps(), 589.3)
         w.set_lines([BulkLine(f"ROI {i}", "#4e79a7", _numbers(0.1 * i)) for i in range(30)], y_label="Peak position (nm)")
         w.show()
-        self.assertEqual(len(w._legend.items), 30)
         self.assertEqual(len(self._items(pg.FillBetweenItem)), 30)
         self.assertEqual(w.status.text(), "")
+        # The legend follows the Legend menu as the Sensorgram's does: Auto names no line past MAX_LEGEND_ENTRIES (24), Show names every one.
+        self.assertEqual(len(w._legend.items), 0)
+        w.look._mode_buttons[LEGEND_SHOW].click()
+        _APP.processEvents()
+        self.assertEqual(len(w._legend.items), 30)
 
     def test_point_size_control_redraws_and_is_remembered(self) -> None:
         store = UiStateStore({})

@@ -244,7 +244,8 @@ class CommonDecimalsTest(DisplayBase):
         return table_decimals(self.model._all_cells(), self.model.step_display())
 
     def calls_during(self, action) -> int:
-        with mock.patch.object(model_module, "table_decimals", wraps=model_module.table_decimals) as spy:
+        original = model_module.RoiTreeModel._table_decimals  # (the one place the common decimals are worked out, in every display mode)
+        with mock.patch.object(model_module.RoiTreeModel, "_table_decimals", autospec=True, side_effect=original) as spy:
             action()
         return spy.call_count
 

@@ -45,7 +45,7 @@ try:
     from lspr_imaging_app.analysis.trace_store import TraceStore
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
     from lspr_imaging_app.panels.roi_table import RoiTablePanel
-    from lspr_imaging_app.panels.roi_table.model import COLUMN_KIND_ROLE, KIND_ROLE, STEP_STALE_ROLE
+    from lspr_imaging_app.panels.roi_table.model import COLUMN_KIND_ROLE, KIND_ROLE, STEP_STALE_ROLE, StepCells
     from lspr_imaging_app.panels.roi_table.rows import COLUMN_COUNT, COLUMN_ID
     from lspr_imaging_app.panels.roi_table.step_columns import DISPLAY_BOTH, DISPLAY_MEAN, DISPLAY_MEAN_SEM, DISPLAY_SEM, DISPLAY_STD
     from lspr_imaging_app.panels.sensorgram.panel import SensorgramPanel
@@ -491,6 +491,33 @@ class StepTableModuleTest(StepTableBase):
         plan.move_edge(0, "end", T0 + 2 * CUBE_MS, plan.snap_grid_unix_ms([0, 1, 2, 3, 4, 5]), together=True)
         self.assertFalse(self.table.roi_cell(1, self._compare_ref()).current)
         self.assertEqual(self.table.count_not_current([1, 2], []), 2)  # the comparison columns add no rows of their own to calculate
+
+    def test_the_spreads_for_the_table_decimals_are_the_spreads_of_its_cells(self) -> None:
+        # The ROI table works its one number of decimals out from `spreads` (read from the rows' arrays); it must be what the cells say, one at a time.
+        self._set_pair()
+        self.table.add_compare()
+        self._calculate(rois=(1, 2), groups=(GroupMembers(UNGROUPED, (1, 2)),))
+        rois, groups, refs = [1, 2, 99], {UNGROUPED: [1, 2]}, self._refs()  # (99: a ROI with no numbers)
+        for sem in (False, True):
+            got = self.table.spreads(rois, groups, refs, sem=sem)
+            want = StepCells.spreads(self.table, rois, groups, refs, sem=sem)
+            self.assertEqual(sorted(map(repr, got)), sorted(map(repr, want)))
+            self.assertEqual(len(got), 3 * len(refs))  # two ROI rows and the group row, in every column
+
+    def test_a_step_is_found_by_its_reference_after_the_plan_changes(self) -> None:
+        plan = self.m.experiment_plan
+        first = plan.steps()[0]
+        self.assertIs(plan.step_by_ref(first.ref), first)
+        plan.move_edge(0, "end", T0 + 2 * CUBE_MS, plan.snap_grid_unix_ms([0, 1, 2, 3, 4, 5]), together=True)
+        moved = plan.steps()[0]
+        self.assertNotEqual(moved.end_unix_ms, first.end_unix_ms)
+        self.assertIs(plan.step_by_ref(first.ref), moved)  # the same step (same ref), where it lies now
+        self.assertEqual(plan.bulk_steps(), ())
+        plan.add_to_bulk([1])
+        self.assertEqual(plan.bulk_steps(), (plan.steps()[1],))
+        undo_manager.undo()
+        self.assertEqual(plan.bulk_steps(), ())
+        self.assertIsNone(plan.step_by_ref(("m", 999, 0, "no such step")))
 
     def test_adding_comparison_columns_takes_the_next_pair_and_operation_not_yet_shown(self) -> None:
         self._set_pair(1)

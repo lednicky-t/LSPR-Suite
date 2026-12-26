@@ -170,5 +170,43 @@ class NumbersKeyTest(unittest.TestCase):
             self.assertNotEqual(st.numbers_key(base, group=False), st.numbers_key(changed, group=False))
 
 
+class RowSpreadsTest(unittest.TestCase):
+    """`RowNumbers.spreads` gives, for a whole row at once, exactly what `at` + `sem_of` give one step at a time (the ROI table's common decimals are worked out from it)."""
+
+    def setUp(self) -> None:
+        self.refs = (("m", 1, 10, "a"), ("m", 2, 20, "b"), ("m", 3, 30, "c"), ("m", 4, 40, "d"), ("a", 7))
+        self.numbers = st.RowNumbers(
+            self.refs,
+            n=np.array([12, 1, 0, 7, 3]),
+            mean=np.array([0.5, 0.1, np.nan, 2.0, 1.0]),
+            sd=np.array([0.04, 0.02, np.nan, 0.3, 0.011], dtype=np.float32),  # float32: the values must still be the ones `at` hands out
+        )
+
+    def _one_at_a_time(self, refs, sem: bool) -> list[float]:
+        values = []
+        for ref in refs:
+            if not self.numbers.has(ref):
+                continue
+            n, _mean, sd = self.numbers.at(ref)
+            values.append(st.sem_of(n, sd) if sem else sd)
+        return values
+
+    def test_the_sd_and_the_sem_are_the_ones_given_one_step_at_a_time(self) -> None:
+        asked = [self.refs[3], ("m", 9, 90, "gone"), *self.refs[:3], self.refs[4]]  # out of order, and one step the row was computed without
+        for sem in (False, True):
+            got = self.numbers.spreads(asked, sem=sem).tolist()
+            self.assertEqual([repr(v) for v in got], [repr(v) for v in self._one_at_a_time(asked, sem)])  # (repr: NaN equals NaN, and every bit counts)
+
+    def test_a_step_the_row_was_computed_without_is_left_out(self) -> None:
+        self.assertFalse(self.numbers.has(("m", 9, 90, "gone")))
+        self.assertEqual(self.numbers.spreads([("m", 9, 90, "gone")], sem=True).size, 0)
+        self.assertEqual(self.numbers.at(("m", 9, 90, "gone"))[0], 0)
+
+    def test_the_lookup_is_not_part_of_what_the_row_is(self) -> None:
+        other = st.RowNumbers(self.refs, self.numbers.n, self.numbers.mean, self.numbers.sd)
+        self.numbers.has(self.refs[0])  # (makes the lookup on one of the two)
+        self.assertEqual(repr(self.numbers), repr(other))
+
+
 if __name__ == "__main__":
     unittest.main()
