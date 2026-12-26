@@ -141,6 +141,36 @@ class InPlaceRebuildTest(_Grouped):
         finally:
             del delegate.sizeHint
 
+    def test_a_selection_change_asks_the_delegate_for_no_row_height(self) -> None:
+        """Every selection change marks every group header (`ALL_SELECTED_ROLE`, how the header looks); Qt measured every cell of each header row for it: ~0.5 s per click
+        at 136 groups and 243 step columns (`tools/roi_table_selection_bench.py`). Counted only inside the view's `dataChanged`: scrolling to the selected ROI measures the
+        few rows it passes, which is Qt's and does not grow with the table."""
+        delegate, tree = self.tree.itemDelegate(), self.tree
+        inside: list[bool] = [False]
+        calls: list[int] = []
+        signals: list[int] = []
+        original_size, original_changed = delegate.sizeHint, tree.dataChanged
+
+        def changed(top_left, bottom_right, roles=()):
+            signals.append(1)
+            inside[0] = True
+            try:
+                original_changed(top_left, bottom_right, roles)
+            finally:
+                inside[0] = False
+
+        delegate.sizeHint = lambda option, index: (inside[0] and calls.append(1), original_size(option, index))[1]
+        tree.dataChanged = changed
+        try:
+            for wanted in ({1}, {2, 3}, {r.area_roi_id for r in self.toolbox.rois()}, set()):
+                self.selection.set_roi_selection(wanted)
+                _APP.processEvents()
+            self.assertTrue(signals, "control: the group headers were told their look changed")
+            self.assertEqual(calls, [], "a selection changes how rows look, never their height")
+        finally:
+            del delegate.sizeHint
+            del tree.dataChanged
+
     def test_a_new_row_a_removed_row_a_new_group_a_sort_and_the_linked_view_all_reset(self) -> None:
         self.toolbox.add_roi(5.0, 40.0)
         self.refresh()
