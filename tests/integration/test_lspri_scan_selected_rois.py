@@ -271,6 +271,71 @@ class RoiStalenessTests(unittest.TestCase):
         nothing = scan_store.RoiStaleness((), (), np.zeros((0, 0), dtype=bool), frozenset({4, 5}))  # the axes differ
         self.assertEqual((nothing.cubes(), nothing.cubes((1,))), ({4, 5}, {4, 5}))
 
+    @staticmethod
+    def _column_by_column(marks: scan_store.RoiStaleness, roi_ids) -> frozenset[int]:
+        """The plain definition the lookups must give: the rows where any asked column is set; every cube for an unknown ROI."""
+        wanted = {int(i) for i in roi_ids}
+        if not wanted <= set(marks.roi_ids):
+            return marks.every_cube
+        columns = [k for k, roi_id in enumerate(marks.roi_ids) if roi_id in wanted]
+        return frozenset(marks.cube_indices[p] for p in np.flatnonzero(marks.cells[:, columns].any(axis=1)))
+
+    def test_the_lookups_give_the_column_by_column_answer(self) -> None:
+        """2026-12-27: `cubes` and `out_of_date_in` answer from lookups built with the answer (a question cost the setup's size before: 0.7-2.3 s
+        for the Spectra of 2,000 ROIs). Random small setups, with ROIs the setup does not have, and cubes outside it."""
+        rng = np.random.default_rng(7)
+        for _ in range(200):
+            n_cube, n_roi = int(rng.integers(0, 6)), int(rng.integers(0, 6))
+            cubes = tuple(int(c) for c in rng.choice(50, n_cube, replace=False))
+            rois = tuple(int(r) for r in rng.choice(np.arange(1, 20), n_roi, replace=False))
+            marks = scan_store.RoiStaleness(cubes, rois, rng.random((n_cube, n_roi)) < rng.random(), frozenset(cubes) | {60, 61})
+            for _ in range(10):
+                asked = [int(i) for i in rng.choice(np.arange(1, 22), int(rng.integers(0, 5)))]
+                self.assertEqual(marks.cubes(asked), self._column_by_column(marks, asked))
+                for cube in (*marks.every_cube, 99):
+                    expected = frozenset(i for i in asked if cube in self._column_by_column(marks, (i,)))
+                    self.assertEqual(marks.out_of_date_in(cube, asked), expected)
+
+    def test_the_answer_travels_from_the_check_process_with_its_lookups(self) -> None:
+        import pickle
+
+        cells = np.array([[True, False, False], [False, False, True]])
+        back = pickle.loads(pickle.dumps(scan_store.RoiStaleness((4, 5), (1, 2, 3), cells, frozenset({4, 5}))))
+        self.assertEqual((back.cubes((1,)), back.cubes((2,)), back.cubes((3, 1)), back.out_of_date_in(5, (1, 2, 3))), ({4}, set(), {4, 5}, {3}))
+
+
+class StaleRoisTests(unittest.TestCase):
+    """`ScanResultsModule.stale_rois` answers all ROIs in one pass: the same as asking `is_cube_current` about each ROI alone."""
+
+    def setUp(self) -> None:
+        from PyQt6.QtCore import QCoreApplication
+
+        from lspr_imaging_app.analysis.scan_results import ScanResultsModule
+
+        self.app = QCoreApplication.instance() or QCoreApplication([])
+        self.results = ScanResultsModule(lambda: None)
+        self.results._file = object()  # a file is open (the answer below stands for its check)
+
+    def _one_by_one(self, cube: int, roi_ids) -> tuple[int, ...]:
+        return tuple(int(i) for i in roi_ids if self.results.is_cube_current(cube, (i,)) is False)
+
+    def test_a_sample_is_out_of_date_through_its_linked_reference_roi(self) -> None:
+        cells = np.array([[False, False, True, False], [False, True, False, False]])  # cube 4: ROI 3 (a reference ROI); cube 5: ROI 2
+        self.results._stale_rois = scan_store.RoiStaleness((4, 5), (1, 2, 3, 4), cells, frozenset({4, 5}))
+        self.results._stale = self.results._stale_rois.cubes()
+        self.results._links = {1: (3,), 2: (3,)}
+        for cube in (4, 5, 6):
+            for asked in ((1, 2, 3, 4), (4, 1), (9, 4), ()):
+                self.assertEqual(self.results.stale_rois(cube, asked), self._one_by_one(cube, asked), (cube, asked))
+        self.assertEqual(self.results.stale_rois(4, (1, 2, 3, 4)), (1, 2, 3))
+
+    def test_without_a_roi_by_roi_answer_or_any_answer(self) -> None:
+        self.results._stale, self.results._stale_rois = frozenset({4}), None  # only the whole-cube answer
+        self.assertEqual((self.results.stale_rois(4, (1, 2)), self.results.stale_rois(5, (1, 2))), ((1, 2), ()))
+        self.assertEqual(self.results.stale_rois(4, (2, 1)), self._one_by_one(4, (2, 1)))
+        self.results._stale = None  # not known yet: nothing is said to be out of date
+        self.assertEqual(self.results.stale_rois(4, (1, 2)), ())
+
 
 class RoiScopeTests(unittest.TestCase):
     def test_nothing_selected_or_only_vanished_ids_means_every_roi(self) -> None:
