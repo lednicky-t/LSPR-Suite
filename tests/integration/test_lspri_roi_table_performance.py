@@ -106,7 +106,7 @@ class InPlaceRebuildTest(_Grouped):
         self.assertIsNot(self.model.rows(), before)
         self.assertTrue(self.tree.isExpanded(self.header(first)))
         self.assertFalse(self.tree.isExpanded(self.header(second)), "the group the user closed stays closed")
-        self.assertEqual(self.panel._view_selected_ids(), {2, 3}, "the selection stays")
+        self.assertEqual(self.tree.row_selection().rois, {2, 3}, "the selection stays")
 
     def test_a_cosmetic_change_of_a_group_header_updates_in_place_too(self) -> None:
         group_id = self.group_ids()[0]
@@ -346,22 +346,19 @@ class OnlyChangedRowsAreAnnouncedTest(_Grouped):
 
 
 class SelectionTest(_Grouped):
-    def test_the_view_selection_is_read_from_ranges_and_sees_rois_and_group_headers(self) -> None:
+    """The table keeps its own row selection (`row_selection.py`); Qt's selection model holds none (`docs/roi_table_own_selection_plan_2026-12-26.md`)."""
+
+    def test_rows_and_a_picked_group_header_are_the_tables_own_selection(self) -> None:
         group_id = self.group_ids()[2]
         header = self.header(group_id)
-        self.select_in_view(self.cell(2, COLUMN_ID), self.cell(4, COLUMN_ID))  # (replaces the selection)
-        self.tree.selectionModel().select(header, QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)  # (adds the header)
-        rois, headers = self.panel._view_selection()
-        self.assertEqual(sorted(rois), [2, 4])
-        self.assertEqual([self.model.group_id(h) for h in headers], [group_id])
-
-    def test_a_range_of_several_rows_is_every_row_in_it(self) -> None:
-        from PyQt6.QtCore import QItemSelection
-
-        first, last = self.cell(1, COLUMN_ID), self.cell(3, COLUMN_ID)
-        selection = QItemSelection(first, last)
-        self.tree.selectionModel().select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
-        self.assertEqual(sorted(self.panel._view_selection()[0]), [1, 2, 3])
+        self.select_in_view(self.cell(2, COLUMN_ID), self.cell(4, COLUMN_ID))
+        self.tree.select_rows([header], add=True)
+        members = set(self.model.member_ids(header))
+        state = self.tree.row_selection()
+        self.assertEqual(state.rois, {2, 4} | members)
+        self.assertEqual(state.headers, {self.model.header_key(header)})
+        self.assertEqual(self.selection.selected_roi_ids(), {2, 4} | members, "the shared selection is the same")
+        self.assertEqual(len(self.tree.selectionModel().selection()), 0, "Qt's selection model holds nothing")
 
     def test_selecting_everything_does_not_ask_the_model_for_the_flags_of_every_cell(self) -> None:
         ids = {r.area_roi_id for r in self.toolbox.rois()}
@@ -372,37 +369,15 @@ class SelectionTest(_Grouped):
             self.selection.set_roi_selection(ids)
         finally:
             del self.model.flags
-        self.assertEqual(self.panel._view_selected_ids(), ids)
+        self.assertEqual(self.tree.row_selection().rois, ids)
         self.assertLess(len(calls), 20 * len(ids), f"{len(calls)} flag lookups to select {len(ids)} ROIs (`selectedRows` made ~12 per ROI per call)")
 
-    def test_runs_of_rows_under_one_parent_are_one_range(self) -> None:
-        runs = self.model.roi_index_runs({1, 2, 3, 5, 6, 8})
-        as_ids = [(self.model.roi_id(a), self.model.roi_id(b)) for a, b in runs]
-        self.assertEqual(as_ids, [(1, 3), (5, 5), (6, 6), (8, 8)], "group A holds 1-5, group B 6-10: 1-3, then 5 (the end of A), then 6 (the start of B: another parent), then 8")
-        self.assertEqual(
-            [(self.model.roi_id(a), self.model.roi_id(b)) for a, b in self.model.roi_index_runs({6, 7, 8, 9, 10})], [(6, 10)], "a whole group is one range"
-        )
-        self.assertEqual(self.model.roi_index_runs(set()), [])
-        self.assertEqual(self.model.roi_index_runs({999}), [])
-
-    def test_selecting_the_rois_of_a_run_selects_exactly_those_rows(self) -> None:
+    def test_a_selection_from_elsewhere_replaces_the_tables_and_never_reaches_qt(self) -> None:
         self.selection.set_roi_selection({1, 2, 3, 5, 6, 8})
-        self.assertEqual(self.panel._view_selected_ids(), {1, 2, 3, 5, 6, 8})
+        self.assertEqual(self.tree.row_selection().rois, {1, 2, 3, 5, 6, 8})
         self.selection.set_roi_selection({4})
-        self.assertEqual(self.panel._view_selected_ids(), {4}, "a new selection replaces the old")
-
-    def test_the_toolbar_state_can_reuse_a_view_selection_it_was_handed(self) -> None:
-        self.selection.set_roi_selection({1, 2})
-        calls: list[int] = []
-        original = self.panel._view_selection
-        self.panel._view_selection = lambda: (calls.append(1), original())[1]
-        try:
-            self.panel._update_toolbar_state(([1, 2], []))
-            self.assertEqual(calls, [], "handed one: not read again")
-            self.panel._update_toolbar_state()
-            self.assertEqual(len(calls), 1, "none handed: read once (it was read three times)")
-        finally:
-            del self.panel._view_selection
+        self.assertEqual(self.tree.row_selection().rois, {4}, "a new selection replaces the old")
+        self.assertEqual(len(self.tree.selectionModel().selection()), 0)
 
 
 class FlagsTest(_Grouped):

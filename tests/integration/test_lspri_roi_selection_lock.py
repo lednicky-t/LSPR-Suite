@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QItemSelection, QItemSelectionModel, QPointF, Qt
+from PyQt6.QtCore import QPointF, Qt
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -57,7 +57,6 @@ import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
 
 SHAPE = (120, 160)
-_SELECT_ROWS = QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows
 
 
 def _pump_until(condition, seconds: float = 20.0) -> bool:
@@ -189,15 +188,10 @@ class TableTest(unittest.TestCase):
         self.panel.deleteLater()
 
     def _select_in_view(self, *roi_ids: int) -> None:
-        selection = QItemSelection()
-        for roi_id in roi_ids:
-            index = self.model.roi_index(roi_id, 0)
-            selection.select(index, index)
-        self.tree.selectionModel().select(selection, _SELECT_ROWS)
+        self.tree.select_rows([self.model.roi_index(roi_id, 0) for roi_id in roi_ids])
 
     def _selected_in_view(self) -> list[int]:
-        rois, _headers = self.panel._view_selection()
-        return sorted(rois)
+        return sorted(self.tree.row_selection().rois)
 
     def test_a_click_in_the_table_leaves_a_locked_selection_as_it_is(self) -> None:
         self.selection.set_roi_selection({1, 2})

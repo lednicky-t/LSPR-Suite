@@ -80,7 +80,6 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
     skip_if_lspri_rewrite_absent(exc)
     raise
 
-_SELECT_ROWS = QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows
 
 
 def _pump_events(seconds: float) -> None:
@@ -157,12 +156,12 @@ class _PanelCase(unittest.TestCase):
         return [roi.center_x for roi in sorted(self.toolbox.rois(), key=lambda r: r.area_roi_id)]
 
     def select_in_view(self, *indexes) -> None:
-        from PyQt6.QtCore import QItemSelection
+        """Select these rows in the table (a header: its group), as clicking them would; the table's own selection, which Qt's selection model does not hold."""
+        self.tree.select_rows(indexes)
 
-        selection = QItemSelection()
-        for index in indexes:
-            selection.select(index, index)
-        self.tree.selectionModel().select(selection, _SELECT_ROWS)
+    def table_rois(self) -> list[int]:
+        """The ROIs the table shows as selected, sorted."""
+        return sorted(self.tree.row_selection().rois)
 
     def header(self, group_id: str):
         index = self.model.group_index(group_id)
@@ -490,9 +489,8 @@ class UnitToggleTest(_PanelCase):
 class SelectionSyncTest(_PanelCase):
     def test_the_shared_selection_selects_rows(self) -> None:
         self.selection.set_roi_selection({2, 4})
-        rois, headers = self.panel._view_selection()
-        self.assertEqual(sorted(rois), [2, 4])
-        self.assertEqual(headers, [])
+        self.assertEqual(self.table_rois(), [2, 4])
+        self.assertEqual(self.tree.row_selection().headers, frozenset())
 
     def test_selecting_rows_selects_the_same_rois_everywhere_once(self) -> None:
         emitted: list[set] = []
@@ -529,7 +527,7 @@ class SelectionSyncTest(_PanelCase):
         self.selection.set_roi_selection({2, 3})
         self.toolbox.add_roi(60.0, 5.0)
         self.refresh()
-        self.assertEqual(sorted(self.panel._view_selection()[0]), [2, 3])
+        self.assertEqual(self.table_rois(), [2, 3])
 
 
 class EditingTest(_PanelCase):
@@ -736,7 +734,7 @@ class SortAndReorderTest(_PanelCase):
         self.assertEqual(self.xs(), [10.0, 30.0, 20.0, 40.0, 50.0])
         self.assertEqual(self.selection.selected_roi_ids(), frozenset({2}))
         self.refresh()
-        self.assertEqual(self.panel._view_selection()[0], [2])
+        self.assertEqual(self.table_rois(), [2])
         self.panel._move_selected(1)
         self.assertEqual(self.xs(), [10.0, 20.0, 30.0, 40.0, 50.0])
 

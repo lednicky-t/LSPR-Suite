@@ -12,7 +12,7 @@ import sys
 import unittest
 
 from PyQt6 import QtWidgets
-from PyQt6.QtCore import QItemSelectionModel, QModelIndex, Qt
+from PyQt6.QtCore import QModelIndex, Qt
 from PyQt6.QtGui import QColor
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
@@ -258,8 +258,10 @@ class WhatIsPaintedTest(StepTintBase):
         x, y = self.cell_probe(1, COLUMN_COUNT)
         plain = self.pixel(self.tree.viewport(), x, y)
         index = self.model.roi_index(1, COLUMN_ID)
-        self.tree.selectionModel().select(index, QItemSelectionModel.SelectionFlag.ClearAndSelect | QItemSelectionModel.SelectionFlag.Rows)
+        self.tree.select_rows([index])
         _APP.processEvents()
+        self.assertTrue(self.tree.is_row_selected(index))
+        self.assertEqual(len(self.tree.selectionModel().selection()), 0, "the table's own selection: Qt's selection model holds none")
         selected = self.pixel(self.tree.viewport(), x, y)
         self.assertGreater(max(abs(a - b) for a, b in zip(plain, selected)), 6, "selecting the row changed nothing in a tinted cell")
 
