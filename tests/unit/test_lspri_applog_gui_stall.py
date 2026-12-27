@@ -15,7 +15,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
-    from lspr_imaging_app.applog.gui_stall import GuiStallWatchdog, describe_stack
+    from lspr_imaging_app.applog.gui_stall import GuiStallWatchdog, describe_other, describe_stack
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
     raise
@@ -126,6 +126,50 @@ class WatchdogTests(unittest.TestCase):
         fields = [r for r in logs.records if "gui.stall" in r.getMessage()][0].lspr_fields
         self.assertTrue(str(fields["where"]).startswith("a.work:"))
         self.assertIn("b.work:", str(fields["others"]))
+
+    def _stall_fields(self, frames: dict, names: dict, steps: list[float]) -> dict:
+        """One stall: a look after each step of ``steps`` seconds without a beat, then the beat comes back."""
+        clock = _Clock()
+        dog = GuiStallWatchdog(MAIN, clock=clock, frames=lambda: frames, names=lambda: names, threshold_s=0.3, poll_s=0.1)
+        dog.beat()
+        dog.check()
+        with self.assertLogs(LOGGER, "DEBUG") as logs:
+            for step in steps:
+                clock.now += step
+                dog.check()
+            clock.now += 0.1
+            dog.beat()
+            dog.check()
+        return [r for r in logs.records if "gui.stall" in r.getMessage()][0].lspr_fields
+
+    def test_other_working_threads_are_named_with_their_commonest_place(self) -> None:
+        """A stall may be another thread keeping the interpreter lock: the record says where the other threads were."""
+        frames = {MAIN: _app_frame(), 2: _app_frame("lspr_imaging_app.analysis.loader"), 3: _app_frame("lspr_imaging_app.dataset.counter")}
+        names = {2: "scan-results", 3: "file-stats"}
+        fields = self._stall_fields(frames, names, [0.2, 0.2, 0.2, 0.2])  # three looks over the threshold
+        self.assertIn("scan-results: analysis.loader.work:", fields["threads"])
+        self.assertIn("file-stats: dataset.counter.work:", fields["threads"])
+        self.assertIn(" x3", fields["threads"])
+        self.assertTrue(str(fields["where"]).startswith("panels.demo.work:"))  # (the GUI thread's own place as before)
+
+    def test_threads_that_only_wait_are_left_out(self) -> None:
+        frames = {MAIN: _app_frame(), 2: _app_frame("threading"), 3: _app_frame("queue")}
+        fields = self._stall_fields(frames, {2: "pool", 3: "writer"}, [0.2, 0.2])
+        self.assertEqual(fields["threads"], "-")
+
+    def test_the_watching_threads_longest_gap_is_reported(self) -> None:
+        """Looks 0.2 s apart, then one 0.9 s late (something held the interpreter lock): ``watch_gap_ms`` is 900."""
+        fields = self._stall_fields({MAIN: _app_frame()}, {}, [0.2, 0.2, 0.9, 0.2])
+        self.assertEqual(fields["watch_gap_ms"], 900)
+
+    def test_another_thread_inside_a_library_call_names_both_places(self) -> None:
+        library = {"__name__": "h5py.fake_dataset"}
+        exec("def read():\n    import sys\n    return sys._getframe()\n", library)  # noqa: S102 - a test fixture, no input
+        app = {"__name__": "lspr_imaging_app.analysis.scan_store", "read": library["read"]}
+        exec("def load():\n    return read()\n", app)  # noqa: S102 - a test fixture, no input
+        place = describe_other(app["load"]())
+        self.assertTrue(place.startswith("analysis.scan_store.load:"), place)
+        self.assertIn("[in h5py.fake_dataset.read:", place)
 
     def test_the_thread_starts_and_stops(self) -> None:
         dog = GuiStallWatchdog(threading.main_thread().ident, poll_s=0.01)
