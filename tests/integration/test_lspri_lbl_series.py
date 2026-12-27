@@ -107,6 +107,19 @@ class LblModuleTest(unittest.TestCase):
         undo_manager.undo()
         self.assertEqual(len(self.module.lbl_steps()), 3)
 
+    def test_the_steps_are_kept_until_the_plan_changes_and_an_edited_step_comes_as_edited(self) -> None:
+        """2026-12-27: `lbl_steps` is kept per applied plan and series (the LbL fits ask once per ROI). A note edit keeps the step's ref: a stale answer would
+        still carry the old note."""
+        self.module.set_lbl(0, 3)
+        first = self.module.lbl_steps()
+        self.assertIs(self.module.lbl_steps(), first)
+        self.assertTrue(self.module.set_label(3, "PSS_edited"))
+        edited = self.module.lbl_steps()
+        self.assertEqual([s.ref for s in edited], [s.ref for s in first])
+        self.assertEqual(edited[1].label, "PSS_edited")
+        undo_manager.undo()
+        self.assertEqual(self.module.lbl_steps()[1].label, first[1].label)
+
     def test_removing_another_step_shifts_the_count_and_keeps_the_start(self) -> None:
         self.module.set_lbl(0, 3)
         self.module.remove_steps([1])  # one step fewer inside the first cycle: the period counts the steps that are there now
