@@ -558,10 +558,70 @@ class LayoutPassTest(_Grouped):
                     self.panel._on_header_clicked(COLUMN_X)  # (again: descending)
                 self.assert_rows_have_height(label)
                 rows = sum(self.model.rowCount(p) for p in self.parents())
-                # two sorts: each row asked at most for the fixed columns and one step column, not for every step column (6 here, 241 in the app)
-                self.assertLessEqual(len(asked), 2 * rows * (COLUMN_COUNT + 1), (label, len(asked), rows))
+                # two sorts: each row asked at most for the fixed columns and one step column, not for every step column (6 here, 241 in the app); plus, per sort, the scroll
+                # to the left edge and back around the layout (`step_columns_set_aside`), which asks once for each row on screen
+                self.assertLessEqual(len(asked), 2 * (rows * (COLUMN_COUNT + 1) + 2 * rows), (label, len(asked), rows))
         finally:
             delegate_class.sizeHint = original
+
+    def view_state(self) -> tuple:
+        header = self.tree.header()
+        columns = range(self.model.columnCount())
+        return (self.tree.horizontalScrollBar().value(), tuple(header.isSectionHidden(c) for c in columns), tuple(header.sectionSize(c) for c in columns),
+                self.panel._step_controls.is_fitting())
+
+    def test_opening_the_groups_asks_qt_for_no_step_column_but_the_first_shown_and_changes_nothing_else(self) -> None:
+        """`RoiTreeView.step_columns_set_aside` around `expandAll`: Qt asked every shown step column of every row (~990,000 Python calls, ~3 s, on the LbL session). What
+        it must keep (both broke in the offscreen trial, 2026-12-27): the sideways scroll, and the step columns' fit-to-content mode (a column shown again came back as a
+        "resize", read as the user's drag). A column the user hid stays hidden."""
+        self.show_wide()
+        user_hidden = COLUMN_COUNT + 2
+        self.tree.set_hidden_keys({self.tree.column_key(user_hidden)})
+        _APP.processEvents()
+        bar = self.tree.horizontalScrollBar()
+        self.assertTrue(self.panel._step_controls.is_fitting())
+        for label, offset in (("left edge", 0), ("middle", bar.maximum() // 2), ("right end", bar.maximum())):
+            bar.setValue(offset)
+            _APP.processEvents()
+            before = self.view_state()
+            self.assertTrue(before[1][user_hidden], label)
+            header = self.tree.header()
+            first_shown = header.logicalIndex(max(header.visualIndexAt(0), 0))
+            asked: list[int] = []
+            original_index, original_expand = type(self.model).index, self.tree.expandAll
+
+            def spy(model, row, column, parent=QModelIndex()):
+                asked.append(column)
+                return original_index(model, row, column, parent)
+
+            def expand_spied():
+                type(self.model).index = spy
+                try:
+                    original_expand()
+                finally:
+                    type(self.model).index = original_index
+
+            self.tree.expandAll = expand_spied
+            try:
+                with self.assertNoLogs("lspr_imaging_app.panels.roi_table.panel", level="WARNING"):
+                    self.panel._rebuild(lambda: None, restore_view=True)
+            finally:
+                del self.tree.expandAll
+            self.assertTrue(asked, label)
+            self.assertEqual({c for c in asked if c >= COLUMN_COUNT} - {first_shown}, set(), label)
+            self.assert_rows_have_height(label)
+            self.assertEqual(self.view_state(), before, label)
+            self.assertFalse(self.tree.is_laying_out())
+
+    def test_set_aside_columns_come_back_after_an_error(self) -> None:
+        self.show_wide()
+        before = self.view_state()
+        with self.assertRaises(RuntimeError), self.tree.step_columns_set_aside(COLUMN_COUNT):
+            self.assertTrue(self.tree.header().isSectionHidden(COLUMN_COUNT + 1))
+            self.assertFalse(self.tree.header().isSectionHidden(COLUMN_COUNT))
+            raise RuntimeError("boom")
+        self.assertEqual(self.view_state(), before)
+        self.assertFalse(self.tree.is_laying_out())
 
 
 class PaintRoleTest(_Grouped):
