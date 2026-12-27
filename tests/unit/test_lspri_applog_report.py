@@ -137,6 +137,26 @@ class InteractionsTest(unittest.TestCase):
         built = report.build_report(runs)
         self.assertAlmostEqual(built.interactions["press Image > ImageView"].over_target, 0.0)
 
+    def test_inputs_during_continuous_work_are_judged_by_their_worst_single_wait(self) -> None:
+        def during(t: float, target: str, **fields: object) -> LogEntry:
+            entry = _interaction(t, target, 9000, 5)
+            entry.fields.update(fields)  # type: ignore[union-attr]
+            return entry
+
+        runs = [_run("20261227-100000-1",
+                     during(1.0, "Image > Play speed", ended="capped", longest_ms=211),  # measured to the cap
+                     during(2.0, "Image > Reference ROIs", ended="next input", stretches=141, response_ms=581, longest_ms=581),  # a stream, old record
+                     during(3.0, "Image > Labels", busy_before=19, settled_ms=300, stretches=2, longest_ms=40),  # Play was running before it
+                     _interaction(4.0, "ROIs > Lock", 2200, 1))]  # a real slow click: stays in the main list
+        built = report.build_report(runs)
+        self.assertEqual(list(built.interactions), ["press ROIs > Lock"])
+        self.assertEqual(built.busy_interactions["press Image > Play speed"].times, [211])
+        self.assertEqual(built.busy_interactions["press Image > Reference ROIs"].times, [581])
+        self.assertEqual(built.busy_interactions["press Image > Labels"].times, [40])
+        text = report.report_text(runs, top=10)
+        self.assertIn("INPUTS DURING CONTINUOUS WORK", text)
+        self.assertFalse(report.during_continuous_work({"settled_ms": 2200, "stretches": 8, "ended": "settled", "busy_before": 0}))
+
     def test_drags_show_the_rate_and_slowest_move(self) -> None:
         built = report.build_report([_run("20261227-100000-1", _drag(1.0, "Image > ImageView", 40, 50, 120), _drag(5.0, "Image > ImageView", 90, 20, 300))])
         group = built.drags["Image > ImageView"]

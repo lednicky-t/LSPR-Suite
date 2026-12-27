@@ -136,6 +136,22 @@ class InteractionTest(unittest.TestCase):
         self.assertEqual(record["ended"], "capped")
         self.assertEqual(record["settled_ms"], 1020)  # the last stretch that began within the cap (1.00 s) counts to its end
 
+    def test_busy_before_counts_the_work_in_the_second_before_the_input(self) -> None:
+        for frame in range(30):  # Play: a 20 ms frame every 50 ms, 0.0 - 1.5 s
+            self.loop.busy(frame * 0.05, frame * 0.05 + 0.02)
+        self.timing.event(1.5)
+        self.timing.input(PRESS, "Image > Play", 1.5)
+        self.timing.idle(1.51)
+        self.loop.beats(1.55, 2.0)
+        self.loop.busy(4.0, 4.01)  # one stretch, 2 s before the next input: a quiet app
+        self.timing.event(6.0)
+        self.timing.input(PRESS, "Image > Zoom", 6.0)
+        self.timing.idle(6.02)
+        self.loop.beats(6.05, 6.5)
+        play, zoom = self.recorder.of("gui.interaction")
+        self.assertEqual(play["busy_before"], 20)  # frames ending within 0.5 - 1.5 s; the beats (0.1 ms) never count
+        self.assertEqual(zoom["busy_before"], 0)
+
     def test_the_input_becomes_the_last_input(self) -> None:
         self.timing.event(3.0)
         self.timing.input(PRESS, "ROIs > RoiTreeView", 3.0)

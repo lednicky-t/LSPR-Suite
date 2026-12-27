@@ -16,6 +16,7 @@ Docs: `experimental_plan_bar_design_2026-10-26`, `step_statistics_backbone_2026-
 ## Spectra and Sensorgram
 
 - **A fit loop or long Python-heavy numpy work runs in a process, never a thread next to the GUI** (GIL starvation froze the window: `docs/sensorgram_fit_freeze_2026-10-24.md`); the helper falls back to a thread with a WARNING.
+- **Spectra above `MERGE_ABOVE_ROIS` (50) ROIs draws one item per colour** (`SpectraPlot._draw_merged`; one item per ROI cost ~6 ms on the GUI thread): a new per-ROI drawing element goes in both `_draw_per_roi` and `_draw_merged`; an SVG export draws per ROI again inside `drawn_per_roi` (`docs/spectra_merged_drawing_2026-12-27.md`).
 - Template shift: never split a ROI's cubes; `fit_spectrum("template")` and a template-less `fit_and_metric` raise (never fall through to the polynomial); no baseline removal.
 - Smoothing stays inside each plan step (`StatisticsSettings.smooth_within_steps`, default on, saved), so a window never mixes two solutions.
 - Step stats show mean ± SD of every line **as drawn**; narrow steps get shorter text, never a smaller font.
