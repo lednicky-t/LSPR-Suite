@@ -119,6 +119,26 @@ class ReachPrefilterTest(unittest.TestCase):
             with self.subTest(affine=name):
                 self._roi_at_same(name)
 
+    def test_the_selected_apertures_are_kept_until_what_they_are_made_from_changes(self) -> None:
+        rng = np.random.default_rng(2)
+        rois = _rois(rng)
+        queries = _queries(rois, AFFINES["chromatic"])
+        first = queries.selected_apertures()
+        self.assertIs(queries.selected_apertures(), first)  # nothing changed: the same object (hovering asks on every pointer move)
+        moved = list(rois)
+        moved[0] = dataclasses.replace(rois[0], center_x=rois[0].center_x + 3.0)
+        queries._roi_toolbox = _Toolbox(moved)
+        after_move = queries.selected_apertures()
+        self.assertIsNot(after_move, first)
+        self.assertAlmostEqual(float(after_move.centers[0, 0] - first.centers[0, 0]), 3.0 * AFFINES["chromatic"][0, 0], places=9)
+        queries._chromatic = _Corrections(AFFINES["stretched"])
+        after_affine = queries.selected_apertures()
+        self.assertIsNot(after_affine, after_move)
+        queries._selection = _Selection([r.area_roi_id for r in moved[:5]])
+        self.assertEqual(len(queries.selected_apertures().ids), 5)
+        queries._reference_visible = lambda: False
+        self.assertIsNone(queries.selected_apertures().borders)  # the rim bands cannot be grabbed while hidden
+
     def _region_hits_inside_reach(self, name: str) -> None:
         """The bound `roi_at` (sample region) and `region_at` (rim band) skip by: an exact hit is never farther than reach x stretch + 2 from the display centre."""
         rng = np.random.default_rng(11)

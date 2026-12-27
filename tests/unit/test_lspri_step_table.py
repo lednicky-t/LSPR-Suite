@@ -110,7 +110,8 @@ class StepNumbersTest(unittest.TestCase):
     def test_a_group_is_averaged_over_all_its_members_and_a_roi_in_two_groups_counts_in_both(self) -> None:
         both = self._numbers([], [st.GroupMembers("a", (1, 2)), st.GroupMembers("b", (2, 3))]).groups
         alone = self._numbers([], [st.GroupMembers("b", (2, 3))]).groups["b"]
-        np.testing.assert_array_equal(both["b"].mean, alone.mean)  # ROI 2 was not given to group a only
+        # ROI 2 was not given to group a only. The groups' step numbers are computed in one batch, which may move the last digit (approved 2026-12-27).
+        np.testing.assert_allclose(both["b"].mean, alone.mean, rtol=0, atol=1e-12)
 
     def test_the_ungrouped_row_is_the_average_of_the_rois_in_no_group(self) -> None:
         got = self._numbers([], [st.GroupMembers(st.UNGROUPED, (4, 5))]).groups[st.UNGROUPED]
@@ -151,6 +152,37 @@ class StepNumbersTest(unittest.TestCase):
         for roi in (1, 2, 3, 4):
             np.testing.assert_array_equal(forward.rois[roi].mean, backward.rois[roi].mean)
         np.testing.assert_allclose(forward.groups["g"].mean, backward.groups["g"].mean, atol=1e-12)
+
+    def test_every_trace_is_processed_once_however_many_groups_are_asked(self) -> None:
+        # The processing (spikes, smoothing per plan step, baseline) costs per call, not per ROI: one call per group took 27 s for 136 groups (2026-12-27).
+        from unittest import mock
+
+        from lspr_imaging_app.analysis import scan_trace
+
+        groups = [st.GroupMembers("a", (1, 2)), st.GroupMembers("b", (2, 3)), st.GroupMembers("c", (4, 5, 6)), st.GroupMembers(st.UNGROUPED, (6,))]
+        with mock.patch.object(st, "process_traces", wraps=scan_trace.process_traces) as process:
+            self._numbers([1, 2, 3], groups, replace(self.stats, smoothing_method="savgol", smooth_within_steps=True, spike_rejection_enabled=True))
+        self.assertEqual(process.call_count, 1)
+        self.assertEqual(set(process.call_args.args[0].roi_ids), {1, 2, 3, 4, 5, 6})
+
+    def test_the_rows_equal_the_sensorgram_lines_made_one_request_at_a_time(self) -> None:
+        # What the table computed before the shared processing: `build_series` per row kind and per group. The ROI rows are the same to the bit; a
+        # group's step numbers are computed in one batch with the other groups' and may differ in the last digit (approved 2026-12-27).
+        stats = replace(self.stats, smoothing_method="savgol", smooth_within_steps=True, spike_rejection_enabled=True, baseline_enabled=True,
+                        baseline_window_start=0.0, baseline_window_end=100.0)
+        groups = [st.GroupMembers("a", (1, 2)), st.GroupMembers("b", (2, 3, 4)), st.GroupMembers(st.UNGROUPED, (5, 6))]
+        got = self._numbers([1, 2, 3, 4, 5, 6], groups, stats)
+        individual = build_series(SensorgramRequest((1, 2, 3, 4, 5, 6), "", MetricSettings(), stats, self.t, (), {}, None, self.membership),
+                                  self.traces, DISPLAY_INDIVIDUAL, "mean", "sd")
+        for roi, line in zip((1, 2, 3, 4, 5, 6), individual):
+            np.testing.assert_array_equal(got.rois[roi].mean, line.step_values.mean)
+            np.testing.assert_array_equal(got.rois[roi].sd, line.step_values.sd)
+        for g in groups:
+            spec = () if g.key is st.UNGROUPED else (GroupSpec(str(g.key), "", g.roi_ids),)
+            (line,) = build_series(SensorgramRequest(g.roi_ids, "", MetricSettings(), stats, self.t, spec, {}, None, self.membership),
+                                   self.traces, DISPLAY_BY_GROUP, "mean", "sd")
+            np.testing.assert_allclose(got.groups[g.key].mean, line.step_values.mean, rtol=0, atol=1e-12)
+            np.testing.assert_allclose(got.groups[g.key].sd, line.step_values.sd, rtol=0, atol=1e-12)
 
 
 class NumbersKeyTest(unittest.TestCase):
