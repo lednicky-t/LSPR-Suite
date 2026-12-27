@@ -607,6 +607,33 @@ class SessionAutosaveDatasetWiringTest(unittest.TestCase):
         self.assertEqual(len(restored), 1)
         self.assertEqual((restored[0].center_x, restored[0].center_y), (8.0, 6.0))
 
+    def test_reopening_a_session_logs_each_step_of_the_restore_with_its_time(self) -> None:
+        """`session.restore_started` (leaving the previous session, the lock, the blank modules) and `session.restore_applied` (each
+        module's restore, the selection, autosave): a slow session switch in a user's log says which step took the time (2026-12-27: a
+        1-5 s stall during the LbL session's restore had no owner in the stall samples)."""
+        self.dataset.load_dataset(self.dataset_model)
+        self.roi_toolbox.add_roi(8.0, 6.0, sample_diameter_px=4.0)
+        self.autosave.flush()
+
+        self._build()
+        with self.assertLogs("lspr_imaging_app.app_wiring.session", level="DEBUG") as logs:
+            self.dataset.load_dataset(self.dataset_model)
+            self._settle()
+        records = {getattr(r, "lspr_event", None): r for r in logs.records}
+        self.assertIn("session.restore_started", records)
+        self.assertIn("session.restore_applied", records)
+        started = records["session.restore_started"].lspr_fields
+        self.assertEqual(started["outcome"], "loading")
+        for stage in ("stop_previous", "flush_previous", "wait_written", "lock", "look_for_file", "roi_toolbox", "start_load"):
+            self.assertIn(f"{stage}_ms", started, stage)
+        applied = records["session.restore_applied"].lspr_fields
+        self.assertEqual(applied["rois"], 1)
+        for stage in ("loading_off", "spectral_root", "geometry", "mask", "roi_toolbox", "experiment_plan", "roi_selection", "selection_lock", "undo_clear",
+                      "keep_on_a_cube", "autosave_resume", "start_saving", "seed_mask_versions"):
+            self.assertIn(f"{stage}_ms", applied, stage)
+            self.assertGreaterEqual(applied[f"{stage}_ms"], 0.0)
+        self.assertEqual(len(self.roi_toolbox.rois()), 1)
+
     def test_a_plan_edit_is_written_and_comes_back_after_a_restart(self) -> None:
         """The plan bar's edits are part of the session: a change announced by the plan module schedules a save, and the next open restores it."""
         edit = PlanEdit(step=1, measured_start_unix_ms=10_000, measured_label="H2O_--_ch1F", label="Water", end_unix_ms=42_000)
