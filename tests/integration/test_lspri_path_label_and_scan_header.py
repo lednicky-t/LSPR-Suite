@@ -112,6 +112,39 @@ class DatasetInfoBarPathTests(unittest.TestCase):
             host.close()
 
 
+class DatasetInfoBarMarkTests(unittest.TestCase):
+    """The Time / Plan marks are icons, never the ✓ / ✗ characters: the app's font has neither, and the first one drawn cost 0.4-0.6 s of
+    font search on the GUI thread at every start-up (2026-12-27)."""
+
+    def test_the_marks_are_icons_with_their_word_and_tooltip(self) -> None:
+        from lspr_imaging_app.dataset import DatasetModule
+        from lspr_imaging_app.panels.dataset_info_bar import CheckMark, DatasetInfoBar
+        from lspr_ui import get_active_theme
+
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "a.tif"
+            image.write_bytes(b"x")
+            dataset = SimpleNamespace(
+                is_ome_zarr=False, folder=Path(tmp), home=Path(tmp), records=[SimpleNamespace(path=image)],
+                spectral_cube_indices=[0], wavelengths_nm=[500.0], acquisition_metadata=None,
+            )
+            module = DatasetModule()
+            host = QtWidgets.QWidget()
+            bar = DatasetInfoBar(module, host)
+            module.load_dataset(dataset)  # type: ignore[arg-type]
+            marks = bar.findChildren(CheckMark)
+            self.assertEqual([m.text.text() for m in marks], ["Time", "Plan"])
+            self.assertEqual([m.state for m in marks], [None, None])  # no times, no plan: grey crosses
+            self.assertIn("No acquisition times", marks[0].toolTip())
+            for mark in marks:
+                self.assertFalse(mark.icon.pixmap().isNull())
+            marks[0].show_state("Time", "all", "all timed", get_active_theme())
+            self.assertEqual((marks[0].state, marks[0].toolTip()), ("all", "all timed"))
+            texts = [label.text() for label in bar.findChildren(QtWidgets.QLabel)]
+            self.assertFalse([t for t in texts if any(c in t for c in "\u2713\u2714\u2717\u2718")], texts)
+            host.close()
+
+
 class ScanFileHeaderTests(unittest.TestCase):
     PATH = Path("E:/data/run/sessions/2026-11-20_174644/analysis/scan.h5")
 
