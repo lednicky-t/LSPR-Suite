@@ -41,5 +41,6 @@ A **dataset** (raw images + metadata) is never written. A **session** is one rep
 ## Remembering UI state
 
 - Every user-changeable control is remembered unless the maintainer says otherwise: `ui_state.bind("area/name", widget)` (`panels/ui_state.py`; store passed as optional `ui_state` or via `restore_ui_state(store)`); non-widget state via `store.get` / `store.set`.
+- **The app settings file is written off the GUI thread**: `app_rewrite.main` passes `BackgroundSettingsFile.save` (`storage/app_settings.py`; bytes built on the GUI thread, written by one thread, newest wins, `close()` at quit waits 5 s). Never call `save_app_settings` from app code (it writes on the calling thread; tests and tools only). (`docs/settings_write_off_gui_thread_2026-12-27.md`)
 - A hand-wired value = one row in `storage/ui_state_keys.py` + its wiring in `app_rewrite.py`, **never a new `AppSettings` field** (`AppSettings` = last dataset, theme, layout, presets, `ui_state`).
 - Per-dataset state (highlight range, manual reference frame, fixed display range) is saved with the dataset folder. Armed canvas tools and the area-selection mode are deliberately not restored.

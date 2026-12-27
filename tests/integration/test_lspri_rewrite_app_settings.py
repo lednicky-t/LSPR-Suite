@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -34,9 +36,11 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
+    from lspr_imaging_app.atomic_files import write_bytes_atomic
     from lspr_imaging_app.storage.app_settings import (
         APP_SETTINGS_SCHEMA_NAME,
         AppSettings,
+        BackgroundSettingsFile,
         load_app_settings,
         save_app_settings,
     )
@@ -125,6 +129,113 @@ class AppSettingsTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(load_app_settings(self.path).theme, "bright")
+
+
+class BackgroundSettingsFileTest(unittest.TestCase):
+    """The running app writes the settings file on a thread of its own (a busy disk froze the window 0.4-1.0 s at launch)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.path = Path(self._tmp.name) / "settings.json"
+        self.threads: list[str] = []
+        self.written: list[bytes] = []
+        self.gate = threading.Event()  # a write waits here: a slow disk the test controls
+        self.gate.set()
+
+    def tearDown(self) -> None:
+        self.gate.set()
+        self._tmp.cleanup()
+
+    def _write(self, path: Path, data: bytes) -> None:
+        self.threads.append(threading.current_thread().name)
+        self.assertTrue(self.gate.wait(10.0))
+        self.written.append(data)
+        write_bytes_atomic(path, data)
+
+    def _file(self) -> BackgroundSettingsFile:
+        return BackgroundSettingsFile(self.path, write=self._write)
+
+    def test_the_file_is_written_off_the_calling_thread_with_the_same_contents(self) -> None:
+        state = AppSettings(theme="bright", ui_state={"a/b": [1, 2]})
+        settings_file = self._file()
+        settings_file.save(state)
+        self.assertTrue(settings_file.close())
+        self.assertEqual(self.threads, ["app-settings-writer"])
+        self.assertEqual(load_app_settings(self.path), state)
+        reference = Path(self._tmp.name) / "reference.json"
+        save_app_settings(state, reference)
+        self.assertEqual(self.path.read_bytes(), reference.read_bytes())
+
+    def test_the_newest_save_wins_and_replaces_the_waiting_one(self) -> None:
+        settings_file = self._file()
+        self.gate.clear()
+        settings_file.save(AppSettings(theme="first"))
+        self._wait_for(lambda: len(self.threads) == 1)  # the first write has started and waits on the disk
+        settings_file.save(AppSettings(theme="second"))
+        settings_file.save(AppSettings(theme="third"))
+        self.gate.set()
+        self.assertTrue(settings_file.close())
+        self.assertEqual([json.loads(data)["theme"] for data in self.written], ["first", "third"])
+        self.assertEqual(load_app_settings(self.path).theme, "third")
+
+    def test_the_settings_are_copied_when_saved_not_when_written(self) -> None:
+        state = AppSettings(ui_state={"a/b": 1})
+        settings_file = self._file()
+        self.gate.clear()
+        settings_file.save(state)
+        state.ui_state["a/b"] = 2  # changed on the GUI thread while the write waits
+        self.gate.set()
+        self.assertTrue(settings_file.close())
+        self.assertEqual(load_app_settings(self.path).ui_state, {"a/b": 1})
+
+    def test_close_waits_for_the_last_write(self) -> None:
+        settings_file = self._file()
+        self.gate.clear()
+        settings_file.save(AppSettings(theme="at quit"))
+        threading.Timer(0.2, self.gate.set).start()
+        self.assertTrue(settings_file.close(timeout_s=10.0))
+        self.assertEqual(load_app_settings(self.path).theme, "at quit")
+
+    def test_close_gives_up_on_a_stuck_disk_with_a_warning(self) -> None:
+        settings_file = self._file()
+        self.gate.clear()
+        settings_file.save(AppSettings(theme="stuck"))
+        with self.assertLogs("lspr_imaging_app.storage.app_settings", "WARNING") as logs:
+            self.assertFalse(settings_file.close(timeout_s=0.1))
+        self.assertIn("may not be saved", logs.output[0])
+        self.gate.set()  # let the stuck write end before the folder is removed
+        self.assertTrue(settings_file.wait_idle(10.0))
+
+    def test_a_failed_write_is_logged_and_the_next_save_writes_again(self) -> None:
+        calls: list[bytes] = []
+
+        def write(path: Path, data: bytes) -> None:
+            calls.append(data)
+            if len(calls) == 1:
+                raise OSError("disk full")
+            write_bytes_atomic(path, data)
+
+        settings_file = BackgroundSettingsFile(self.path, write=write)
+        with self.assertLogs("lspr_imaging_app.storage.app_settings", "WARNING") as logs:
+            settings_file.save(AppSettings(theme="lost"))
+            self.assertTrue(settings_file.wait_idle(10.0))
+        self.assertIn("disk full", "\n".join(logs.output))
+        settings_file.save(AppSettings(theme="kept"))
+        self.assertTrue(settings_file.close())
+        self.assertEqual(load_app_settings(self.path).theme, "kept")
+
+    def test_a_save_after_close_is_written_at_once(self) -> None:
+        settings_file = self._file()
+        self.assertTrue(settings_file.close())  # nothing was saved: no thread to wait for
+        settings_file.save(AppSettings(theme="late"))
+        self.assertEqual(self.threads, [threading.current_thread().name])
+        self.assertEqual(load_app_settings(self.path).theme, "late")
+
+    def _wait_for(self, condition) -> None:
+        deadline = time.monotonic() + 10.0
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "the writer thread did not start")
+            time.sleep(0.005)
 
 
 if __name__ == "__main__":
