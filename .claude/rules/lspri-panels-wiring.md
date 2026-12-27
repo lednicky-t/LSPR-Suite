@@ -36,4 +36,4 @@ One table, `shortcuts.py` (F1 shows it; `docs/keyboard_shortcut_registry_design_
 
 ## Logging details
 
-`docs/logging_design_2026-10-14.md`; viewer Help -> Log Console (Ctrl+Shift+L). Console shows WARNING+ unless `LSPR_CONSOLE_LOG` is set. Read a saved log: `python -m lspr_imaging_app.applog summary|grep FILE.jsonl`. `configure_logging()` runs only in `main()`; tests never call it.
+`docs/logging_design_2026-10-14.md`; viewer Help -> Log Console (Ctrl+Shift+L). Console shows WARNING+ unless `LSPR_CONSOLE_LOG` is set. Read a saved log: `python -m lspr_imaging_app.applog summary|grep FILE.jsonl`; many runs ranked (stalls, slow Qt events, timings; `--split` before / after a fix): `... applog report logs/`. `LSPR_EVENT_TIMING=1` (VS Code task "LSPRi Evaluation with timing") also logs each click / key / drag as `gui.interaction` / `gui.drag` (`applog/input_timing.py`); **never log typed text** there. `configure_logging()` runs only in `main()`; tests never call it.

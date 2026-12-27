@@ -285,6 +285,19 @@ class FilePipelineTest(unittest.TestCase):
         self.assertNotIn("lspri-old00.jsonl", remaining)
         self.assertFalse((self.dir / "lspri-old00.fault.log").exists())
 
+    def test_old_sessions_also_go_when_the_folder_would_grow_past_its_byte_budget(self) -> None:
+        import os
+
+        for number in range(5):  # 1,000 bytes each (log + a rotated part), newest = old04
+            path = self.dir / f"lspri-size{number}.jsonl"
+            path.write_text("x" * 600)
+            (self.dir / f"lspri-size{number}.jsonl.1").write_text("y" * 400)
+            stamp = time.time() - 1000 + number
+            os.utime(path, (stamp, stamp))
+        applog_setup._cleanup_old_sessions(self.dir, keep=100, max_bytes=2_500)
+        self.assertEqual(sorted(p.name for p in self.dir.glob("lspri-size*.jsonl")), ["lspri-size3.jsonl", "lspri-size4.jsonl"])
+        self.assertFalse((self.dir / "lspri-size2.jsonl.1").exists())  # a session goes with its rotated parts
+
     def test_hooks_log_unhandled_exceptions_from_threads_and_restore_on_shutdown(self) -> None:
         import faulthandler
 

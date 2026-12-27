@@ -15,6 +15,7 @@ if str(APP_SRC) not in sys.path:
     sys.path.insert(0, str(APP_SRC))
 
 try:
+    from lspr_imaging_app.applog import last_input
     from lspr_imaging_app.applog.gui_stall import GuiStallWatchdog, describe_other, describe_stack
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
     skip_if_lspri_rewrite_absent(exc)
@@ -170,6 +171,24 @@ class WatchdogTests(unittest.TestCase):
         place = describe_other(app["load"]())
         self.assertTrue(place.startswith("analysis.scan_store.load:"), place)
         self.assertIn("[in h5py.fake_dataset.read:", place)
+
+    def test_the_users_last_input_before_the_stall_is_named(self) -> None:
+        """With the input timing on (`applog.last_input`): the record says what the user had just done, and how long before the stall."""
+        last_input.clear()
+        self.addCleanup(last_input.clear)
+        self.assertEqual(self._stall_fields({MAIN: _app_frame()}, {}, [0.2, 0.2])["last_input"], "-")  # no input timing: nothing known
+        clock = _Clock()
+        dog = _watchdog(clock, _app_frame())
+        last_input.note("press Sensorgram > QToolButton 'Points'", clock.now - 0.12)
+        dog.beat()
+        with self.assertLogs(LOGGER, "DEBUG") as logs:
+            for _ in range(3):
+                clock.now += 0.2
+                dog.check()
+            dog.beat()
+            dog.check()
+        [record] = [r for r in logs.records if "gui.stall" in r.getMessage()]
+        self.assertEqual(record.lspr_fields["last_input"], "press Sensorgram > QToolButton 'Points' (120 ms before)")
 
     def test_the_thread_starts_and_stops(self) -> None:
         dog = GuiStallWatchdog(threading.main_thread().ident, poll_s=0.01)
