@@ -312,6 +312,57 @@ class LblPlotTest(unittest.TestCase):
         self.assertEqual(len(drawn(pg.ScatterPlotItem)), 1)  # the other lines' items are hidden: not drawn, not in the auto-range or an export
         plot.deleteLater()
 
+    def test_unchanged_numbers_reuse_their_points_and_changed_ones_are_worked_out_again(self) -> None:
+        """2026-12-28: a redraw takes a line's points from the last one when its step numbers, the steps and the spread are the same (keyed on the numbers, not the object: the
+        Sensorgram hands new objects with the same numbers), and works them out again for anything else. The points are always those `lbl_points` gives."""
+        from unittest import mock
+
+        from lspr_imaging_app.panels.sensorgram import lbl_plot
+        from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine
+        from lspr_imaging_app.panels.sensorgram.view_settings import UNCERTAINTY_SD
+
+        def line(third: float) -> BulkLine:
+            return BulkLine("ROI 1", "#38bdf8", st.RowNumbers(refs=REFS[:3], n=np.full(3, 25), mean=np.array([100.0, 110.0, third]), sd=np.full(3, 0.5)))
+
+        plot = lbl_plot.LblPlotWindow()
+        plot.show()
+        plot.set_steps([lbl_plot.LblStep(REFS[i], i + 1, n) for i, n in enumerate(("H2O", "PAH", "H2O"))])
+        refs = [REFS[0], REFS[1], REFS[2]]
+        with mock.patch.object(lbl_plot, "lbl_points", wraps=lbl_points) as worked_out:
+            plot.set_lines([line(125.0)], y_label="Δλ (nm)")
+            self.assertEqual(worked_out.call_count, 1)
+            plot.set_lines([line(125.0)], y_label="Δλ (nm)")  # a new object, the same numbers
+            plot.look.point_size.setValue(plot.look.point_size.value() + 1)  # a look change draws again
+            self.assertEqual(worked_out.call_count, 1)
+            plot.set_lines([line(126.0)], y_label="Δλ (nm)")
+            self.assertEqual(worked_out.call_count, 2)
+            self.assertEqual(repr(plot._drawn[0][1]), repr(lbl_points(line(126.0).numbers, refs)))  # (repr: NaN fields compare equal)
+            plot.uncertainty._kind_buttons[UNCERTAINTY_SD].click()  # another spread: other uncertainties
+            self.assertEqual(worked_out.call_count, 3)
+            self.assertEqual(repr(plot._drawn[0][1]), repr(lbl_points(line(126.0).numbers, refs, "sd")))
+        plot.deleteLater()
+
+    def test_the_point_items_keep_one_marker_picture_over_redraws(self) -> None:
+        """2026-12-28: each point item is given the same pen and brush objects at every redraw (`WindowItems._shared`). pyqtgraph keeps a marker picture per pen *object*: with a
+        new pen per redraw each item drew its marker again and kept one more picture per redraw (up to 1,000)."""
+        import pyqtgraph as pg
+
+        from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine
+        from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow, LblStep
+
+        plot = LblPlotWindow()
+        plot.show()
+        plot.set_steps([LblStep(REFS[i], i + 1, n) for i, n in enumerate(("H2O", "PAH", "H2O"))])
+        lines = [BulkLine(f"ROI {i}", color, st.RowNumbers(refs=REFS[:3], n=np.full(3, 25), mean=np.array([100.0, 110.0 + i, 125.0]), sd=np.full(3, 0.5)))
+                 for i, color in enumerate(("#38bdf8", "#f97316"))]
+        for _ in range(4):
+            plot.set_lines(lines, y_label="Δλ (nm)")
+        scatters = [i for i in plot._plot.getPlotItem().items if isinstance(i, pg.ScatterPlotItem) and i.isVisible()]
+        self.assertEqual(len(scatters), 2)
+        self.assertEqual([len(s.fragmentAtlas) for s in scatters], [1, 1])
+        self.assertEqual({s.opts["pen"].color().name() for s in scatters}, {"#38bdf8", "#f97316"})  # each line keeps its own colour
+        plot.deleteLater()
+
     def test_fewer_than_two_cycles_says_what_to_do(self) -> None:
         from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow
 
