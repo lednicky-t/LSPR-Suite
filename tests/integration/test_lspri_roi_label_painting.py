@@ -9,6 +9,7 @@ import unittest
 
 import numpy as np
 from PyQt6 import QtWidgets
+from PyQt6.QtGui import QImage, QPixmap
 
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -30,6 +31,41 @@ except ImportError as exc:  # pragma: no cover - depends on the checked-out bran
     raise
 
 load_system_fonts()  # offscreen Qt on Windows has no fonts; where the text ends depends on its measured width
+
+
+def _one_bitmap(item: RoiLabelItem, text: str, dpr: float, color) -> QPixmap:
+    """A label's bitmap made on its own, as the painter made every bitmap before 2026-12-28: the reference for the batch."""
+    import math
+
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtGui import QFontMetricsF, QPainter
+
+    from lspr_imaging_app.panels.image import roi_label_overlay as rlo
+
+    metrics = QFontMetricsF(item._font)
+    pad = rlo._BITMAP_PAD
+    bitmap = QPixmap(math.ceil((metrics.horizontalAdvance(text) + 2 * pad) * dpr), math.ceil((metrics.ascent() + metrics.descent() + 2 * pad) * dpr))
+    bitmap.setDevicePixelRatio(dpr)
+    bitmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(bitmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+    painter.setFont(item._font)
+    baseline = QPointF(pad, pad + metrics.ascent())
+    painter.setPen(rlo._HALO_COLOR)
+    for dx, dy in rlo._HALO_OFFSETS:
+        painter.drawText(QPointF(baseline.x() + dx, baseline.y() + dy), text)
+    painter.setPen(color)
+    painter.drawText(baseline, text)
+    painter.end()
+    return bitmap
+
+
+def _pixels(bitmap: QPixmap) -> tuple[int, int, bytes]:
+    image = bitmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    pointer = image.constBits()
+    pointer.setsize(image.sizeInBytes())
+    return (image.width(), image.height(), bytes(pointer))
 
 
 class RoiLabelPaintingTest(unittest.TestCase):
@@ -162,6 +198,28 @@ class RoiLabelPaintingTest(unittest.TestCase):
         self.assertEqual(self.item.cached_texts(), {"2"})  # "R9" gets its bitmap at the next paint
         self._paint_offscreen()
         self.assertEqual(self.item.cached_texts(), {"2", "R9"})
+
+    def test_bitmaps_made_together_equal_one_bitmap_per_label_drawn_five_times(self) -> None:
+        # The batch (text once into a shared image, the halo by image compositing) must give the pixels of the way each label was drawn
+        # before 2026-12-28: a bitmap of its own, four halo `drawText`s and the text. Exact at whole screen scalings (100 %, 200 %).
+        from unittest import mock
+
+        from PyQt6.QtGui import QColor
+
+        from lspr_imaging_app.panels.image import roi_label_overlay as rlo
+
+        texts = [str(k) for k in range(1, 140)] + ["R12", "R3754 dark patch", "7 spot A", "Wg"]
+        for color in (QColor(255, 255, 255), QColor(255, 170, 0)):
+            for dpr in (1.0, 2.0):
+                item = RoiLabelItem(self.vb)
+                item.set_text_color(color)
+                with mock.patch.object(rlo, "_ATLAS_WIDTH_PX", 300), mock.patch.object(rlo, "_ATLAS_HEIGHT_PX", 120):  # several rows and images
+                    item._make_bitmaps(texts, dpr)
+                for text in texts:
+                    want = _one_bitmap(item, text, dpr, color)
+                    got = item._bitmaps[(text, dpr)]
+                    self.assertEqual(got.devicePixelRatio(), dpr)
+                    self.assertEqual(_pixels(got), _pixels(want), f"{text!r} at {dpr}")
 
     def test_labels_follow_zoom_and_pan_but_not_the_text_size(self) -> None:
         self.item.set_labels([RoiLabel(100.0, 120.0, 10.0, 10.0, False, "42")])
