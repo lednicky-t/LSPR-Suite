@@ -80,8 +80,11 @@ class SessionWriterTest(unittest.TestCase):
 
     def test_a_writer_makes_the_same_files_as_a_one_off_save_session(self) -> None:
         other = self.root / "other"
-        save_session(other, self.state, NAMING)
-        self.write()
+        # one fixed clock for both saves: the files hold their save time to the second, and under load the two saves can fall either side
+        # of a second boundary (seen in the full suite 2026-12-28: "...:35" vs "...:36")
+        with mock.patch.object(session_module, "_utc_now", return_value="2026-12-28T12:00:00+00:00"):
+            save_session(other, self.state, NAMING)
+            self.write()
         self.assertEqual(_pngs(self.root), _pngs(other))
         self.assertEqual(session_path(self.root).read_bytes(), session_path(other).read_bytes())
 
