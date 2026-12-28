@@ -37,6 +37,8 @@ try:
     from lspr_imaging_app.panels.sensorgram.lbl_plot import SHIFT_CYCLE, LblPlotWindow, LblStep
     from lspr_imaging_app.panels.sensorgram.panel import SensorgramPanel
     from lspr_imaging_app.panels.sensorgram.plot_look import PlotLookControls
+    from lspr_imaging_app.panels.sensorgram.plot_window_draw import segment_mode
+    from PyQt6.QtCore import Qt
     from lspr_imaging_app.panels.sensorgram.view_settings import (
         LEGEND_HIDE,
         LINE_SPLINE,
@@ -218,8 +220,20 @@ class LblDrawTest(unittest.TestCase):
         self.look.show_points.setChecked(False)
         self.assertEqual(_items(w, pg.ScatterPlotItem), [])
         self.look.show_points.setChecked(True)
+        curve = _items(w, pg.PlotCurveItem)[0]
+        self.assertEqual(float(curve.opts["pen"].widthF()), 1.0)  # the windows start at 1 px, as the Sensorgram: Qt draws only 1 px antialiased lines fast
+        self.assertEqual(curve.opts["segmentedLineMode"], "auto")
         self.look.line_width.setValue(3.0)
-        self.assertEqual(float(_items(w, pg.PlotCurveItem)[0].opts["pen"].widthF()), 3.0)
+        curve = _items(w, pg.PlotCurveItem)[0]
+        self.assertEqual(float(curve.opts["pen"].widthF()), 3.0)
+        self.assertEqual(curve.opts["segmentedLineMode"], "on")  # a wide solid line is drawn in segments (faster)
+        self.look.line_width.setValue(1.0)
+        self.assertEqual(_items(w, pg.PlotCurveItem)[0].opts["segmentedLineMode"], "auto")  # the kept item follows its new pen back
+
+    def test_only_a_wide_solid_line_is_drawn_in_segments(self) -> None:
+        self.assertEqual(segment_mode(pg.mkPen("#fff", width=1.5)), "on")
+        self.assertEqual(segment_mode(pg.mkPen("#fff", width=1.0)), "auto")
+        self.assertEqual(segment_mode(pg.mkPen("#fff", width=2.0, style=Qt.PenStyle.DashLine)), "auto")  # a dash pattern must run on along the curve
 
     def test_the_legend_follows_the_options(self) -> None:
         w = self.window
