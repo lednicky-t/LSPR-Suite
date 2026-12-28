@@ -41,6 +41,7 @@ try:
     from lspr_imaging_app.dataset.model import ImageDataset, ImageKey, ImageRecord
     from lspr_imaging_app.panels.spectra import panel as spectra_module
     from lspr_imaging_app.panels.spectra.panel import SpectraPanel
+    from lspr_imaging_app.panels.spectra.plot import THICK_BROKEN_WIDTH, THIN_DASH_PATTERNS
     from lspr_imaging_app.panels.ui_state import UiStateStore
     from lspr_imaging_app.panels.image.analysis_tab import AnalysisTab
 except ImportError as exc:  # pragma: no cover - depends on the checked-out branch
@@ -514,7 +515,7 @@ class SpectraPanelTests(unittest.TestCase):
         menu = self.panel._view_menu
         self.assertEqual(menu.popupMode(), QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.assertFalse(menu.icon().isNull())
-        for control in (self.panel._show_points, self.panel._point_size, self.panel._show_lines, self.panel._line_style, self.panel._error_box):
+        for control in (self.panel._show_points, self.panel._point_size, self.panel._show_lines, self.panel._line_style, self.panel._thick_broken, self.panel._error_box):
             self.assertIs(menu.menu().actions()[0].defaultWidget().isAncestorOf(control), True)  # all of them sit in the one panel
         for toggle in (self.panel._show_points, self.panel._show_lines, self.panel._error_box):
             self.assertTrue(toggle.isCheckable())
@@ -536,10 +537,18 @@ class SpectraPanelTests(unittest.TestCase):
         self.assertEqual(data().opts["symbolSize"], 11)
         panel._line_style._buttons["dash"].click()
         self.assertEqual(panel._line_style.style(), "dash")
-        self.assertEqual(data().opts["pen"].style(), Qt.PenStyle.DashLine)
-        for key, style in (("dot", Qt.PenStyle.DotLine), ("dashdot", Qt.PenStyle.DashDotLine), ("solid", Qt.PenStyle.SolidLine)):
+        for key in ("dash", "dot", "dashdot"):  # a broken line is 1 px with its own longer pattern: Qt draws only 1 px lines fast
             panel._line_style._buttons[key].click()
-            self.assertEqual(data().opts["pen"].style(), style, msg=key)
+            pen = data().opts["pen"]
+            self.assertEqual((pen.style(), pen.widthF(), pen.dashPattern()), (Qt.PenStyle.CustomDashLine, 1.0, THIN_DASH_PATTERNS[key]), msg=key)
+        self.assertFalse(panel._thick_broken.isChecked())
+        panel._thick_broken.click()  # the slow thick look on request: Qt's own broken styles, 1.5 px
+        for key, style in (("dot", Qt.PenStyle.DotLine), ("dashdot", Qt.PenStyle.DashDotLine), ("dash", Qt.PenStyle.DashLine)):
+            panel._line_style._buttons[key].click()
+            self.assertEqual((data().opts["pen"].style(), data().opts["pen"].widthF()), (style, THICK_BROKEN_WIDTH), msg=key)
+        panel._line_style._buttons["solid"].click()
+        self.assertEqual((data().opts["pen"].style(), data().opts["pen"].widthF()), (Qt.PenStyle.SolidLine, 1.0))  # solid is 1 px either way
+        panel._thick_broken.click()
         panel._show_lines.click()  # lines off: the dots stay
         self.assertEqual(data().opts["pen"].style(), Qt.PenStyle.NoPen)
         self.assertEqual(data().opts["symbol"], "o")
@@ -561,18 +570,22 @@ class SpectraPanelTests(unittest.TestCase):
         self.panel._show_points.click()
         self.panel._line_style._buttons["dot"].click()
         self.panel._show_lines.click()
+        self.panel._thick_broken.click()
         self.panel._error_box.click()
         self.assertEqual(
             (self.ui_state.get("spectra/point_size"), self.ui_state.get("spectra/show_points"), self.ui_state.get("spectra/line_style"),
-             self.ui_state.get("spectra/show_lines"), self.ui_state.get("spectra/error_bars")),
-            (9, False, "dot", False, True),
+             self.ui_state.get("spectra/show_lines"), self.ui_state.get("spectra/thick_broken_lines"), self.ui_state.get("spectra/error_bars")),
+            (9, False, "dot", False, True, True),
         )
-        saved = {key: self.ui_state.get(key) for key in ("spectra/point_size", "spectra/show_points", "spectra/line_style", "spectra/show_lines", "spectra/error_bars")}
+        saved = {
+            key: self.ui_state.get(key)
+            for key in ("spectra/point_size", "spectra/show_points", "spectra/line_style", "spectra/show_lines", "spectra/thick_broken_lines", "spectra/error_bars")
+        }
         again = SpectraPanel(self.m.scan_results, self.m.roi_toolbox, self.m.selection, self.m.analysis_settings, live=self.m.analysis_live)
         try:
             again.restore_ui_state(UiStateStore(dict(saved)))
-            self.assertEqual((again._point_size.value(), again._show_points.isChecked(), again._line_style.style(), again._show_lines.isChecked(), again._error_box.isChecked()),
-                             (9, False, "dot", False, True))
+            self.assertEqual((again._point_size.value(), again._show_points.isChecked(), again._line_style.style(), again._show_lines.isChecked(),
+                              again._thick_broken.isChecked(), again._error_box.isChecked()), (9, False, "dot", False, True, True))
             broken = SpectraPanel(self.m.scan_results, self.m.roi_toolbox, self.m.selection, self.m.analysis_settings, live=self.m.analysis_live)
             try:  # a saved value that no longer fits is ignored: the defaults stay
                 broken.restore_ui_state(UiStateStore({"spectra/line_style": "wavy", "spectra/point_size": 500, "spectra/show_points": "yes"}))
