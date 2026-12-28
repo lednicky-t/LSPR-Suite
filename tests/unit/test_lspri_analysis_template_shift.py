@@ -460,6 +460,29 @@ class SpectraAndSensorgramAgreeTests(unittest.TestCase):
                 self.assertIsNotNone(s.shift_nm)
                 self.assertLess(abs(s.shift_nm - (s.metric_wavelength_nm - float(trace[:5].mean()))), 0.06)
 
+    def test_both_panels_use_one_reference_spectrum_read_from_the_reference_cubes_alone(self) -> None:
+        from unittest import mock
+
+        from lspr_imaging_app.analysis import scan_trace
+        from lspr_imaging_app.analysis.trace_fit import template_fit_of_input
+
+        stored = self.stored()
+        cache: dict = {}
+        with mock.patch.object(scan_trace, "trace_input", wraps=scan_trace.trace_input) as reads:
+            compute_spectra(stored, SpectraRequest((1, 2), 9, "absorbance", TEMPLATE_METRIC), templates=cache)
+        self.assertEqual([list(call.kwargs["rows"]) for call in reads.call_args_list], [[0, 1, 2, 3, 4]] * 2)  # the 11 other cubes are never read
+        for roi_id in (1, 2):
+            spectra_template = cache[(roi_id, "absorbance", TEMPLATE_METRIC.template_key())]
+            _fit, trace_template = template_fit_of_input(scan_trace.trace_input(stored, roi_id), "absorbance", TEMPLATE_METRIC)
+            np.testing.assert_array_equal(spectra_template.wavelengths_nm, trace_template.wavelengths_nm)
+            np.testing.assert_array_equal(spectra_template.values, trace_template.values)  # bit for bit: the Sensorgram builds it the same way
+            self.assertEqual(spectra_template.position_nm, trace_template.position_nm)
+        data = scan_trace.trace_input(stored, 1)
+        other_cubes_changed = replace(data, sample=np.where(np.arange(16)[:, None] >= 5, data.sample * 0.5, data.sample))
+        np.testing.assert_array_equal(
+            reference_template(other_cubes_changed, "absorbance", TEMPLATE_METRIC).values, reference_template(data, "absorbance", TEMPLATE_METRIC).values,
+        )
+
     def test_a_scan_with_too_few_wavelengths_says_so(self) -> None:
         few = self.stored(wavelengths=3)
         spectra = compute_spectra(few, SpectraRequest((1,), 3, "absorbance", TEMPLATE_METRIC))
