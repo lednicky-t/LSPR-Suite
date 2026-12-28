@@ -191,6 +191,27 @@ class DevicesAndStepsTest(unittest.TestCase):
         self.assertEqual(bars[0].levels.median, np.median(600.0 + np.arange(10.0, 30.0, 2.0)))
         self.assertFalse(bars[0].edited)
 
+    def test_without_data_levels_only_the_s_bulk_steps_get_levels_and_theirs_are_the_same(self) -> None:
+        """The text not on the data (`data_levels=False`): no percentiles for steps nothing reads them for; an S_bulk step keeps its levels (its chip grey)."""
+        from dataclasses import replace
+
+        from lspr_imaging_app.plan.edits import BULK_CHIP
+
+        plan = ImagingPlan(steps=[
+            ImagingPlanStep(step=1, label="H2O", start_unix_ms=10_000, end_unix_ms=30_000),
+            ImagingPlanStep(step=2, label="EG", start_unix_ms=30_000, end_unix_ms=50_000),
+        ])
+        steps = list(apply_edits(plan, PlanEditsState()).steps)
+        steps[1] = replace(steps[1], roles=(BULK_CHIP,))
+        axis = AxisMap.build(list(range(0, 60_001, 2_000)), [ms / 1000.0 for ms in range(0, 60_001, 2_000)])
+        x = np.arange(0.0, 61.0, 2.0)
+        every = bm.build_bar_steps(steps, axis, [(x, 600.0 + x)])
+        some = bm.build_bar_steps(steps, axis, [(x, 600.0 + x)], data_levels=False)
+        self.assertIsNotNone(every[0].levels)
+        self.assertIsNone(some[0].levels)
+        self.assertEqual(some[1].levels, every[1].levels)
+        self.assertEqual([replace(b, levels=None) for b in some], [replace(b, levels=None) for b in every])  # nothing else differs
+
     def test_whole_note_and_cube_mode_tooltip(self) -> None:
         plan = ImagingPlan(steps=[ImagingPlanStep(step=1, label="H2O_--_ch1F", start_unix_ms=10_000, end_unix_ms=30_000)])
         steps = apply_edits(plan, PlanEditsState()).steps

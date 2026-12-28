@@ -272,6 +272,46 @@ class LblPlotTest(unittest.TestCase):
         self.assertEqual(len(plot.export_data().tables["lbl_points"].rows), 90)  # 30 lines x 3 cycles
         plot.deleteLater()
 
+    def test_a_redraw_reuses_the_items_and_each_line_keeps_its_own_stacking(self) -> None:
+        """2026-12-28: the window keeps its items between redraws (`WindowItems`; clearing and adding ~400 items cost ~0.3 s at 136 lines). A redraw makes no new item, a line
+        drawn with fewer lines hides the rest, and a line's items stack in the order it draws them (curve, bars, points) even when the bars were made after the points."""
+        import pyqtgraph as pg
+
+        from lspr_imaging_app.panels.sensorgram.bulk_plot import BulkLine
+        from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow, LblStep
+
+        plot = LblPlotWindow()
+        plot.show()
+        plot.set_steps([LblStep(REFS[0], 1, "H2O"), LblStep(REFS[1], 2, "PAH"), LblStep(REFS[2], 3, "H2O")])
+        lines = [
+            BulkLine(f"ROI {i}", "#38bdf8", st.RowNumbers(refs=REFS[:3], n=np.full(3, 25), mean=np.array([100.0, 110.0 + i, 125.0]), sd=np.full(3, 0.5)))
+            for i in range(3)
+        ]
+        plot.uncertainty.show_toggle.setChecked(False)
+        plot.set_lines(lines, y_label="Δλ (nm)")
+        plot.uncertainty.show_toggle.setChecked(True)  # the bars are made now, after every point item
+        everything = list(plot._plot.getPlotItem().items)
+
+        def drawn(kind) -> list:
+            return [i for i in plot._plot.getPlotItem().items if isinstance(i, kind) and i.isVisible()]
+
+        self.assertEqual((len(drawn(pg.PlotCurveItem)), len(drawn(pg.ErrorBarItem)), len(drawn(pg.ScatterPlotItem))), (3, 3, 3))
+        groups = plot._state.groups
+        for items in groups.values():
+            self.assertEqual([type(i) for i in items], [pg.PlotCurveItem, pg.ErrorBarItem, pg.ScatterPlotItem])
+            z = [i.zValue() for i in items]
+            self.assertEqual(z, sorted(z))
+            self.assertEqual(len(set(z)), len(z))  # stacked by z, not by the order the scene got them
+        tops = sorted((max(i.zValue() for i in items), min(i.zValue() for i in items)) for items in groups.values())
+        for (top_below, _bottom_below), (_top_above, bottom_above) in zip(tops, tops[1:]):
+            self.assertLess(top_below, bottom_above)  # a line lies wholly over or under another
+
+        plot.set_lines(lines, y_label="Δλ (nm)")
+        self.assertEqual(list(plot._plot.getPlotItem().items), everything)  # no item made or taken out
+        plot.set_lines(lines[:1], y_label="Δλ (nm)")
+        self.assertEqual(len(drawn(pg.ScatterPlotItem)), 1)  # the other lines' items are hidden: not drawn, not in the auto-range or an export
+        plot.deleteLater()
+
     def test_fewer_than_two_cycles_says_what_to_do(self) -> None:
         from lspr_imaging_app.panels.sensorgram.lbl_plot import LblPlotWindow
 

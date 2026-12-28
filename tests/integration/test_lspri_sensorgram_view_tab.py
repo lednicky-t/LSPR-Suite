@@ -360,6 +360,29 @@ class ViewPlotTest(unittest.TestCase):
         self.assertEqual(self.plot._legend.opts["labelTextSize"], "16pt")
         self.assertGreater(self._pitch(), base)  # a bigger text needs taller rows
 
+    def test_a_redraw_with_the_same_names_keeps_the_legend_rows_and_their_markers_follow_the_new_lines(self) -> None:
+        """Writing every row again cost ~150 ms per redraw at 136 lines (2026-12-28): the same texts in the same order, text size and row gap keep the rows; the markers
+        paint from the new lines' items (a new colour shows). Another name, order, size or gap writes them again."""
+        def labels() -> list:
+            return [label for _sample, label in self.plot._legend.items]
+
+        self._draw(_lines(3), legend_mode="show")
+        first = labels()
+        centers = self.plot._legend_rows().centers_scene_y
+        recoloured = [replace(s, color="#00aa00") for s in _lines(3)]
+        self._draw(recoloured, legend_mode="show")
+        self.assertEqual([id(label) for label in labels()], [id(label) for label in first])  # the very same rows
+        self.assertEqual(self.plot._legend_rows().centers_scene_y, centers)  # where they were
+        for sample, _label in self.plot._legend.items:
+            self.assertEqual(sample.item.opts["pen"].color().name(), "#00aa00")
+            self.assertIn(sample.item, self.plot._items)  # a line drawn now, not one left from the last draw
+        self._draw(_lines(4), legend_mode="show")
+        self.assertEqual([label.text for label in labels()], ["ROI 0", "ROI 1", "ROI 2", "ROI 3"])
+        for change in ({"legend_spacing_px": 4}, {"legend_text_pt": 14}):
+            before = labels()
+            self._draw(_lines(4), legend_mode="show", **change)
+            self.assertFalse(set(map(id, labels())) & set(map(id, before)), change)  # written again with the new look
+
     def test_the_legend_can_leave_the_number_of_rois_out(self) -> None:
         def names() -> list[str]:
             return [label.text for _sample, label in self.plot._legend.items]

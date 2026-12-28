@@ -78,7 +78,8 @@ def _bulk_window() -> BulkPlotWindow:
 
 
 def _items(window, kind):
-    return [i for i in window._plot.getPlotItem().items if isinstance(i, kind)]
+    """The items of `kind` drawn now: the windows keep their items between redraws and hide the ones a redraw did not use (`WindowItems`)."""
+    return [i for i in window._plot.getPlotItem().items if isinstance(i, kind) and i.isVisible()]
 
 
 def _bar_heights(window) -> list[float]:

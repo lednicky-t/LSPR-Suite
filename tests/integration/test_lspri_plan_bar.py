@@ -704,8 +704,11 @@ class PlanBarPanelTest(unittest.TestCase):
         self.assertEqual([(s.text, round(s.x_start, 6), round(s.x_end, 6)) for s in steps], [("H2O_--_ch1F", 0.0, 3.0), ("10perEG_-_ch1F", 3.0, round(6.0 + 100 / CUBE_MS, 6))])
         self.assertTrue(self._bar().is_shown())
         self.assertTrue(self.panel._steps.plan_controls.is_available())
-        self.assertIsNotNone(steps[0].levels)  # the drawn traces give the step its levels
+        self.assertIsNone(steps[0].levels)  # the text sits in the bar: nothing reads the levels, so none are worked out (2026-12-28)
         self.assertIn("Step 1", steps[0].tooltip)
+        align = self.panel._steps.plan_controls._align
+        align.setCurrentIndex(align.findData(bm.ALIGN_DATA))  # the text on the data: the bar is made again, with them
+        self.assertIsNotNone(self._bar().steps()[0].levels)  # the drawn traces give the step its levels
 
     def test_the_steps_move_with_the_time_axis_in_seconds(self) -> None:
         self.m.cube_display.set_mode(MODE_TIME)
