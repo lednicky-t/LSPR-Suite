@@ -133,6 +133,36 @@ class RoiLabelPaintingTest(unittest.TestCase):
         self._lit_pixels()
         self.assertEqual(len(self.item._bitmaps), 2)
 
+    def _paint_offscreen(self) -> None:
+        from PyQt6.QtGui import QImage, QPainter
+
+        image = QImage(420, 300, QImage.Format.Format_ARGB32_Premultiplied)
+        painter = QPainter(image)
+        self.item.paint(painter)
+        painter.end()
+
+    def test_every_label_keeps_its_bitmap_however_many_labels_there_are(self) -> None:
+        # 2,500 labels, all on screen: more than the 2,000 the cache once held. A cache smaller than the label set was emptied part-way
+        # through each paint, so every repaint remade every bitmap (3,754 labels: ~0.5 s a repaint, 2026-12-28).
+        n = 2500
+        self.item.set_labels([RoiLabel(5.0 + (k % 50) * 8.0, 5.0 + (k // 50) * 5.8, 2.0, 2.0, False, str(k + 1)) for k in range(n)])
+        self._paint_offscreen()
+        self.assertEqual(len(self.item.cached_texts()), n)
+        made = dict(self.item._bitmaps)
+        self._paint_offscreen()
+        self.assertTrue(all(self.item._bitmaps[key] is bitmap for key, bitmap in made.items()), "the second paint made no bitmap")
+
+    def test_hiding_the_labels_keeps_the_bitmaps_and_a_new_set_drops_the_unused_ones(self) -> None:
+        self.item.set_labels([RoiLabel(40.0 + 30 * k, 100.0, 5.0, 5.0, False, str(k)) for k in range(4)])
+        self._paint_offscreen()
+        self.assertEqual(self.item.cached_texts(), {"0", "1", "2", "3"})
+        self.item.set_labels([])  # labels hidden: showing them again needs no new bitmap
+        self.assertEqual(self.item.cached_texts(), {"0", "1", "2", "3"})
+        self.item.set_labels([RoiLabel(40.0, 100.0, 5.0, 5.0, False, "2"), RoiLabel(80.0, 100.0, 5.0, 5.0, False, "R9")])
+        self.assertEqual(self.item.cached_texts(), {"2"})  # "R9" gets its bitmap at the next paint
+        self._paint_offscreen()
+        self.assertEqual(self.item.cached_texts(), {"2", "R9"})
+
     def test_labels_follow_zoom_and_pan_but_not_the_text_size(self) -> None:
         self.item.set_labels([RoiLabel(100.0, 120.0, 10.0, 10.0, False, "42")])
         before, _ratio = self._lit_pixels()
