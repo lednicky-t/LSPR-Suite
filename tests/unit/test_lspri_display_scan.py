@@ -129,7 +129,29 @@ class BuildTests(_Case):
         self.assertEqual(len(seen), N_CUBES)
         self.assertEqual(seen, sorted(seen))
         self.assertAlmostEqual(seen[-1], 1.0)
-        self.assertEqual(set(stages), {"read_ms", "pair_ms"})
+        self.assertEqual(set(stages), {"read_ms", "pair_ms", "wait_ms", "threads"})
+
+    def test_the_view_is_the_same_at_any_thread_count(self) -> None:
+        rois = (_roi(1, links=(2, 3)), _roi(2, role="reference"), _roi(3, role="reference"))  # ROI 1 against two pooled references
+        views = []
+        for threads in (1, 3, None):  # None: `lspr_core.perf` chooses
+            with mock.patch.object(display_scan, "BLOCK_CELLS", 1):  # one cube per block: several blocks in flight at once
+                views.append(self.from_file(rois, threads=threads))
+        first = views[0]
+        for view in views[1:]:
+            self.assertEqual(view.roi_ids, first.roi_ids)
+            for name in ("mean", "has_pixels", "sample_pixels", "mask_touched", "cell_hash"):
+                self.assertEqual(getattr(view, name).tobytes(), getattr(first, name).tobytes(), name)
+            self.assertEqual(view.file.cell_hash.tobytes(), first.file.cell_hash.tobytes())
+            self.assertEqual((view.sources, view.problems, view.content_key), (first.sources, first.problems, first.content_key))
+
+    def test_an_error_while_pairing_a_block_reaches_the_caller(self) -> None:
+        def fail(*_a, **_k):
+            raise RuntimeError("pairing failed")
+
+        with mock.patch.object(display_scan, "BLOCK_CELLS", 1), mock.patch.object(display_scan, "apply_pairing", fail):
+            with self.assertRaises(RuntimeError):
+                self.from_file(LINKED, threads=2)
 
     def test_it_can_be_cancelled(self) -> None:
         with self.assertRaises(Cancelled):

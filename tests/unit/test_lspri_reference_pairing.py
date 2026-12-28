@@ -23,7 +23,7 @@ if str(APP_SRC) not in sys.path:
 try:
     from lspr_imaging_app.analysis import frame_reduce as fr
     from lspr_imaging_app.analysis.query import formula_spectrum
-    from lspr_imaging_app.analysis.reference_pairing import REFERENCE, SAMPLE, pair_scan
+    from lspr_imaging_app.analysis.reference_pairing import REFERENCE, SAMPLE, apply_pairing, pair_scan, plan_pairing
     from lspr_imaging_app.analysis.display_scan import display_scan_of
     from lspr_imaging_app.analysis.scan_store import StoredScan
     from lspr_imaging_app.analysis.scan_view import SpectraRequest, SpectrumFitJob, prepare_spectra
@@ -276,6 +276,60 @@ class ManySamplesSummedTests(unittest.TestCase):
         paired = pair_scan(stored, [_roi(1, links=(2, 3)), _roi(2, role="reference"), _roi(3, role="reference")]).stored
         self.assertTrue((paired.std[:, 0, :, REFERENCE] >= 0).all())
         self.assertLess(float(paired.std[:, 0, :, REFERENCE].max()), 1e-4)
+
+
+class PlanMadeOnceTests(unittest.TestCase):
+    """A reader of many blocks of one file (`display_scan`) makes the pairing plan once and applies it to every block: the same rows, numbers
+    and notes as pairing each block by itself."""
+
+    ROIS = [
+        _roi(1, links=(4, 5)), _roi(2, links=(4,)), _roi(3), _roi(4, role="reference"), _roi(5, role="reference"), _roi(6, links=(99,)),
+    ]
+
+    def _assert_same(self, got, want) -> None:
+        self.assertEqual(tuple(got.stored.roi_ids), tuple(want.stored.roi_ids))
+        self.assertEqual((got.sources, got.problems), (want.sources, want.problems))
+        for name in ("std", "n_valid", "n_nominal", "n_masked", "cell_hash"):
+            self.assertEqual(getattr(got.stored, name).tobytes(), getattr(want.stored, name).tobytes(), name)
+        self.assertEqual(got.stored.values["mean"].tobytes(), want.stored.values["mean"].tobytes())
+
+    def test_one_plan_applied_to_every_block_equals_pairing_each_block(self) -> None:
+        stored = _stored((1, 2, 3, 4, 5, 6))
+        plan = plan_pairing(stored.roi_ids, self.ROIS)
+        for c in (slice(0, 1), slice(1, N_CUBE), slice(None)):
+            block = replace(
+                stored, values={m: v[c] for m, v in stored.values.items()}, std=stored.std[c], n_valid=stored.n_valid[c],
+                n_nominal=stored.n_nominal[c], n_masked=stored.n_masked[c], cell_hash=stored.cell_hash[c], recipe_id=stored.recipe_id[c],
+            )
+            self._assert_same(apply_pairing(block, plan), pair_scan(block, self.ROIS))
+
+    def test_a_plan_for_other_rows_is_refused(self) -> None:
+        plan = plan_pairing((1, 2, 3, 4, 5), self.ROIS)
+        with self.assertRaises(ValueError):
+            apply_pairing(_stored((1, 2, 3, 4, 5, 6)), plan)
+
+    def test_a_plan_cannot_be_changed_by_the_threads_that_share_it(self) -> None:
+        plan = plan_pairing((1, 2, 3, 4, 5, 6), self.ROIS)
+        for a in (plan.keep, plan.missing_at, plan.single_at, plan.single_row, plan.pooled.at, plan.pooled.used):
+            self.assertFalse(a.flags.writeable)
+
+
+class MaskedCountsTests(unittest.TestCase):
+    """The masked-pixel counts are pooled over only the reference ROIs with a count above 0 in a block of cubes (most are 0): the same whole
+    numbers as pooling every reference ROI, when none, some or all of them have masked pixels."""
+
+    def test_none_some_or_all_references_masked_give_the_summed_counts(self) -> None:
+        rois = [_roi(1, links=(3, 4)), _roi(2, links=(4, 5)), _roi(3, role="reference"), _roi(4, role="reference"), _roi(5, role="reference")]
+        for masked_rows in ((), (3,), (2, 3, 4)):
+            stored = _stored((1, 2, 3, 4, 5))
+            stored.n_masked[:] = 0
+            for r in masked_rows:
+                stored.n_masked[1, r, 0, SAMPLE] = 7 + r
+            paired = pair_scan(stored, rois).stored
+            for position, rows in ((0, (2, 3)), (1, (3, 4))):
+                want = sum(stored.n_masked[:, r, :, SAMPLE] for r in rows)
+                np.testing.assert_array_equal(paired.n_masked[:, position, :, REFERENCE], want, err_msg=str(masked_rows))
+            self.assertEqual(paired.n_masked.dtype, stored.n_masked.dtype)
 
 
 class ProofFromPixelsTests(unittest.TestCase):

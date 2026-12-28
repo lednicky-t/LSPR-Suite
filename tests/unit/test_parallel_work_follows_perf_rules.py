@@ -42,6 +42,7 @@ REGISTERED: dict[str, tuple[str, str]] = {
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan_check_process.py": (SMALL, "the scan file's staleness check: one worker process, `pool_threads(1)`"),
     "apps/LSPRi/eva/src/lspr_imaging_app/storage/session_carry.py": (SMALL, "session carry: warping a session's masks"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan_chunks.py": (SMALL, "inflating scan.h5's per-cube chunks: `pool_threads(4)`"),
+    "apps/LSPRi/eva/src/lspr_imaging_app/analysis/display_scan.py": (SMALL, "pairing the display view's blocks of cubes: `pool_threads(2)`"),
     "apps/LSPRi/eva/src/lspr_imaging_app/analysis/scan_pool.py": (
         SIZE_FROM_CALLER, "warm pool of the analysis scan: `scan_task` passes the size from `get_runtime().plan()`; `scan.py` from `begin()`"
     ),
