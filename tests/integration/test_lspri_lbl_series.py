@@ -343,7 +343,7 @@ class LblPlotTest(unittest.TestCase):
         plot.deleteLater()
 
     def test_the_point_items_keep_one_marker_picture_over_redraws(self) -> None:
-        """2026-12-28: each point item is given the same pen and brush objects at every redraw (`WindowItems._shared`). pyqtgraph keeps a marker picture per pen *object*: with a
+        """2026-12-28: each point item is given the same pen and brush objects at every redraw (`plot_style_objects`). pyqtgraph keeps a marker picture per pen *object*: with a
         new pen per redraw each item drew its marker again and kept one more picture per redraw (up to 1,000)."""
         import pyqtgraph as pg
 
