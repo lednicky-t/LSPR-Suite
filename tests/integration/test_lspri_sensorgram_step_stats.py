@@ -406,6 +406,93 @@ class StepStatsPanelTest(unittest.TestCase):
         self.assertTrue(_pump(lambda: self.item.table() is not None))
         self.assertEqual(len(self.item.table().lines), 2)
 
+    def _drawn_without_numbers(self):
+        """Switch the table off and redraw: the lines drawn then carry no per-step numbers. Returns what the panel drew."""
+        self.controls._show.setChecked(False)
+        self.panel._schedule_redraw()
+        self._settle()
+        drawn = self.panel._last
+        self.assertTrue(all(s.step_values is None for s in drawn[1]))
+        return drawn
+
+    def _numbers_of_a_full_computation(self) -> list:
+        self.panel._schedule_redraw()
+        self._settle()
+        return [s.step_values for s in self.panel._last[1]]
+
+    def _assert_same_numbers(self, got: list, expected: list) -> None:
+        self.assertEqual(len(got), len(expected))
+        for a, b in zip(got, expected):
+            for name in ("n", "mean", "sd", "noise"):
+                self.assertTrue(np.array_equal(getattr(a, name), getattr(b, name), equal_nan=True), name)  # to the bit
+            self.assertEqual(a.step_keys, b.step_keys)
+
+    def test_switching_it_on_adds_the_numbers_to_the_lines_drawn_without_computing_them_again(self) -> None:
+        """Was a whole new Sensorgram computation (2.15 s on the LbL session); the numbers come from the lines as drawn and equal those of a full computation."""
+        drawn = self._drawn_without_numbers()
+        self.controls._show.setChecked(True)
+        self.assertFalse(self.panel._redraw_timer.isActive())
+        self.assertTrue(_pump(lambda: self.item.table() is not None))
+        self.assertIs(self.panel._last, drawn)  # the same lines: nothing was computed again
+        self.assertIsNone(self.panel._job)
+        self._assert_same_numbers([s.step_values for s in drawn[1]], self._numbers_of_a_full_computation())
+
+    def test_opening_the_lbl_window_adds_the_numbers_without_computing_the_curves_again(self) -> None:
+        drawn = self._drawn_without_numbers()
+        told: list[int] = []
+        self.panel._steps.bulk_inputs_changed.connect(lambda: told.append(1))
+        self.panel._steps.set_numbers_for_lbl_plot(True)
+        self.assertFalse(self.panel._redraw_timer.isActive())
+        self.assertTrue(_pump(lambda: all(s.step_values is not None for s in drawn[1])))
+        self.assertIs(self.panel._last, drawn)
+        _APP.processEvents()
+        self.assertTrue(told)  # the window is told to read the numbers
+        self.assertIsNone(self.item.table())  # the table stays off
+        self.panel._steps.set_numbers_for_lbl_plot(False)
+        self.panel._steps.set_numbers_for_lbl_plot(True)  # already there: no new job
+        self.assertFalse(self.panel._steps._numbers.is_running())
+        self.panel._steps.set_numbers_for_lbl_plot(False)
+        self.controls._show.setChecked(True)
+        self._assert_same_numbers([s.step_values for s in drawn[1]], self._numbers_of_a_full_computation())
+
+    def _step_numbers(self, drawn_now: list, attached: list):
+        from lspr_imaging_app.panels.sensorgram.step_numbers import StepNumbers
+
+        stored = self.panel._last[0].stored
+        return StepNumbers(
+            self.panel, drawn=lambda: drawn_now[0], membership=lambda s: self.m.experiment_plan.membership(s.cube_indices), wanted=lambda: True,
+            attached=lambda: attached.append(1),
+        ), stored
+
+    def test_numbers_for_lines_no_longer_drawn_are_dropped(self) -> None:
+        old = self._drawn_without_numbers()
+        drawn_now: list = [None]
+        attached: list = []
+        numbers, stored = self._step_numbers(drawn_now, attached)
+        lines = list(old[1])
+        drawn_now[0] = (stored, lines)
+        numbers.ensure()
+        self.assertTrue(numbers.is_running())
+        drawn_now[0] = (stored, list(lines))  # a newer result is drawn before the numbers arrive (their signal waits for the GUI thread)
+        self.assertTrue(_pump(lambda: not numbers.is_running()))
+        self.assertTrue(all(s.step_values is None for s in lines))
+        self.assertFalse(attached)
+
+    def test_a_failure_is_logged_leaves_the_lines_as_they_are_and_is_not_tried_again(self) -> None:
+        old = self._drawn_without_numbers()
+        drawn_now: list = [None]
+        attached: list = []
+        numbers, stored = self._step_numbers(drawn_now, attached)
+        broken = [replace(old[1][0], y=old[1][0].y[:-1]), old[1][1]]  # lines of unequal length cannot be stacked
+        drawn_now[0] = (stored, broken)
+        with self.assertLogs("lspr_imaging_app.panels.sensorgram.step_numbers", level="ERROR"):
+            numbers.ensure()
+            self.assertTrue(_pump(lambda: not numbers.is_running()))
+        self.assertTrue(all(s.step_values is None for s in broken))
+        self.assertFalse(attached)
+        numbers.ensure()
+        self.assertFalse(numbers.is_running())
+
     # -- the numbers follow the steps ---------------------------------------------------------------------------------------------
 
     def test_a_dragged_boundary_changes_the_cubes_and_so_the_numbers(self) -> None:
