@@ -18,7 +18,7 @@ import numpy as np
 import tifffile
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import QPointF, QRectF
-from PyQt6.QtGui import QFontMetricsF, QTransform
+from PyQt6.QtGui import QFontMetricsF, QPainter, QTransform
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
 from tests._scan_in_process import scan_in_process
@@ -197,6 +197,30 @@ class PlanBarItemTest(unittest.TestCase):
         below = image.pixelColor(x, int(drawn.rect.bottom()) + 30)
         self.assertFalse(below.red() > 200 and below.green() < 60)
 
+    def test_without_edge_lines_two_neighbouring_steps_meet_with_no_line_or_seam(self) -> None:
+        """Edge lines off: around the boundary of two red steps the plot looks exactly as under one red step spanning both (no line, and no seam from two half-covered
+        pixel columns at a fractional boundary). Compared with that one step, not with pure red, so a grid line of the plot does not count. Half-transparent fills, drawn
+        with antialiasing: only then does a fractional boundary leave a seam (`plan_bar._whole_pixel_columns`); without it Qt rounds both fills alike."""
+        self.plot._widget.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self.addCleanup(self.plot._widget.setRenderHint, QPainter.RenderHint.Antialiasing, False)
+        settings = dict(alpha=0.5, position=bm.POSITION_TOP, height_stop=10)
+        two = [_step(0, 2, 4.37, text="", color="#ff0000"), _step(1, 4.37, 6, text="", color="#ff0000")]  # 4.37: a boundary between pixels, off the grid ticks
+
+        def around_boundary():
+            drawn = self.bar.layout(self.bar.deviceTransform(self.plot._widget.viewportTransform()), self.bar.view_rect())
+            image = self.plot.grab().toImage()
+            y = int(drawn[0].rect.top()) + 3
+            return [image.pixelColor(column, y).getRgb() for column in range(int(self._boundary_x) - 2, int(self._boundary_x) + 3)]
+
+        self._show(two, **settings)
+        self._boundary_x = self.bar.layout(self.bar.deviceTransform(self.plot._widget.viewportTransform()), self.bar.view_rect())[0].right_edge
+        self._show([_step(0, 2, 6, text="", color="#ff0000")], **settings)
+        one_step = around_boundary()
+        self._show(two, edge_lines=False, **settings)
+        self.assertEqual(around_boundary(), one_step)
+        self._show(two, **settings)  # the line is there by default
+        self.assertNotEqual(around_boundary(), one_step)
+
     def test_making_room_widens_the_y_range_on_the_bars_side_only_and_hiding_gives_it_back(self) -> None:
         def y_range():
             return self.plot._item.getViewBox().viewRange()[1]
@@ -289,7 +313,7 @@ class PlanBarControlsTest(unittest.TestCase):
             self.assertIn(control, inside)
         self.assertFalse(c.menu.icon().isNull())
         captions = [label.text() for label in c.menu.findChildren(QtWidgets.QLabel) if label.text()]
-        self.assertEqual(captions[:5], ["Show", "Height", "Edge", "Transparency", "Step labels"])  # the labels are a heading of the same panel
+        self.assertEqual(captions[:6], ["Show", "Height", "Edge", "Transparency", "Edge lines", "Step labels"])  # the labels are a heading of the same panel
 
     def test_the_edge_row_goes_with_its_caption_while_the_bar_is_full(self) -> None:
         c = self.controls
@@ -360,9 +384,11 @@ class PlanBarControlsTest(unittest.TestCase):
         c._size.setValue(15)
         c._show_ri.setChecked(True)
         c._times_from_zero.setChecked(True)  # 2026-12-17 (audit D3)
+        c._edge_lines.setChecked(False)
         saved = c.settings()
         self.assertTrue(saved.show_ri)
         self.assertTrue(saved.times_from_zero)
+        self.assertFalse(saved.edge_lines)
 
         other_host = QtWidgets.QWidget()
         other = PlanBarControls(other_host)
