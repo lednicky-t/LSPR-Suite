@@ -327,7 +327,7 @@ class HitAndMissTests(_Case):
             lambda: setattr(self.overlay.reference, "visible", False),
             lambda: setattr(self.overlay, "labels_visible", False),
             lambda: setattr(self.overlay.group_labels, "angle", 45),
-            lambda: self.overlay.sample_circles.set_width(1.0),
+            lambda: self.overlay.set_sample_width(1.0),  # the chosen width (the item's own is lower while the view moves, which is not a change of look)
             lambda: self.overlay.set_label_placement("bottom"),
         ):
             change()
@@ -546,6 +546,81 @@ class SettleTests(_Case):
         self.overlay.layers.set_budget_bytes(0)
         self.forced_redraw()
         self.assertFalse(self.overlay.layers.settle_pending)
+
+
+class MotionTests(SettleTests):
+    """While the view moves every step paints the items directly (no picture): the ROI outlines are drawn 1 px meanwhile, the overlay curves keep
+    their paths (2026-12-29, `docs/image_pan_zoom_with_references_2026-12-29.md`). Runs the settle tests again too (they share the helpers)."""
+
+    def _pan(self, step: int = 1) -> None:
+        self.plot.getPlotItem().vb.setRange(xRange=(5.0 * step, 520 + 5.0 * step), yRange=(0, 220), padding=0)
+
+    def test_the_outlines_are_thin_while_the_view_moves_and_the_picture_at_rest_is_unchanged(self) -> None:
+        from lspr_imaging_app.panels.image.roi_overlay import SAMPLE_WIDTH, SAMPLE_WIDTH_FAST
+
+        circles = self.overlay.sample_circles
+        self.forced_redraw(1)
+        self.wait_settle()
+        before = self.paint()
+        key = self.overlay.appearance_key()
+        self.assertEqual(circles.width, SAMPLE_WIDTH)
+        for step in (1, 2, 3):
+            self._pan(step)
+            self.assertEqual(circles.width, SAMPLE_WIDTH_FAST, f"pan step {step}")
+            self.assertEqual(self.overlay.appearance_key(), key, "the temporary width is not a change of look (no redraw, the cache epoch holds)")
+            self.paint()
+            self.assertEqual(self.overlay.layers.cached_states, 0, "no picture is made from the thin outlines")
+        self._pan(0)  # back where it started
+        self.wait_settle()
+        self.assertEqual(circles.width, SAMPLE_WIDTH)
+        self.assertTrue(np.array_equal(self.paint(), before), "at rest the picture is the same as before the move")
+        self.assertEqual(self.overlay.layers.cached_states, 1)
+
+    def test_plays_thin_option_stays_thin_after_the_view_holds(self) -> None:
+        from lspr_imaging_app.panels.image.roi_overlay import SAMPLE_WIDTH, SAMPLE_WIDTH_FAST
+
+        self.overlay.set_sample_width(SAMPLE_WIDTH_FAST)  # Play with "thin ROI outlines" on
+        key = self.overlay.appearance_key()
+        self._pan()
+        self.wait_settle()
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH_FAST)
+        self.assertEqual(self.overlay.appearance_key(), key)
+        self._pan(2)
+        self.overlay.set_sample_width(SAMPLE_WIDTH)  # Play stops while the view moves: thin until it holds, then the chosen width
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH_FAST)
+        self.wait_settle()
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH)
+
+    def test_a_figure_export_draws_the_outlines_at_their_width_while_the_view_moves(self) -> None:
+        from lspr_imaging_app.panels.image.roi_overlay import SAMPLE_WIDTH, SAMPLE_WIDTH_FAST
+
+        self._pan()
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH_FAST)
+        with self.overlay.layers.drawn_plainly():
+            self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH)
+            self._pan(2)  # an export that resizes the view
+            self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH)
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH_FAST, "still moving after the export: thin again until it holds")
+        self.wait_settle()
+        self.assertEqual(self.overlay.sample_circles.width, SAMPLE_WIDTH)
+
+    def test_a_zoom_keeps_the_paths_of_the_overlay_curves(self) -> None:
+        """pyqtgraph's `dynamicRangeLimit` rebuilt a curve's whole path at every change of the vertical range (the reference curve of 3,754 ROIs:
+        ~70 ms a wheel notch); image coordinates never reach the limit, so the overlay curves go without it."""
+        for curve in (self.overlay.reference_curve, self.overlay.selection_curve, self.overlay.link_curve):
+            self.assertIsNone(curve.opts["dynamicRangeLimit"])
+        self.overlay.reference.visible = True
+        self.overlay.apply_style()
+        self.draw(1)
+        self.paint()
+        item = self.overlay.reference_curve.curve
+        path = item.getPath()
+        self.assertGreater(path.elementCount(), 0)
+        vb = self.plot.getPlotItem().vb
+        for factor in (0.8, 0.8, 1.25):
+            vb.scaleBy((factor, factor))
+            self.paint()
+            self.assertIs(item.getPath(), path, "the path was rebuilt by a zoom")
 
 
 if __name__ == "__main__":
