@@ -40,6 +40,17 @@ class Clock:
         return self.now
 
 
+def _named(pids: list[int]) -> str:
+    """`pids` with their program names (Windows `tasklist`), for a failure message: "7916 python.exe, 8956 conhost.exe". A process gone by now reads "(gone)"."""
+    names = []
+    for pid in pids:
+        found = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, check=False, creationflags=subprocess.CREATE_NO_WINDOW,
+        ).stdout.strip()
+        names.append(f"{pid} {found.split(',')[0].strip(chr(34))}" if found.startswith('"') else f"{pid} (gone)")
+    return ", ".join(names)
+
+
 class AppStopTests(unittest.TestCase):
     def setUp(self) -> None:
         self.clock, self.process = Clock(), FakeProcess()
@@ -85,15 +96,17 @@ class AppStopTests(unittest.TestCase):
             while len(process_stop.process_tree(process.pid)) < 2 and time.monotonic() < deadline:
                 time.sleep(0.05)
             tree = process_stop.process_tree(process.pid)
+            started = _named(tree)  # named now, while they run: after the stop they are gone
             self.assertEqual(tree[0], process.pid)
-            self.assertGreaterEqual(len(tree), 2)
+            self.assertGreaterEqual(len(tree), 2, f"started: {started}")
         finally:
             process_stop.force_stop(process)
             process.wait(timeout=30.0)
         deadline = time.monotonic() + 30.0
         while any(len(process_stop.process_tree(pid)) > 1 for pid in tree) and time.monotonic() < deadline:
             time.sleep(0.05)
-        self.assertEqual(process_stop.process_tree(process.pid), [process.pid])
+        left = process_stop.process_tree(process.pid)
+        self.assertEqual(left, [process.pid], f"left under the stopped process: {_named(left[1:])}; the tree before the stop: {started}")
 
 
 class LauncherStopTests(unittest.TestCase):
