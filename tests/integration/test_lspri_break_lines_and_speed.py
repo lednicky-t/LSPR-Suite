@@ -21,6 +21,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -329,7 +330,7 @@ class WindowRedrawTest(_Case):
         lbl.set_steps([LblStep(refs[i], i + 1, f"s{i}") for i in range(4)])
         lbl.set_lines([BulkLine("A", "#38bdf8", numbers, short_label="A")], y_label="Shift (nm)")
         for window in (bulk, lbl):
-            window.show()
+            show_drawn(window)
         _APP.processEvents()
         return bulk, lbl
 

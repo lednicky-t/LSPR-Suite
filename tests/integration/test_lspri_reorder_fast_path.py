@@ -24,6 +24,7 @@ from PyQt6.QtCore import QCoreApplication, QEvent
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -265,7 +266,7 @@ def _lbl() -> LblPlotWindow:
     window.set_steps([LblStep(REFS[i], i + 1, NAMES[i]) for i in range(6)])
     window.set_lines(_lines(), y_label="Δλ (nm)")
     window.resize(1000, 700)
-    window.show()
+    show_drawn(window)
     return window
 
 
@@ -274,7 +275,7 @@ def _bulk() -> BulkPlotWindow:
     window.set_steps([PlotStep(REFS[i], i + 1, NAMES[i], RI[i], math.nan, i < 5) for i in range(6)], 589.3)
     window.set_lines(_lines(), y_label="Peak position (nm)")
     window.resize(1000, 700)
-    window.show()
+    show_drawn(window)
     return window
 
 
@@ -352,7 +353,7 @@ class WindowReorderTest(unittest.TestCase):
                 window.hide()
                 window.set_lines(_lines(), y_label="x")  # hidden: not drawn, so what was drawn is not what the lines are
                 self.assertIsNone(window._state)
-                window.show()
+                show_drawn(window)
 
 
 if __name__ == "__main__":

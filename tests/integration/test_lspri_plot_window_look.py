@@ -19,6 +19,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -67,7 +68,7 @@ def _lbl_window() -> LblPlotWindow:
     window = LblPlotWindow()
     window.set_steps([LblStep(REFS[i], i + 1, NAMES[i]) for i in range(4)])
     window.set_lines([BulkLine("Group A (n=12)", "#38bdf8", _numbers(), short_label="Group A")], y_label="Δλ (nm)")
-    window.show()
+    show_drawn(window)
     return window
 
 
@@ -75,7 +76,7 @@ def _bulk_window() -> BulkPlotWindow:
     window = BulkPlotWindow()
     window.set_steps([PlotStep(REFS[i], i + 1, NAMES[i], RI[i], math.nan, i < 3) for i in range(4)], 589.3)
     window.set_lines([BulkLine("Group A (n=12)", "#4e79a7", _numbers(), short_label="Group A")], y_label="Peak position (nm)")
-    window.show()
+    show_drawn(window)
     return window
 
 

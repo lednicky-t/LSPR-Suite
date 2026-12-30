@@ -21,6 +21,7 @@ from PyQt6.QtCore import QPoint, QPointF
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -72,7 +73,7 @@ class _Case(unittest.TestCase):
 
     def _shown(self, window):
         self._windows.append(window)
-        window.show()
+        show_drawn(window)
         _APP.processEvents()
         return window
 

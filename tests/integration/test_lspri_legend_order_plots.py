@@ -22,6 +22,7 @@ from PyQt6.QtCore import QCoreApplication, QEvent
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -65,7 +66,7 @@ def _lbl(lines: list[BulkLine]) -> LblPlotWindow:
     window = LblPlotWindow()
     window.set_steps([LblStep(REFS[i], i + 1, NAMES[i]) for i in range(4)])
     window.set_lines(lines, y_label="Δλ (nm)")
-    window.show()
+    show_drawn(window)
     return window
 
 
@@ -73,7 +74,7 @@ def _bulk(lines: list[BulkLine]) -> BulkPlotWindow:
     window = BulkPlotWindow()
     window.set_steps([PlotStep(REFS[i], i + 1, NAMES[i], RI[i], math.nan, i < 3) for i in range(4)], 589.3)
     window.set_lines(lines, y_label="Peak position (nm)")
-    window.show()
+    show_drawn(window)
     return window
 
 
@@ -160,7 +161,7 @@ class LblOrderTest(_WindowCase):
         again.set_steps([LblStep(REFS[i], i + 1, NAMES[i]) for i in range(4)])
         again.restore_ui_state(UiStateStore(dict(store._values)))
         again.set_lines(_two_lines(), y_label="Δλ (nm)")
-        again.show()
+        show_drawn(again)
         self.assertEqual(again._cursor.x(), 2.0)
         self.assertEqual(again.look.settings().legend_sort, SORT_VALUE)
         self.assertEqual(again.look.settings().legend_value, VALUE_STEP)

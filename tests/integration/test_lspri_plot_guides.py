@@ -28,6 +28,7 @@ from PyQt6.QtGui import QColor, QWheelEvent
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -347,7 +348,7 @@ class WindowTest(_Case):
         window = self._own(BulkPlotWindow(plot_axes=module))
         window.set_steps([PlotStep(REFS[i], i + 1, f"s{i}", RI[i], math.nan, i < 3) for i in range(4)], 589.3)
         window.set_lines([BulkLine("Group A (n=12)", "#4e79a7", _numbers(), short_label="Group A")], y_label=Y_LABEL)
-        window.show()
+        show_drawn(window)
         _APP.processEvents()
         return window
 
@@ -355,7 +356,7 @@ class WindowTest(_Case):
         window = self._own(LblPlotWindow(plot_axes=module))
         window.set_steps([LblStep(REFS[i], i + 1, f"s{i}") for i in range(4)])
         window.set_lines([BulkLine("Group A (n=12)", "#38bdf8", _numbers(), short_label="Group A")], y_label="Δλ (nm)")
-        window.show()
+        show_drawn(window)
         _APP.processEvents()
         return window
 

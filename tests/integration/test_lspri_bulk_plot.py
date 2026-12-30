@@ -12,6 +12,7 @@ from PyQt6 import QtWidgets
 _APP = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from tests._paths import REPO_ROOT, ensure_repo_paths, skip_if_lspri_rewrite_absent
+from tests._plot_windows import show_drawn
 
 ensure_repo_paths()
 
@@ -62,7 +63,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         w = self.window
         w.set_steps(_steps(), 589.3)
         w.set_lines([BulkLine("ROI 1", "#4e79a7", _numbers())], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
         scatters = self._items(pg.ScatterPlotItem)
         self.assertEqual(sorted(len(s.data) for s in scatters), [1, 3])  # 3 filled (in the set), 1 hollow (the protein)
         names = [label.text for _sample, label in w._legend.items]  # the legend's entries (their samples are not items of the plot)
@@ -97,7 +98,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         w = self.window
         w.set_steps(_steps(), 589.3)
         w.set_lines([BulkLine(f"ROI {i}", "#4e79a7", _numbers(0.1 * i)) for i in range(30)], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
         self.assertEqual(len(self._items(pg.FillBetweenItem)), 30)
         self.assertEqual(w.status.text(), "")
         # The legend follows the Legend menu as the Sensorgram's does: Auto names no line past MAX_LEGEND_ENTRIES (24), Show names every one.
@@ -112,7 +113,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         w.restore_ui_state(store)
         w.set_steps(_steps(), None)
         w.set_lines([BulkLine("ROI 1", "#4e79a7", _numbers())], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
 
         def sizes() -> set[float]:
             return {float(s.opts["size"]) for s in self._items(pg.ScatterPlotItem)}  # (per point it is -1 = "the item's size")
@@ -134,7 +135,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         steps = [PlotStep(s.ref, s.order, s.name, s.ri, 0.002 if s.order != 2 else math.nan, s.in_set) for s in _steps()]  # step 2 has an RI but no Std
         w.set_steps(steps, 589.3)
         w.set_lines([BulkLine("ROI 1", "#4e79a7", _numbers())], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
         bars = self._items(pg.ErrorBarItem)
         widths = sorted(float(v) for bar in bars for v in np.atleast_1d(bar.opts["width"]))
         self.assertEqual(widths, [0.0, 0.004, 0.004, 0.004])  # 2 x Std (the bars are centred: total width), none where the RI has no Std
@@ -146,7 +147,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         w = self.window
         w.set_steps(_steps((True, False, False, False)), None)
         w.set_lines([BulkLine("ROI 1", "#4e79a7", _numbers())], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
         self.assertIn("at least two steps", w.status.text())
         self.assertFalse([i for i in self._items(pg.PlotDataItem) if i.name()])
 
@@ -154,7 +155,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         w = self.window
         w.set_steps(_steps(), 589.3)
         w.set_lines([BulkLine("ROI 1", "#4e79a7", _numbers(extra=0.8))], y_label="Peak position (nm)")
-        w.show()
+        show_drawn(w)
         data = w.export_data()
         points = data.tables["s_bulk_points"]
         protein = next(row for row in points.rows if row[2] == "Protein")
@@ -173,7 +174,7 @@ class BulkPlotWindowTest(unittest.TestCase):
         self.assertEqual(store.get("sensorgram/bulk_plot_lines"), LINES_GROUPS)
         w.set_steps(_steps(), None)
         w.set_lines([], y_label="Shift (nm)", note="2 groups not calculated yet.", need_calculation=True)
-        w.show()
+        show_drawn(w)
         self.assertFalse(w.calculate_button.isHidden())
         w.calculate_button.click()
         self.assertEqual(asked, [1])
