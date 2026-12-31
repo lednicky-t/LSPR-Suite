@@ -447,6 +447,35 @@ class StepTableModuleTest(StepTableBase):
         self.assertFalse(fits.is_active())
         self.assertNotIn("lbl_fit", self.table.export_info())
 
+    def test_with_the_s0_column_a_collapsed_group_calculates_its_members_own_rows_for_their_fits(self) -> None:
+        """A group's S0 is the mean of its members' own fits, and a fit needs the member's own row: so while the LbL fit is wanted, a calculation of group rows only
+        (every group collapsed) makes the members' rows too, and they are fitted. Without the S0 column it makes none (a collapsed group's ROIs cost nothing)."""
+        from lspr_imaging_app.analysis.lbl_fit import LblFitOptions
+        from lspr_imaging_app.selection.lbl_fit_module import LblFitModule
+
+        group = GroupMembers(UNGROUPED, (1, 2))
+        self._calculate(rois=(), groups=(group,))
+        self.assertEqual(self.table.roi_ids_with_numbers(), ())
+        self.assertEqual(self.table.count_not_current([], [group]), 0)
+
+        fits = LblFitModule(self.table, self.m.experiment_plan, self.m.roi_toolbox, self.store)
+        fits.set_options(LblFitOptions(start_cycle=1, min_points=4))
+        self.table.set_lbl_fits(fits)
+        self.m.experiment_plan.set_lbl(0, 1)
+        self.table.set_lbl_shown(True)
+        self.assertEqual(self.table.roi_rows_for([], [group]), (1, 2))
+        self.assertEqual(self.table.count_not_current([], [group]), 2)  # the refresh button lights: the members have no rows yet
+        ended: list[str] = []
+        fits.finished.connect(lambda outcome, _message: ended.append(outcome))
+        self._calculate(rois=(), groups=(group,))
+        self.assertEqual(sorted(self.table.roi_ids_with_numbers()), [1, 2])
+        self.assertEqual(self.table.count_not_current([], [group]), 0)
+        self.assertTrue(_pump(lambda: bool(ended)), "the LbL fit never ran")
+        self.assertEqual(ended[-1], "completed")
+        column = next(c for c in self.table.columns() if c.op == st.OP_LBL)
+        self.assertIsNotNone(self.table.roi_cell(1, column.ref))  # a fit (here: too few cycles, with the reason) the group's mean is made from
+        self.assertIn("0 of 2 ROIs fitted", self.table.column_tooltip(column))
+
     def test_a_group_has_a_comparison_value_too(self) -> None:
         self._set_pair()
         self.table.add_compare()
