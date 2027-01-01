@@ -168,6 +168,57 @@ class FileContentTests(_TempDirCase):
         self.assertEqual(scan_store.stale_cube_positions(stored[:2], current), [0, 1, 2])  # shapes differ: everything
 
 
+class CheckSkipsCubesOfAnotherRecipe(_TempDirCase):
+    """The staleness check hashes only the cubes that hold a cell made with the current recipe (`scan_store.cubes_to_hash`); the answer is the
+    full comparison's (2027-01-01: every cube of the LbL session had an older recipe, and hashing them all cost ~30 s)."""
+
+    def test_the_answer_is_the_full_comparisons_and_only_cubes_with_the_current_recipe_are_hashed(self) -> None:
+        from lspr_imaging_app.analysis.display_scan import build_display_scan
+        from lspr_imaging_app.analysis.scan_fingerprint import recipe_digest
+
+        app = _App()
+        old_plan = app.plan()
+        store = scan_store.ScanStore(self.path)
+        store.prepare(old_plan)
+        old_hashes, old_arrays = cell_hashes(old_plan), _filled(old_plan)
+        for p in range(len(old_plan.jobs)):
+            store.write_cube(old_plan, old_arrays.cube(p), old_hashes[p])
+        app.background = replace(app.background, flatten_background_sigma_px=12.0)  # a new recipe
+        plan = app.plan()
+        hashes = cell_hashes(plan)
+        store = scan_store.ScanStore(self.path)
+        store.prepare(plan)
+        part = subset_plan(plan, [1, 3])  # cubes 1 and 3 scanned again; cube 3's second ROI from other inputs
+        arrays = _filled(part)
+        for p, cube in enumerate(part.cube_indices):
+            stamps = hashes[cube].copy()
+            if cube == 3:
+                stamps[1] ^= np.uint64(1)
+            store.write_cube(part, arrays.cube(p), stamps)
+
+        header = scan_store.read_scan_header(self.path)
+        self.assertEqual(header.recipe_digests[2], recipe_digest(recipe_of(plan.settings)).hex())
+        self.assertEqual(build_display_scan(header, ()).file.recipe_digests, header.recipe_digests)  # the header the app checks after pairing
+        cubes = scan_store.cubes_to_hash(header.cube_indices, scan_store.recipes_in_rows(header.recipe_id), header.recipe_digests, plan)
+        self.assertEqual(cubes, [1, 3])
+        quick = scan_store.compare_staleness(header, plan, cell_hashes(plan, cubes=cubes), hashed=cubes)
+        full = scan_store.compare_staleness(header, plan, hashes)
+        self.assertEqual(quick[:2], full[:2])
+        self.assertEqual(quick[0], frozenset({0, 2, 3}))
+        np.testing.assert_array_equal(quick[2].cells, full[2].cells)
+        self.assertEqual(int(quick[2].cells.sum()), 2 * 3 + 1)
+
+    def test_a_recipe_without_its_digest_is_hashed_and_recipe_ids_are_summarised_per_cube(self) -> None:
+        plan = _App().plan()
+        ids = np.array([[1, 1, 1], [2, 0, 2], [0, 0, 0], [3, 1, 0]], dtype=np.int32)
+        present = scan_store.recipes_in_rows(ids)
+        self.assertEqual(present.tolist(), [[False, True, False, False], [True, False, True, False], [True, False, False, False], [True, True, False, True]])
+        self.assertIsNone(scan_store.recipes_in_rows(np.array([[-1]], dtype=np.int32)))
+        digests = {1: "00" * 16, 2: "11" * 16}  # neither is the current recipe; recipe 3 has no digest
+        self.assertEqual(scan_store.cubes_to_hash((0, 1, 2, 3), present, digests, plan), [3])
+        self.assertIsNone(scan_store.cubes_to_hash((0, 1, 2, 3), None, digests, plan))
+
+
 class ReadersRefuseWhatTheyDoNotKnow(_TempDirCase):
     def _file(self, **attrs) -> None:
         plan = _App().plan()
