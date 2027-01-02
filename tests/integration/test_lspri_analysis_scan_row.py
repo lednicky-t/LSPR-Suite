@@ -115,6 +115,25 @@ class ScanRowTests(unittest.TestCase):
         session_id = self.m.session_coordinator.active_session_id()
         return self.root / "sessions" / session_id / "analysis" / scan_store.FILE_NAME
 
+    def test_a_late_signal_after_the_tab_is_gone_reaches_nothing(self) -> None:
+        # The modules outlive the tab (a window closing): a staleness check that answered late once called into the deleted Update button.
+        from PyQt6 import sip
+
+        row = AnalysisTab()
+        analysis_scan_wiring.wire_analysis_scan(self.m, row, UiStateStore({}))
+        sip.delete(row)  # the C++ widget is gone, the modules stay
+        errors: list = []
+        with mock.patch.object(sys, "excepthook", lambda *args: errors.append(args)):
+            self.m.scan_results.staleness_changed.emit()
+            self.m.scan_results.results_changed.emit()
+            self.m.selection.range_changed.emit()
+            self.m.dataset.dataset_cleared.emit()
+            self.m.session_coordinator.active_session_changed.emit(None)
+            self.m.analysis_scan.task_finished.emit("analysis_scan", "completed", "late")
+            self.m.analysis_scan.failed.emit("late")
+            _pump_a_little(0.1)
+        self.assertEqual([str(e[1]) for e in errors], [])
+
     def test_run_without_a_dataset_says_so_and_starts_nothing(self) -> None:
         self._press_update()
         self.assertIn("Open a dataset", self.row.status_text())
